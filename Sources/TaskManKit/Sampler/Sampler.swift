@@ -51,10 +51,16 @@ public actor Sampler {
         return stream
     }
 
-    private func run(_ continuation: AsyncStream<Snapshot>.Continuation, generation: Int) async {
-        // Rates across a gap (window closed, Mac asleep) would average the gap: CPU counters stop during sleep
-        // but the clock does not. Start fresh instead; the first snapshot after a gap has no rates.
+    /// After a gap (window closed, Mac asleep): rates across it would average the gap, since CPU counters stop
+    /// during sleep but the clock does not, and pids freed in it may have been reused. The next snapshot has
+    /// no rates and re-reads every process.
+    private func startFresh() {
         previous = nil
+        processSampler.forgetProcesses()
+    }
+
+    private func run(_ continuation: AsyncStream<Snapshot>.Continuation, generation: Int) async {
+        startFresh()
         isSampling = true
         defer {
             continuation.finish()
@@ -67,7 +73,7 @@ public actor Sampler {
         var next = clock.now
         while !Task.isCancelled {
             // Woke more than a tick late: the Mac slept, or the process was stalled.
-            if clock.now - next > interval { previous = nil }
+            if clock.now - next > interval { startFresh() }
             continuation.yield(snapshot())
             next += interval
             // After sleep or a long stall, skip the missed ticks instead of running them back to back.

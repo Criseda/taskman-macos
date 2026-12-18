@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import Darwin
+import Foundation
 import Testing
 
 @testable import TaskManKit
@@ -62,5 +63,24 @@ struct ProcessSamplerTests {
         let delta = after - before
         #expect(delta >= 45_000_000, "delta \(delta) ns after \(spins) spins")
         #expect(delta < 5_000_000_000)
+    }
+
+    @Test("a process that calls exec gets its new name and path on the next pass")
+    func execRefreshesIdentity() async throws {
+        let sampler = ProcessSampler()
+        let child = Process()
+        child.executableURL = URL(fileURLWithPath: "/bin/bash")
+        child.arguments = ["-c", "/bin/sleep 0.4; exec /bin/sleep 5"]
+        try child.run()
+        defer { child.terminate() }
+        let pid = child.processIdentifier
+
+        try await Task.sleep(for: .milliseconds(100))
+        let before = try #require(sampler.sample().first { $0.pid == pid })
+        #expect(before.name == "bash")
+        try await Task.sleep(for: .milliseconds(700))
+        let after = try #require(sampler.sample().first { $0.pid == pid })
+        #expect(after.name == "sleep")
+        #expect(after.path == "/bin/sleep")
     }
 }

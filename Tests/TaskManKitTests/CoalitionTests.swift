@@ -111,4 +111,29 @@ struct CoalitionTests {
         #expect(Self.parseTopSize("1.5G") == 3 << 29)
         #expect(Self.parseTopSize("n/a") == nil)
     }
+
+    @Test("a garbage footprint word turns coalition totals off instead of crashing")
+    func layoutCheckCannotOverflow() {
+        let gib: UInt64 = 1 << 30
+        for garbage in [UInt64.max, UInt64.max - 1, 1 << 63] {
+            #expect(
+                !CoalitionReader.footprintFits(
+                    garbage, memberFootprint: gib, allMembersReadable: true, memsize: 18 * gib))
+            #expect(
+                !CoalitionReader.footprintFits(
+                    garbage, memberFootprint: gib, allMembersReadable: false, memsize: 18 * gib))
+        }
+        #expect(CoalitionReader.footprintFits(gib, memberFootprint: gib, allMembersReadable: true, memsize: 18 * gib))
+        #expect(
+            CoalitionReader.footprintFits(2 * gib, memberFootprint: gib, allMembersReadable: false, memsize: 18 * gib))
+        #expect(
+            !CoalitionReader.footprintFits(2 * gib, memberFootprint: gib, allMembersReadable: true, memsize: 18 * gib))
+        #expect(CoalitionReader.footprintFits(0, memberFootprint: 0, allMembersReadable: true, memsize: 18 * gib))
+    }
+
+    @Test("converting a garbage CPU word saturates instead of crashing")
+    func machTimeSaturates() {
+        #expect(MachTime.nanos(fromTicks: .max) == .max)
+        #expect(MachTime.nanos(fromTicks: 0) == 0)
+    }
 }

@@ -13,7 +13,9 @@ enum MachTime {
     static func nanos(fromTicks ticks: UInt64) -> UInt64 {
         let (numer, denom) = timebase
         if numer == denom { return ticks }
-        // Split to avoid overflow of ticks * numer.
-        return ticks / denom * numer + ticks % denom * numer / denom
+        // Split to avoid overflow of ticks * numer, and saturate: coalition words come from an undocumented layout.
+        let (whole, overflow) = (ticks / denom).multipliedReportingOverflow(by: numer)
+        let (sum, overflow2) = whole.addingReportingOverflow(ticks % denom * numer / denom)
+        return overflow || overflow2 ? .max : sum
     }
 }
