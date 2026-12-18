@@ -31,7 +31,7 @@
 #   P4   window open, 310 s after launch (after P3, or a 5-minute wait without it): the median of 5 readings of
 #        footprint's phys_footprint, 2 s apart, with their spread as min and max.
 #   P1   window closed (SIGUSR1 in bench mode), after 10 s: as P3 over 60 s.  P2: as P4, 70 s after the window
-#        closed (after P1, or a 60 s wait).
+#        closed (after P1, or a 60 s wait). Before either, the window stays open as long as in a full run.
 #   P7   5 times: `taskman-bench post-hotkey` → signpost `windowVisible`, with the window closed before each;
 #        median, with the max alongside.
 # The single-quoted $names are jq variables, and `measure` calls top_cpu:
@@ -245,15 +245,21 @@ if wants P3 P4 P1 P2 P7; then
     LOG=$OUT/app.jsonl
     launch "$LOG"
     sleep 10
-    # P4 is read at the same point whether or not P3 runs: 310 s after the first frame.
+    # P4 is read at the same point whether or not P3 runs: 310 s after the first frame. P1 and P2 need the
+    # same time with the window open before it closes (P3, then P4's readings), so they measure the same app
+    # history in a partial run as in a full one.
     if wants P3; then
         log "bench: P3, 5 minutes with the window open"
         measure P3 top "$(judged)" top_cpu "$app_pid" 300
-    elif wants P4; then
-        log "bench: P4 is read 5 minutes from now"
+    elif wants P4 P1 P2; then
+        log "bench: 5 minutes with the window open (as during P3)"
         sleep 300
     fi
-    wants P4 && memory P4 "$(judged)"
+    if wants P4; then
+        memory P4 "$(judged)"
+    elif wants P1 P2; then
+        sleep 8  # as long as P4's readings take
+    fi
 
     if wants P1 P2 P7 && ! alive "$app_pid"; then
         app_pid=""
