@@ -44,3 +44,7 @@ jobs:
           for configuration in Debug Release; do
             make build CONFIGURATION="$configuration"
           done
+
+      # Zip size is deterministic, unlike the other budgets, so CI can enforce it (SPEC.md §5).
+      - name: Release zip size (P10)
+        run: scripts/bench.sh P10

@@ -26,11 +26,10 @@ lint:
 format:
 	$(SWIFT) format --in-place --recursive --parallel $(LINT_PATHS)
 
-## Budgets. Today only P5 is wired up; the full harness and bench.json arrive with ticket 12.
-## P5 is defined on back-to-back passes (SPEC.md §5).
+## Every automated budget (P1–P7, P10): writes bench.json and fails on a miss; about 8 minutes.
+## `scripts/bench.sh P5 P10` runs only the budgets named.
 bench:
-	$(SWIFT) build -c release --product taskman-bench
-	.build/release/taskman-bench 200 0
+	scripts/bench.sh
 
 ## Information only: one pass a second, the app's real rhythm (its CPU cost is budgeted by P3).
 bench-1hz:

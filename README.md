@@ -47,8 +47,8 @@ Requires Xcode 26 or later on an Apple Silicon Mac.
 make run          # build the app and open it (an empty window for now)
 make test         # unit tests
 make lint         # formatting check (make format fixes it)
-make bench        # budget P5: sampler passes back to back (SPEC.md §5)
-make bench-1hz    # the same at the app's 1 s rhythm, for information
+make bench        # the performance budgets (SPEC.md §5); writes bench.json, about 8 minutes
+make bench-1hz    # sampler passes at the app's 1 s rhythm, for information
 ```
 
 Or open `TaskMan.xcodeproj` in Xcode and Run. See [AGENTS.md](AGENTS.md)

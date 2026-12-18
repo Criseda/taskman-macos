@@ -1,0 +1,243 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-only
+#
+# scripts/bench.sh [ID...]   (`make bench` runs it with no IDs)
+#
+# Measures the budgets of SPEC.md §5 and writes bench.json (format in AGENTS.md). With no IDs it runs every
+# automated budget, P1–P7 and P10, which takes about 8 minutes; P8 and P9 are manual (docs/checks.md).
+# Exits non-zero if a measured budget is missed. A budget that cannot be measured yet, because the app lacks
+# what it needs (background mode, the hotkey), is listed under "pending" with the reason and fails nothing.
+# If bench.json already exists it is kept as bench.previous.json, and the two runs are compared: run it on
+# main, then on the branch, for the before/after a PR needs (AGENTS.md rule 2).
+#
+# Run on the reference machine (SPEC.md §5), on mains power, with no other heavy apps open, and leave the
+# Mac alone while it runs: the app's window must stay visible.
+#
+# How each budget is measured (AGENTS.md "Benchmarks"); MB are 2^20 bytes, as in footprint and Activity Monitor:
+#   P5   taskman-bench --json.
+#   P10  the Release app zipped with ditto, as the release zip is made.
+#   P6   median of 5 launches, after one untimed launch: signpost `launch` → `firstRender`.
+#   P3   window open, 10 s after launch: mean of `top -l` 1 s samples over 5 minutes. top's first two samples
+#        are dropped: the first covers no interval and the second under-reports (seen in SamplerTests, A2).
+#   P4   window open: footprint's phys_footprint, after P3.
+#   P1   window closed (SIGUSR1 in bench mode), after 10 s: as P3 over 60 s.  P2: as P4, after P1.
+#   P7   median of 5: `taskman-bench post-hotkey` → signpost `windowVisible`, with the window closed before each.
+# The single-quoted $names are jq variables:
+# shellcheck disable=SC2016
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+JQ=/usr/bin/jq  # ships with macOS
+OUT=build/bench
+APP=build/DerivedData/Build/Products/Release/TaskMan.app
+BENCH=.build/release/taskman-bench
+RESULTS=$OUT/results.jsonl
+PENDING=$OUT/pending.jsonl
+ALL=(P5 P10 P6 P3 P4 P1 P2 P7)
+
+log() { printf '%s\n' "$*" >&2; }
+fail() { log "bench: $*"; exit 2; }
+
+wanted=" ${*:-${ALL[*]}} "
+for id in $wanted; do [[ " ${ALL[*]} " == *" $id "* ]] || fail "unknown budget $id (known: ${ALL[*]})"; done
+wants() { for id; do [[ $wanted == *" $id "* ]] && return 0; done; return 1; }
+
+budget() { case $1 in P1) echo 0.1 ;; P2) echo 30 ;; P3) echo 1.5 ;; P4) echo 80 ;; P5) echo 5 ;; P6) echo 300 ;; P7) echo 100 ;; P10) echo 10 ;; esac; }
+unit() { case $1 in P1 | P3) echo % ;; P2 | P4 | P10) echo MB ;; *) echo ms ;; esac; }
+
+# record ID VALUE: a measured result. VALUE is a number.
+record() {
+    $JQ -nc --arg id "$1" --argjson v "$2" --arg u "$(unit "$1")" --argjson b "$(budget "$1")" \
+        '{id: $id, value: $v, unit: $u, budget: $b, pass: ($v < $b)}' >>"$RESULTS"
+    log "$1: $2 $(unit "$1") (budget < $(budget "$1"))"
+}
+# missed ID REASON: the measurement ran and found no value (for example, the window never appeared).
+missed() {
+    $JQ -nc --arg id "$1" --arg u "$(unit "$1")" --argjson b "$(budget "$1")" --arg r "$2" \
+        '{id: $id, value: null, unit: $u, budget: $b, pass: false, reason: $r}' >>"$RESULTS"
+    log "$1: MISSED: $2"
+}
+# pending ID REASON: not measurable yet.
+pending() {
+    $JQ -nc --arg id "$1" --arg r "$2" '{id: $id, reason: $r}' >>"$PENDING"
+    log "$1: pending: $2"
+}
+
+median() { sort -n | awk '{ v[NR] = $1 } END { printf "%.1f", NR % 2 ? v[(NR + 1) / 2] : (v[NR / 2] + v[NR / 2 + 1]) / 2 }'; }
+
+# top_cpu PID SECONDS: mean %CPU (100 % = one core) over SECONDS one-second samples.
+top_cpu() {
+    top -l $(($2 + 2)) -s 1 -pid "$1" -stats pid,cpu |
+        awk -v pid="$1" '$1 == pid && ++n > 2 { sum += $2; k++ } END { if (!k) exit 1; printf "%.2f", sum / k }'
+}
+
+# footprint_mb PID: the kernel's phys_footprint, what Activity Monitor's Memory column shows (A1).
+footprint_mb() {
+    footprint -f bytes --noCategories "$1" |
+        awk '/phys_footprint:/ { printf "%.1f", $2 / 1048576; found = 1; exit } END { if (!found) exit 1 }'
+}
+
+# signpost LOG NAME AFTER TIMEOUT: prints the time of the first NAME signpost later than AFTER, waiting up to
+# TIMEOUT seconds; fails if none comes.
+signpost() {
+    local deadline=$((SECONDS + $4)) t
+    while ((SECONDS < deadline)); do
+        t=$($JQ -r --arg n "$2" --argjson after "$3" 'select(.signpost == $n and .t > $after) | .t' "$1" \
+            2>/dev/null | head -1 || true)
+        [[ -n $t ]] && { echo "$t"; return 0; }
+        sleep 0.05
+    done
+    return 1
+}
+
+app_pid=""
+# launch LOG: opens the app in bench mode through Launch Services, as a user would, and waits for its first frame.
+launch() {
+    rm -f "$1"
+    open -n --env TASKMAN_BENCH=1 --stdout "$1" "$APP"
+    local shown=0
+    signpost "$1" firstRender 0 30 >/dev/null || shown=$?
+    app_pid=$($JQ -r 'select(.signpost == "launch") | .pid' "$1" 2>/dev/null || true)
+    ((shown == 0)) || fail "the app showed no window within 30 s (log: $1)"
+}
+alive() { kill -0 "$1" 2>/dev/null; }
+quit() {
+    [[ -n $app_pid ]] || return 0
+    kill "$app_pid" 2>/dev/null || true
+    for _ in {1..100}; do alive "$app_pid" || break; sleep 0.1; done
+    if alive "$app_pid"; then kill -9 "$app_pid"; fi
+    app_pid=""
+}
+trap quit EXIT
+
+mkdir -p "$OUT"
+: >"$RESULTS"
+: >"$PENDING"
+machine=$(sysctl -n hw.model)
+os=$(sw_vers -productVersion)
+commit=$(git rev-parse --short HEAD)
+[[ -z $(git status --porcelain) ]] || commit+="-dirty"
+log "bench: $machine, macOS $os, commit $commit; budgets:$wanted"
+
+if wants P5 P7; then
+    swift build -c release --product taskman-bench >"$OUT/swift-build.log" 2>&1 ||
+        { tail -20 "$OUT/swift-build.log" >&2; fail "taskman-bench did not build"; }
+fi
+if wants P5; then
+    line=$("$BENCH" --json | tail -1) || true  # exits 1 on a miss; the JSON says so
+    $JQ -e 'has("id")' <<<"$line" >/dev/null 2>&1 || fail "taskman-bench printed no result"
+    echo "$line" >>"$RESULTS"
+fi
+
+if wants P10 P6 P3 P4 P1 P2 P7; then
+    log "bench: building the Release app"
+    make build CONFIGURATION=Release >"$OUT/xcodebuild.log" 2>&1 ||
+        { tail -20 "$OUT/xcodebuild.log" >&2; fail "the app did not build"; }
+fi
+
+if wants P10; then
+    rm -f "$OUT/TaskMan.zip"
+    ditto -c -k --keepParent "$APP" "$OUT/TaskMan.zip"
+    record P10 "$(stat -f %z "$OUT/TaskMan.zip" | awk '{ printf "%.2f", $1 / 1048576 }')"
+fi
+
+if wants P6 P3 P4 P1 P2 P7 && pgrep -xq TaskMan; then
+    fail "TaskMan is running; quit it first, so the measured instance is the only one"
+fi
+
+if wants P6; then
+    log "bench: P6, 6 launches"
+    launch_ms() { $JQ -rs 'map({(.signpost): .t}) | add | (.firstRender - .launch) / 1e5 | round / 10' "$1"; }
+    launch "$OUT/app-launch.jsonl"
+    log "  warm-up launch (not counted): $(launch_ms "$OUT/app-launch.jsonl") ms"
+    quit
+    for _ in 1 2 3 4 5; do
+        sleep 1
+        launch "$OUT/app-launch.jsonl"
+        launch_ms "$OUT/app-launch.jsonl" | tee -a "$OUT/p6.txt" | sed 's/^/  /' >&2
+        quit
+    done
+    record P6 "$(median <"$OUT/p6.txt")"
+    rm -f "$OUT/p6.txt"
+fi
+
+if wants P3 P4 P1 P2 P7; then
+    LOG=$OUT/app.jsonl
+    launch "$LOG"
+    sleep 10
+    if wants P3; then
+        log "bench: P3, 5 minutes with the window open"
+        record P3 "$(top_cpu "$app_pid" 300)"
+    fi
+    wants P4 && record P4 "$(footprint_mb "$app_pid")"
+
+    if wants P1 P2 P7; then
+        kill -USR1 "$app_pid"  # bench mode closes the window
+        sleep 2
+        if ! alive "$app_pid"; then
+            app_pid=""
+            for id in P1 P2 P7; do
+                wants "$id" && pending "$id" "the app quits when its window closes; background mode and the hotkey arrive in ticket 10"
+            done
+        else
+            sleep 10
+            if wants P1; then
+                log "bench: P1, 60 s with the window closed"
+                record P1 "$(top_cpu "$app_pid" 60)"
+            fi
+            wants P2 && record P2 "$(footprint_mb "$app_pid")"
+            if wants P7; then
+                rm -f "$OUT/p7.txt"
+                for _ in 1 2 3 4 5; do
+                    kill -USR1 "$app_pid"
+                    sleep 1
+                    status=0
+                    post=$("$BENCH" post-hotkey) || status=$?
+                    if ((status == 2)); then
+                        pending P7 "posting the hotkey needs Accessibility permission for this terminal"
+                        break
+                    fi
+                    ((status == 0)) || fail "post-hotkey failed"
+                    hotkey=$($JQ -r .t <<<"$post")
+                    if ! visible=$(signpost "$LOG" windowVisible "$hotkey" 5); then
+                        missed P7 "the hotkey showed no window within 5 s"
+                        break
+                    fi
+                    awk -v a="$hotkey" -v b="$visible" 'BEGIN { printf "%.1f\n", (b - a) / 1e6 }' |
+                        tee -a "$OUT/p7.txt" | sed 's/^/  /' >&2
+                done
+                [[ -s $OUT/p7.txt ]] && [[ $(wc -l <"$OUT/p7.txt") -eq 5 ]] && record P7 "$(median <"$OUT/p7.txt")"
+                rm -f "$OUT/p7.txt"
+            fi
+        fi
+    fi
+    quit
+fi
+
+[[ -f bench.json ]] && mv bench.json bench.previous.json
+$JQ -n --arg machine "$machine" --arg os "$os" --arg commit "$commit" \
+    --slurpfile results "$RESULTS" --slurpfile pending "$PENDING" \
+    'def byid: sort_by(.id | ltrimstr("P") | tonumber);
+     {machine: $machine, os: $os, commit: $commit, results: ($results | byid)}
+     + (if ($pending | length) > 0 then {pending: ($pending | byid)} else {} end)' >bench.json
+log "bench: wrote bench.json"
+
+if [[ -f bench.previous.json ]]; then
+    log ""
+    log "before: $($JQ -r .commit bench.previous.json)    after: $commit"
+    $JQ -r --slurpfile prev bench.previous.json '
+        ($prev[0].results | map({(.id): .value}) | add // {}) as $before
+        | (["ID", "before", "after", "change", "limit", "result"] | @tsv),
+          (.results[] | [
+              .id,
+              ($before[.id] // "—" | tostring),
+              (.value // "—" | tostring),
+              (if ($before[.id] // 0) != 0 and .value != null
+               then ((.value - $before[.id]) / $before[.id] * 100 | round + 0 | tostring) + " %" else "" end),
+              "< \(.budget) \(.unit)",
+              (if .pass then "pass" else "MISS" end)
+          ] | @tsv)' bench.json | column -t -s $'\t' >&2
+fi
+
+$JQ -e 'all(.results[]; .pass)' bench.json >/dev/null || { log "bench: a budget was missed"; exit 1; }
+log "bench: every measured budget passed"
