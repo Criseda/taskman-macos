@@ -13,7 +13,8 @@ taskman-macos/
 ├── AGENTS.md                   # this file
 ├── Makefile                    # build / test / bench / release entry points
 ├── Package.swift               # Swift package at the root: TaskManKit, taskman-bench, tests
-├── TaskMan.xcodeproj           # the app target; uses the local package (ticket 1)
+├── TaskMan.xcodeproj           # the app target; links TaskManKit from the root package
+│                               # App/ is a folder-synchronised group: new files need no project edit
 ├── App/                        # the macOS app target (UI only)
 │   ├── TaskManApp.swift        # SwiftUI App lifecycle with @NSApplicationDelegateAdaptor
 │   ├── AppDelegate.swift       # window control, hotkey handling, activation policy
@@ -47,12 +48,13 @@ taskman-macos/
 
 | Task | Command | Status |
 |---|---|---|
-| Build the app | `make build` (`xcodebuild -project TaskMan.xcodeproj -scheme TaskMan -configuration Release -destination 'platform=macOS,arch=arm64' build`) | ticket 1; today `make build` runs `swift build -c release` |
+| Build the app | `make build` (`xcodebuild -project TaskMan.xcodeproj -scheme TaskMan -configuration Release -destination 'platform=macOS,arch=arm64' -derivedDataPath build/DerivedData build`); `CONFIGURATION=Debug` for a debug build | works |
+| Build and open the app | `make run` | works |
 | Core unit tests | `make test` (`swift test`) | works |
 | Sampler benchmark (P5) | `swift run -c release taskman-bench --json` | `--json` in ticket 12; today prints text |
 | P5 at the app's 1 s rhythm (information only; P3 budgets this cost) | `make bench-1hz` | works |
 | All budgets | `make bench` → writes `bench.json`, exits non-zero on any miss | today: P5 only, text output; full harness in ticket 12 |
-| Lint | `make lint` (`swift format lint --recursive App Sources Tests`) | ticket 1 |
+| Lint | `make lint` (`swift format lint --strict --recursive App Sources Tests Package.swift`, settings in `.swift-format`: 4-space indent, 120 columns); `make format` fixes most findings | works |
 | Release build | `make release VERSION=x.y.z` | ticket 13 |
 
 `bench.json` format (keep it stable, CI and humans read it). `machine` is filled in automatically from `sysctl hw.model`:
@@ -163,5 +165,5 @@ Name branches `ticket-<n>-<short-name>` (for example `ticket-1-scaffold`) and ad
 Ticket 12 can start right after ticket 2, so budgets are enforced from early on.
 
 **Where things stand:** Phase 0 is done (docs/spikes.md).
-- **Ticket 1:** the package, Makefile (`test`, `bench`, `bench-1hz`) and CI (`make test`) exist. Still missing: the Xcode project with an empty window, and `make lint` locally and in CI.
+- **Ticket 1:** done. Xcode project with an empty window (SwiftUI lifecycle + `AppDelegate`), `make build`, `run`, `lint` and `format`. CI runs lint, tests and Debug and Release app builds.
 - **Ticket 2:** has a prototype in `Processes/` (`ProcessSampler`, `CoalitionReader`) with tests. P5 passes at 1.86 ms p95 back to back on the reference machine.

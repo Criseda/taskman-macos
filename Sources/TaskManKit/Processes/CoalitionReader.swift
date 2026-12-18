@@ -20,10 +20,11 @@ public final class CoalitionReader {
     public func usage(of id: UInt64) -> CoalitionUsage? {
         guard isAvailable, PrivateAPI.coalitionUsageWords(id, into: &words) else { return nil }
         typealias W = PrivateAPI.CoalitionWord
-        return CoalitionUsage(cpuTimeNanos: MachTime.nanos(fromTicks: words[W.cpuTime]),
-                              footprintBytes: words[W.footprint],
-                              diskBytesRead: words[W.bytesRead],
-                              diskBytesWritten: words[W.bytesWritten])
+        return CoalitionUsage(
+            cpuTimeNanos: MachTime.nanos(fromTicks: words[W.cpuTime]),
+            footprintBytes: words[W.footprint],
+            diskBytesRead: words[W.bytesRead],
+            diskBytesWritten: words[W.bytesWritten])
     }
 
     /// Checks the layout against our own coalition, whose members we can usually read one by one.
@@ -45,8 +46,9 @@ public final class CoalitionReader {
 
         typealias W = PrivateAPI.CoalitionWord
         let footprint = words[W.footprint]
-        let slack = memberFootprint / 20 + (512 << 10) // memory moves between the reads
-        let footprintFits = allMembersReadable
+        let slack = memberFootprint / 20 + (512 << 10)  // memory moves between the reads
+        let footprintFits =
+            allMembersReadable
             ? footprint + slack >= memberFootprint && footprint <= memberFootprint + slack
             : footprint + slack >= memberFootprint && footprint <= memsize
         return footprintFits

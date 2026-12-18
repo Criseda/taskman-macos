@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-# TaskMan CI: package tests (and, from ticket 1, lint and an app build) on
+# TaskMan CI: lint, package tests and an app build (Debug and Release) on
 # every push to main and every pull request. The "Protect main" ruleset
 # requires the "test-and-build" job to pass before a pull request can merge.
 #
@@ -33,5 +33,14 @@ jobs:
           xcodebuild -version
           swift --version
 
+      - name: Lint
+        run: make lint
+
       - name: Run TaskManKit tests
         run: make test
+
+      - name: Build the app (Debug and Release)
+        run: |
+          for configuration in Debug Release; do
+            make build CONFIGURATION="$configuration"
+          done

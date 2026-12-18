@@ -37,9 +37,11 @@ public final class ProcessSampler {
         for pid in pidBuffer[..<pidCount] where pid > 0 {
             guard let info = staticInfo(pid) else { continue }
             seen.insert(pid)
-            out.append(ProcessSample(pid: pid, ppid: info.ppid, uid: info.uid, name: info.name, path: info.path,
-                                     coalitionID: info.coalitionID, responsiblePID: info.responsiblePID,
-                                     usage: info.uid == currentUID ? readUsage(pid) : nil))
+            out.append(
+                ProcessSample(
+                    pid: pid, ppid: info.ppid, uid: info.uid, name: info.name, path: info.path,
+                    coalitionID: info.coalitionID, responsiblePID: info.responsiblePID,
+                    usage: info.uid == currentUID ? readUsage(pid) : nil))
         }
         if cache.count > seen.count { cache = cache.filter { seen.contains($0.key) } }
         return out
@@ -50,9 +52,10 @@ public final class ProcessSampler {
         while true {
             if pidBuffer.count < 2048 { pidBuffer = [pid_t](repeating: 0, count: 2048) }
             let capacity = pidBuffer.count
-            let n = Int(pidBuffer.withUnsafeMutableBufferPointer {
-                proc_listallpids($0.baseAddress, Int32($0.count * MemoryLayout<pid_t>.size))
-            })
+            let n = Int(
+                pidBuffer.withUnsafeMutableBufferPointer {
+                    proc_listallpids($0.baseAddress, Int32($0.count * MemoryLayout<pid_t>.size))
+                })
             if n < capacity {
                 pidCount = max(n, 0)
                 return
@@ -69,11 +72,13 @@ public final class ProcessSampler {
         // A changed uid or parent means the pid was reused by a new process.
         if let cached = cache[pid], cached.uid == sbi.pbsi_uid, cached.ppid == pid_t(sbi.pbsi_ppid) { return cached }
         let path = Self.path(pid)
-        let name = path?.split(separator: "/").last.map(String.init)
+        let name =
+            path?.split(separator: "/").last.map(String.init)
             ?? withUnsafeBytes(of: sbi.pbsi_comm) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
-        let info = StaticInfo(uid: sbi.pbsi_uid, ppid: pid_t(sbi.pbsi_ppid), name: name, path: path,
-                              coalitionID: PrivateAPI.resourceCoalitionID(of: pid),
-                              responsiblePID: sbi.pbsi_uid == currentUID ? PrivateAPI.responsiblePID(for: pid) : nil)
+        let info = StaticInfo(
+            uid: sbi.pbsi_uid, ppid: pid_t(sbi.pbsi_ppid), name: name, path: path,
+            coalitionID: PrivateAPI.resourceCoalitionID(of: pid),
+            responsiblePID: sbi.pbsi_uid == currentUID ? PrivateAPI.responsiblePID(for: pid) : nil)
         cache[pid] = info
         return info
     }
@@ -91,12 +96,14 @@ public final class ProcessSampler {
         }
         guard r == 0 else { return nil }
         var ti = proc_taskinfo()
-        let threads = proc_pidinfo(pid, PROC_PIDTASKINFO, 0, &ti, Int32(MemoryLayout<proc_taskinfo>.size)) > 0
+        let threads =
+            proc_pidinfo(pid, PROC_PIDTASKINFO, 0, &ti, Int32(MemoryLayout<proc_taskinfo>.size)) > 0
             ? ti.pti_threadnum : nil
-        return ProcessUsage(cpuTimeNanos: MachTime.nanos(fromTicks: ru.ri_user_time + ru.ri_system_time),
-                            footprintBytes: ru.ri_phys_footprint,
-                            diskBytesRead: ru.ri_diskio_bytesread,
-                            diskBytesWritten: ru.ri_diskio_byteswritten,
-                            threadCount: threads)
+        return ProcessUsage(
+            cpuTimeNanos: MachTime.nanos(fromTicks: ru.ri_user_time + ru.ri_system_time),
+            footprintBytes: ru.ri_phys_footprint,
+            diskBytesRead: ru.ri_diskio_bytesread,
+            diskBytesWritten: ru.ri_diskio_byteswritten,
+            threadCount: threads)
     }
 }
