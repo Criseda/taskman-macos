@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import Darwin
 
-/// Owns all process sampling, off the main thread. Produces one immutable `Snapshot` per tick, only while
+/// Owns all sampling (processes, coalitions, the system), off the main thread. Produces one immutable `Snapshot` per tick, only while
 /// someone is iterating `snapshots()`: when the window closes and the UI stops iterating, nothing runs.
 public actor Sampler {
     public let interval: Duration
     private let processSampler = ProcessSampler()
     private let coalitionReader = CoalitionReader()
+    private let systemSampler = SystemSampler()
     private var previous: Snapshot?
     private var loop: Task<Void, Never>?
     /// Counts started streams, so a replaced stream's cleanup leaves the new one's state alone.
@@ -33,7 +34,9 @@ public actor Sampler {
                 usage[id] = coalitionReader.usage(of: id)
             }
         }
-        let snapshot = Snapshot(timeNanos: time, processes: samples, coalitionUsage: usage, previous: previous)
+        let snapshot = Snapshot(
+            timeNanos: time, processes: samples, coalitionUsage: usage, system: systemSampler.sample(),
+            previous: previous)
         previous = snapshot
         return snapshot
     }

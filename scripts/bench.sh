@@ -188,6 +188,10 @@ fi
 if wants P6 P3 P4 P1 P2 P7 && pgrep -xq TaskMan; then
     fail "TaskMan is running; quit it first, so the measured instance is the only one"
 fi
+# On a locked screen no window becomes visible, so every launch would wait 30 s for a first frame and fail.
+if wants P6 P3 P4 P1 P2 P7 && grep -q '"CGSSessionScreenIsLocked"=Yes' <<<"$(ioreg -n Root -d1)"; then
+    fail "the screen is locked; the app's window budgets need it unlocked (scripts/bench.sh P5 P10 runs without)"
+fi
 
 if wants P6; then
     log "bench: P6, 6 launches"

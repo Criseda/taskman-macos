@@ -10,9 +10,17 @@ Filled in as features land (Phases 1–5).
 | §4.1 (D4) | Coalition memory matches `top` MEM (the counter Activity Monitor shows) for single-process root coalitions | T | `CoalitionTests` "coalition memory … matches top's MEM" | pass, 2026-12-18, M3 Pro, macOS 27.3 |
 | §4.1 | A single-process row of another user shows coalition totals only while its coalition holds exactly that process, re-checked every tick | T | `SnapshotTests` "coalition totals stand in for another user's process only while it is alone in its coalition" | pass, 2026-12-18, M3 Pro, macOS 27.3 |
 | §6 A1 | Memory of the current user's processes within 1 % of `footprint` (`phys_footprint`, Activity Monitor's Memory) | T | `SamplerTests` "A1: memory matches footprint within 1 %" | pass, 2026-12-18, M3 Pro, macOS 27.3 |
-| §6 A2 | CPU % of the current user's processes within ±2 points of `top` (a busy and an idle child process) | T (reference machine; skipped on CI runners) | `SamplerTests` "A2: CPU % matches top within ±2 points" | pass 5 of 5, 2026-12-18, M3 Pro, macOS 27.3 |
+| §6 A2 | CPU % of the current user's processes within ±2 points of `top` (a busy and an idle child process) | T (reference machine; skipped on CI runners) | `LoadTests` "A2: CPU % matches top within ±2 points" | pass 5 of 5, 2026-12-18, M3 Pro, macOS 27.3 |
 | §5, architecture | Sampling stops when no one consumes snapshots | T | `SamplerTests` "… stops when the consumer leaves", "stops when the consumer's task is cancelled" | pass, 2026-12-18, M3 Pro, macOS 27.3 |
+| §6 A3 | Total CPU % within ±2 points of `top`'s "CPU usage" (user + sys), under steady load | T (reference machine; skipped on CI runners) | `LoadTests` "A3: total CPU % matches top within ±2 points" | pass 6 of 6, 2026-12-18, M3 Pro, macOS 27.3 |
+| §6 A4, §4.3 | P/E core counts equal `hw.perflevel0/1.logicalcpu`; every core labelled P or E | T (reference machine; skipped on CI runners) | `SystemTests` "A4: P and E core counts match hw.perflevel*" | pass, 2026-12-18, M3 Pro, macOS 27.3 |
+| §4.3 | The labels sit on the right cores: background-QoS load lands on the cores labelled E | T (reference machine; skipped on CI runners) | `LoadTests` "cores labelled E are the ones background work runs on" (fails with the labels reversed) | pass, 2026-12-18, M3 Pro, macOS 27.3 |
+| §6 A5 | Physical memory total equals `hw.memsize` | T | `SystemTests` "A5: total memory is exactly hw.memsize" | pass, 2026-12-18, M3 Pro, macOS 27.3 |
+| §4.3 | Memory breakdown (App, Wired, Compressed, Cached) agrees with `vm_stat`; pressure with `kern.memorystatus_vm_pressure_level` | T | `SystemTests` "memory breakdown agrees with vm_stat; pressure with sysctl" | pass, 2026-12-18, M3 Pro, macOS 27.3 |
+| §4.3 | Disk totals count physical disks: an uncached 32 MiB write shows up | T (reference machine; skipped on CI runners) | `SystemTests` "disk writes appear in the disk totals" | pass, 2026-12-18, M3 Pro, macOS 27.3 |
+| §4.3 | Network totals count physical interfaces only (no loopback, `utun`, bridges) and equal `netstat -b` | T | `SystemTests` "network counters: physical interfaces only, and the same numbers as netstat" | pass, 2026-12-18, M3 Pro, macOS 27.3 |
 | §4.1 (D4) | Coalition memory matches Activity Monitor | M | "Coalitions vs Activity Monitor" below | not run yet |
+| §4.3 | Memory numbers match Activity Monitor's Memory tab | M | "System numbers vs Activity Monitor" below | not run yet |
 
 ## Scripts
 
@@ -29,6 +37,19 @@ Open Activity Monitor → Memory tab, View → All Processes, and find the same 
 For every row whose "Live processes in coalition" is 1, the Memory column must be within 1 MB + 3 % of "Coalition memory".
 Rows with more than 1 live process are group totals and are expected to be higher (WindowServer: about 650 MB vs 655 MB in `top` on 2026-12-18).
 Record the date, the macOS version and the four pairs of numbers below.
+
+### System numbers vs Activity Monitor (§4.3)
+
+On the reference machine:
+
+```sh
+swift build -c release --product taskman-bench
+.build/release/taskman-bench system
+```
+
+Open Activity Monitor → Memory tab at the same time. Physical Memory must be equal. Memory Used, App Memory, Wired Memory, Compressed and Cached Files must each be within 0.1 GB (both sides move while you read them), and Memory Pressure must have the same colour (normal is green).
+Then the CPU tab: with nothing heavy running, "CPU total" should be close to Activity Monitor's System + User.
+Record the date, the macOS version and the pairs of numbers below.
 
 ## Manual records
 
