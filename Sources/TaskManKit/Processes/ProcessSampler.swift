@@ -8,8 +8,7 @@ import Darwin
 /// Their usage is nil, and the Processes tab shows "—". Group totals for the Apps tab come from
 /// `CoalitionReader` instead.
 ///
-/// Phase 0 prototype; Phase 1 adds the P5 optimisations listed in docs/spikes.md.
-/// Not thread-safe; own it from one task.
+/// Not thread-safe: `Sampler` owns it.
 public final class ProcessSampler {
     /// What does not change while a process lives. Read once per process, not once per pass.
     private struct StaticInfo {
@@ -104,6 +103,7 @@ public final class ProcessSampler {
             footprintBytes: ru.ri_phys_footprint,
             diskBytesRead: ru.ri_diskio_bytesread,
             diskBytesWritten: ru.ri_diskio_byteswritten,
-            threadCount: threads)
+            threadCount: threads,
+            startTime: ru.ri_proc_start_abstime)
     }
 }
