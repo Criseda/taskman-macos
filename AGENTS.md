@@ -166,4 +166,4 @@ Ticket 12 can start right after ticket 2, so budgets are enforced from early on.
 
 **Where things stand:** Phase 0 is done (docs/spikes.md).
 - **Ticket 1:** done. Xcode project with an empty window (SwiftUI lifecycle + `AppDelegate`), `make build`, `run`, `lint` and `format`. CI runs lint, tests and Debug and Release app builds.
-- **Ticket 2:** has a prototype in `Processes/` (`ProcessSampler`, `CoalitionReader`) with tests. P5 passes at 1.86 ms p95 back to back on the reference machine.
+- **Ticket 2:** done. `actor Sampler` makes one `Snapshot` per tick (processes with CPU % and disk rates, coalition totals with rates and process counts) and stops when its consumer leaves. A1 and A2 pass (`SamplerTests`); P5 passes.

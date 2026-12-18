@@ -8,8 +8,7 @@ import Darwin
 /// Their usage is nil, and the Processes tab shows "—". Group totals for the Apps tab come from
 /// `CoalitionReader` instead.
 ///
-/// Phase 0 prototype; Phase 1 adds the P5 optimisations listed in docs/spikes.md.
-/// Not thread-safe; own it from one task.
+/// Not thread-safe: `Sampler` owns it.
 public final class ProcessSampler {
     /// What does not change while a process lives. Read once per process, not once per pass.
     private struct StaticInfo {
@@ -34,7 +33,8 @@ public final class ProcessSampler {
         out.reserveCapacity(pidCount)
         var seen = Set<pid_t>(minimumCapacity: pidCount)
 
-        for pid in pidBuffer[..<pidCount] where pid > 0 {
+        // pid 0 is kernel_task: a row of its own (as in Activity Monitor), and a member of launchd's coalition.
+        for pid in pidBuffer[..<pidCount] where pid >= 0 {
             guard let info = staticInfo(pid) else { continue }
             seen.insert(pid)
             out.append(
@@ -70,7 +70,14 @@ public final class ProcessSampler {
             return nil
         }
         // A changed uid or parent means the pid was reused by a new process.
-        if let cached = cache[pid], cached.uid == sbi.pbsi_uid, cached.ppid == pid_t(sbi.pbsi_ppid) { return cached }
+        if var cached = cache[pid], cached.uid == sbi.pbsi_uid, cached.ppid == pid_t(sbi.pbsi_ppid) {
+            // A coalition read that failed once is retried, so the process is not left out of its coalition's count.
+            if cached.coalitionID == nil, let id = PrivateAPI.resourceCoalitionID(of: pid) {
+                cached.coalitionID = id
+                cache[pid] = cached
+            }
+            return cached
+        }
         let path = Self.path(pid)
         let name =
             path?.split(separator: "/").last.map(String.init)
@@ -104,6 +111,7 @@ public final class ProcessSampler {
             footprintBytes: ru.ri_phys_footprint,
             diskBytesRead: ru.ri_diskio_bytesread,
             diskBytesWritten: ru.ri_diskio_byteswritten,
-            threadCount: threads)
+            threadCount: threads,
+            startTime: ru.ri_proc_start_abstime)
     }
 }
