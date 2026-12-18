@@ -4,14 +4,29 @@ import Darwin
 /// Every macOS call TaskMan uses that is not in the public SDK, in one place so it is easy to audit.
 ///
 /// TaskMan ships outside the Mac App Store, so these are allowed. Each function is looked up at run time
-/// with `dlsym`, so a macOS release that removes one turns off the feature it backs instead of stopping
-/// the app from launching. Layouts below were found by probing on macOS 26/27, arm64 (docs/spikes.md).
+/// with `dlsym` and cast to a `@convention(c)` type (never `@_silgen_name`), so a macOS release that
+/// removes one turns off only the feature it backs instead of stopping the app from launching.
+/// Layouts below were found by probing on macOS 26/27, arm64 (docs/spikes.md).
 public enum PrivateAPI {
+    private static let responsibleSymbol = "responsibility_get_pid_responsible_for_pid"
+    private static let coalitionUsageSymbol = "coalition_info_resource_usage"
+
+    /// Every symbol looked up below, with the feature that is lost without it. `PrivateAPITests` checks
+    /// that all of them resolve; add each new symbol here.
+    public static let allSymbols: [(name: String, feature: String)] = [
+        (responsibleSymbol, "grouping step 1: responsible pid"),
+        (coalitionUsageSymbol, "coalition totals on Apps-tab rows"),
+    ]
+
+    /// True when `name` can be found in the loaded system libraries.
+    public static func resolves(_ name: String) -> Bool {
+        dlsym(rtldDefault, name) != nil
+    }
+
     // MARK: Responsibility
 
     private typealias ResponsibleFn = @convention(c) (pid_t) -> pid_t
-    private static let responsibleFn: ResponsibleFn? =
-        symbol("responsibility_get_pid_responsible_for_pid")
+    private static let responsibleFn: ResponsibleFn? = symbol(responsibleSymbol)
 
     /// The pid macOS holds responsible for `pid`: the app, for its helpers and XPC services.
     /// Returns nil for processes of other users (macOS refuses) or when the call is unavailable.
@@ -39,8 +54,7 @@ public enum PrivateAPI {
     }
 
     private typealias CoalitionUsageFn = @convention(c) (UInt64, UnsafeMutableRawPointer?, Int) -> Int32
-    private static let coalitionUsageFn: CoalitionUsageFn? =
-        symbol("coalition_info_resource_usage")
+    private static let coalitionUsageFn: CoalitionUsageFn? = symbol(coalitionUsageSymbol)
 
     /// Word offsets into `struct coalition_resource_usage`, which the SDK does not declare.
     public enum CoalitionWord {
@@ -63,8 +77,9 @@ public enum PrivateAPI {
 
     // MARK: Lookup
 
+    private static var rtldDefault: UnsafeMutableRawPointer? { UnsafeMutableRawPointer(bitPattern: -2) } // RTLD_DEFAULT
+
     private static func symbol<T>(_ name: String) -> T? {
-        let rtldDefault = UnsafeMutableRawPointer(bitPattern: -2) // RTLD_DEFAULT
         guard let p = dlsym(rtldDefault, name) else { return nil }
         return unsafeBitCast(p, to: T.self)
     }
