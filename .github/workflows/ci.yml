@@ -1,3 +1,10 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# TaskMan CI: package tests (and, from ticket 1, lint and an app build) on
+# every push to main and every pull request. The "Protect main" ruleset
+# requires the "test-and-build" job to pass before a pull request can merge.
+#
+# CI checks correctness only. Budgets are measured on the reference
+# machine (SPEC.md §5, AGENTS.md), because shared runners are too noisy.
 name: CI
 
 on:
@@ -5,16 +12,26 @@ on:
     branches: [main]
   pull_request:
 
+# Checkout and build only; no GitHub API access needed.
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  test:
+  test-and-build:
+    name: test-and-build
     # Apple Silicon runner on macOS 26; TaskMan supports nothing older (SPEC.md §3).
     runs-on: macos-26
     steps:
-      - uses: actions/checkout@v4
-      - name: Toolchain
+      - name: Check out the repo
+        uses: actions/checkout@v7
+
+      - name: Show the toolchain
         run: |
           xcodebuild -version
           swift --version
-      # CI checks correctness only; budgets are measured on the reference machine (AGENTS.md).
-      - name: Test
+
+      - name: Run TaskManKit tests
         run: make test

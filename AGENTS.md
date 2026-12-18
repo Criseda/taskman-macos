@@ -8,7 +8,7 @@ This file tells you **how** to build it. `docs/spikes.md` records the Phase 0 me
 ## Repository layout
 
 ```
-TaskMan-MacOS/
+taskman-macos/
 ├── SPEC.md                     # what to build, budgets (do not edit budgets)
 ├── AGENTS.md                   # this file
 ├── Makefile                    # build / test / bench / release entry points
@@ -72,6 +72,9 @@ TaskMan-MacOS/
 6. No new dependencies except Sparkle 2. Ask first for anything else.
 7. No telemetry, no network calls except the Sparkle appcast and its downloads.
 8. Update `docs/checks.md` when you change something covered by a manual (M) check.
+
+On GitHub, the "Protect main" ruleset enforces rule 1: every change reaches `main` through a pull request that passes the `test-and-build` CI job. Merges are squash or rebase only, history stays linear, and `main` cannot be force-pushed or deleted.
+Name branches `ticket-<n>-<short-name>` (for example `ticket-1-scaffold`) and add user-visible changes to `CHANGELOG.md` under "Unreleased".
 
 ## Architecture rules
 

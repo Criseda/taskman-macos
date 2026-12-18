@@ -1,7 +1,7 @@
 # TaskMan — Product Spec (v1)
 
 A fast, open-source, Windows Task Manager–style system monitor for macOS.
-Licence: GPL-3.0-only. Repo: `Criseda/TaskMan-MacOS`. Bundle ID: `io.github.criseda.taskman`.
+Licence: GPL-3.0-only. Repo: `Criseda/taskman-macos`. Bundle ID: `io.github.criseda.taskman`.
 
 > This file is the source of truth for **what** v1 is and **when it is done**.
 > Budgets and acceptance criteria here are fixed: change them only with the maintainer's approval.
@@ -140,10 +140,10 @@ cask "taskman" do
   version "1.0.0"
   sha256 "REPLACE_WITH_RELEASE_SHA256"
 
-  url "https://github.com/Criseda/TaskMan-MacOS/releases/download/v#{version}/TaskMan-#{version}.zip"
+  url "https://github.com/Criseda/taskman-macos/releases/download/v#{version}/TaskMan-#{version}.zip"
   name "TaskMan"
   desc "Windows Task Manager-style system monitor"
-  homepage "https://github.com/Criseda/TaskMan-MacOS"
+  homepage "https://github.com/Criseda/taskman-macos"
 
   livecheck do
     url :url
