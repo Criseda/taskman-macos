@@ -1,0 +1,442 @@
+{
+  "apps" : [
+    {
+      "bundleID" : "com.apple.finder",
+      "bundlePath" : "/System/Library/CoreServices/Finder.app",
+      "name" : "Finder",
+      "pid" : 1207
+    },
+    {
+      "bundleID" : "com.apple.Safari",
+      "bundlePath" : "/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app",
+      "name" : "Safari",
+      "pid" : 7352
+    }
+  ],
+  "description" : "Grouping of Safari (with Finder and some macOS daemons)",
+  "expected" : {
+    "Finder" : [
+      1207,
+      1212,
+      1217,
+      1225
+    ],
+    "Safari" : [
+      7352,
+      1465,
+      1624,
+      7353,
+      7355,
+      7356,
+      7357,
+      7358,
+      7359,
+      7362,
+      7363,
+      7364,
+      7365,
+      7366,
+      7367,
+      7368,
+      7369,
+      7372,
+      24988,
+      65070
+    ]
+  },
+  "processes" : [
+    {
+      "coalition" : 3553,
+      "name" : "com.apple.WebKit.WebContent",
+      "path" : "/System/Volumes/Preboot/Cryptexes/Incoming/OS/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+      "pid" : 65070,
+      "ppid" : 1,
+      "responsible" : 7352,
+      "uid" : 501
+    },
+    {
+      "coalition" : 3553,
+      "name" : "com.apple.WebKit.WebContent",
+      "path" : "/System/Volumes/Preboot/Cryptexes/Incoming/OS/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+      "pid" : 24988,
+      "ppid" : 1,
+      "responsible" : 7352,
+      "uid" : 501
+    },
+    {
+      "coalition" : 3553,
+      "name" : "MTLCompilerService",
+      "path" : "/System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/MacOS/MTLCompilerService",
+      "pid" : 7372,
+      "ppid" : 1,
+      "responsible" : 7352,
+      "uid" : 501
+    },
+    {
+      "coalition" : 3553,
+      "name" : "SetStoreUpdateService",
+      "path" : "/System/Library/PrivateFrameworks/CascadeSets.framework/Versions/A/XPCServices/SetStoreUpdateService.xpc/Contents/MacOS/SetStoreUpdateService",
+      "pid" : 7369,
+      "ppid" : 1,
+      "responsible" : 7352,
+      "uid" : 501
+    },
+    {
+      "coalition" : 3553,
+      "name" : "com.apple.CMExtensionBroker",
+      "path" : "/System/Library/Frameworks/CoreMedia.framework/Versions/A/XPCServices/com.apple.CMExtensionBroker.xpc/Contents/MacOS/com.apple.CMExtensionBroker",
+      "pid" : 7368,
+      "ppid" : 1,
+      "responsible" : 7352,
+      "uid" : 501
+    },
+    {
+      "coalition" : 3553,
+      "name" : "QuickLookUIService",
+      "path" : "/System/Library/Frameworks/QuickLookUI.framework/Versions/A/XPCServices/QuickLookUIService.xpc/Contents/MacOS/QuickLookUIService",
+      "pid" : 7367,
+      "ppid" : 1,
+      "responsible" : 7352,
+      "uid" : 501
+    },
+    {
+      "coalition" : 3553,
+      "name" : "ImageIOXPCService",
+      "path" : "/System/Library/Frameworks/ImageIO.framework/Versions/A/XPCServices/ImageIOXPCService.xpc/Contents/MacOS/ImageIOXPCService",
+      "pid" : 7366,
+      "ppid" : 1,
+      "responsible" : 7352,
+      "uid" : 501
+    },
+    {
+      "coalition" : 3553,
+      "name" : "com.apple.appkit.xpc.openAndSavePanelService",
+      "path" : "/System/Library/Frameworks/AppKit.framework/Versions/C/XPCServices/com.apple.appkit.xpc.openAndSavePanelService.xpc/Contents/MacOS/com.apple.appkit.xpc.openAndSavePanelService",
+      "pid" : 7365,
+      "ppid" : 1,
+      "responsible" : 7352,
+      "uid" : 501
+    },
+    {
+      "coalition" : 3553,
+      "name" : "com.apple.WebKit.WebContent",
+      "path" : "/System/Volumes/Preboot/Cryptexes/Incoming/OS/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+      "pid" : 7364,
+      "ppid" : 1,
+      "responsible" : 7352,
+      "uid" : 501
+    },
+    {
+      "coalition" : 3553,
+      "name" : "com.apple.Safari.SandboxBroker",
+      "path" : "/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app/Contents/XPCServices/com.apple.Safari.SandboxBroker.xpc/Contents/MacOS/com.apple.Safari.SandboxBroker",
+      "pid" : 7363,
+      "ppid" : 1,
+      "responsible" : 7352,
+      "uid" : 501
+    },
+    {
+      "coalition" : 3553,
+      "name" : "com.apple.audio.SandboxHelper",
+      "path" : "/System/Library/Frameworks/AudioToolbox.framework/XPCServices/com.apple.audio.SandboxHelper.xpc/Contents/MacOS/com.apple.audio.SandboxHelper",
+      "pid" : 7362,
+      "ppid" : 1,
+      "responsible" : 7352,
+      "uid" : 501
+    },
+    {
+      "coalition" : 3553,
+      "name" : "SetStoreUpdateService",
+      "path" : "/System/Library/PrivateFrameworks/CascadeSets.framework/Versions/A/XPCServices/SetStoreUpdateService.xpc/Contents/MacOS/SetStoreUpdateService",
+      "pid" : 7359,
+      "ppid" : 1,
+      "responsible" : 7352,
+      "uid" : 501
+    },
+    {
+      "coalition" : 3553,
+      "name" : "com.apple.WebKit.GPU",
+      "path" : "/System/Volumes/Preboot/Cryptexes/Incoming/OS/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.GPU.xpc/Contents/MacOS/com.apple.WebKit.GPU",
+      "pid" : 7358,
+      "ppid" : 1,
+      "responsible" : 7352,
+      "uid" : 501
+    },
+    {
+      "coalition" : 3553,
+      "name" : "com.apple.WebKit.Networking",
+      "path" : "/System/Volumes/Preboot/Cryptexes/Incoming/OS/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.Networking.xpc/Contents/MacOS/com.apple.WebKit.Networking",
+      "pid" : 7357,
+      "ppid" : 1,
+      "responsible" : 7352,
+      "uid" : 501
+    },
+    {
+      "coalition" : 3553,
+      "name" : "VTDecoderXPCService",
+      "path" : "/System/Library/Frameworks/VideoToolbox.framework/Versions/A/XPCServices/VTDecoderXPCService.xpc/Contents/MacOS/VTDecoderXPCService",
+      "pid" : 7356,
+      "ppid" : 1,
+      "responsible" : 7352,
+      "uid" : 501
+    },
+    {
+      "coalition" : 3553,
+      "name" : "com.apple.audio.SandboxHelper",
+      "path" : "/System/Library/Frameworks/AudioToolbox.framework/XPCServices/com.apple.audio.SandboxHelper.xpc/Contents/MacOS/com.apple.audio.SandboxHelper",
+      "pid" : 7355,
+      "ppid" : 1,
+      "responsible" : 7352,
+      "uid" : 501
+    },
+    {
+      "coalition" : 3553,
+      "name" : "ImageIOXPCService",
+      "path" : "/System/Library/Frameworks/ImageIO.framework/Versions/A/XPCServices/ImageIOXPCService.xpc/Contents/MacOS/ImageIOXPCService",
+      "pid" : 7353,
+      "ppid" : 1,
+      "responsible" : 7352,
+      "uid" : 501
+    },
+    {
+      "coalition" : 3553,
+      "name" : "Safari",
+      "path" : "/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app/Contents/MacOS/Safari",
+      "pid" : 7352,
+      "ppid" : 1,
+      "responsible" : 7352,
+      "uid" : 501
+    },
+    {
+      "coalition" : 2349,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 2421,
+      "ppid" : 1,
+      "uid" : 296
+    },
+    {
+      "coalition" : 1959,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 2161,
+      "ppid" : 1,
+      "uid" : 277
+    },
+    {
+      "coalition" : 1949,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 2153,
+      "ppid" : 1,
+      "uid" : 301
+    },
+    {
+      "coalition" : 1945,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 2151,
+      "ppid" : 1,
+      "uid" : 260
+    },
+    {
+      "coalition" : 1947,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 2152,
+      "ppid" : 1,
+      "uid" : 273
+    },
+    {
+      "coalition" : 1919,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 2131,
+      "ppid" : 1,
+      "uid" : 294
+    },
+    {
+      "coalition" : 1902,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 2115,
+      "ppid" : 1,
+      "uid" : 242
+    },
+    {
+      "coalition" : 1900,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 2114,
+      "ppid" : 1,
+      "uid" : 274
+    },
+    {
+      "coalition" : 1884,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 2103,
+      "ppid" : 1,
+      "uid" : 200
+    },
+    {
+      "coalition" : 1779,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 2039,
+      "ppid" : 1,
+      "uid" : 502
+    },
+    {
+      "coalition" : 1668,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 1928,
+      "ppid" : 1,
+      "uid" : 278
+    },
+    {
+      "coalition" : 1432,
+      "name" : "SafariLinkExtension",
+      "path" : "/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app/Contents/Extensions/SafariLinkExtension.appex/Contents/MacOS/SafariLinkExtension",
+      "pid" : 1624,
+      "ppid" : 1,
+      "responsible" : 1624,
+      "uid" : 501
+    },
+    {
+      "coalition" : 1408,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 1596,
+      "ppid" : 1,
+      "uid" : 24
+    },
+    {
+      "coalition" : 1287,
+      "name" : "SafariWidgetExtension",
+      "path" : "/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app/Contents/Extensions/SafariWidgetExtension.appex/Contents/MacOS/SafariWidgetExtension",
+      "pid" : 1465,
+      "ppid" : 1,
+      "responsible" : 1465,
+      "uid" : 501
+    },
+    {
+      "coalition" : 1106,
+      "name" : "SetStoreUpdateService",
+      "path" : "/System/Library/PrivateFrameworks/CascadeSets.framework/Versions/A/XPCServices/SetStoreUpdateService.xpc/Contents/MacOS/SetStoreUpdateService",
+      "pid" : 1225,
+      "ppid" : 1,
+      "responsible" : 1207,
+      "uid" : 501
+    },
+    {
+      "coalition" : 1106,
+      "name" : "com.apple.CMExtensionBroker",
+      "path" : "/System/Library/Frameworks/CoreMedia.framework/Versions/A/XPCServices/com.apple.CMExtensionBroker.xpc/Contents/MacOS/com.apple.CMExtensionBroker",
+      "pid" : 1217,
+      "ppid" : 1,
+      "responsible" : 1207,
+      "uid" : 501
+    },
+    {
+      "coalition" : 1106,
+      "name" : "QuickLookUIService",
+      "path" : "/System/Library/Frameworks/QuickLookUI.framework/Versions/A/XPCServices/QuickLookUIService.xpc/Contents/MacOS/QuickLookUIService",
+      "pid" : 1212,
+      "ppid" : 1,
+      "responsible" : 1207,
+      "uid" : 501
+    },
+    {
+      "coalition" : 1106,
+      "name" : "Finder",
+      "path" : "/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder",
+      "pid" : 1207,
+      "ppid" : 1,
+      "responsible" : 1207,
+      "uid" : 501
+    },
+    {
+      "coalition" : 671,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 931,
+      "ppid" : 1,
+      "responsible" : 931,
+      "uid" : 501
+    },
+    {
+      "coalition" : 631,
+      "name" : "mds_stores",
+      "path" : "/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds_stores",
+      "pid" : 877,
+      "ppid" : 1,
+      "uid" : 308
+    },
+    {
+      "coalition" : 589,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 810,
+      "ppid" : 1,
+      "uid" : 262
+    },
+    {
+      "coalition" : 565,
+      "name" : "coreaudiod",
+      "path" : "/usr/sbin/coreaudiod",
+      "pid" : 784,
+      "ppid" : 1,
+      "uid" : 202
+    },
+    {
+      "coalition" : 541,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 763,
+      "ppid" : 1,
+      "uid" : 205
+    },
+    {
+      "coalition" : 391,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 628,
+      "ppid" : 1,
+      "uid" : 0
+    },
+    {
+      "coalition" : 383,
+      "name" : "WindowServer",
+      "path" : "/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/Resources/WindowServer",
+      "pid" : 624,
+      "ppid" : 1,
+      "uid" : 88
+    },
+    {
+      "coalition" : 235,
+      "name" : "logd",
+      "path" : "/usr/libexec/logd",
+      "pid" : 550,
+      "ppid" : 1,
+      "uid" : 0
+    },
+    {
+      "coalition" : 1,
+      "name" : "launchd",
+      "path" : "/sbin/launchd",
+      "pid" : 1,
+      "ppid" : 0,
+      "uid" : 0
+    },
+    {
+      "coalition" : 1,
+      "name" : "kernel_task",
+      "pid" : 0,
+      "ppid" : 0,
+      "uid" : 0
+    }
+  ],
+  "recorded" : "2026-12-18, macOS Version 27.3 (Build 26C62)"
+}

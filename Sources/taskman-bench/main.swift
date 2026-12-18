@@ -14,6 +14,14 @@
 //       Prints the coalition totals of the named processes, for the manual Activity Monitor check
 //       (docs/checks.md).
 //
+//   taskman-bench groups [app-name]...
+//       Prints the live grouping (SPEC 4.1): the groups of each section, every member of the named apps with the
+//       step that placed it, and what one grouping pass costs.
+//
+//   taskman-bench fixture <app-name>...
+//       Prints a grouping fixture (Tests/TaskManKitTests/Fixtures) for the named running apps, with Finder and
+//       a few macOS daemons. Review its `expected` groups before committing it.
+//
 //   taskman-bench system
 //       Prints the memory breakdown as Activity Monitor's Memory tab shows it, the labelled cores and the
 //       disk and network rates over one second, for the manual Activity Monitor check (docs/checks.md).
@@ -56,6 +64,18 @@ args.removeAll { $0 == "--json" }
 /// The text report: on stdout, or on stderr when stdout carries the JSON result.
 func report(_ line: String) {
     if json { FileHandle.standardError.write(Data((line + "\n").utf8)) } else { print(line) }
+}
+
+if args.first == "groups" {
+    printGroups(names: Array(args.dropFirst()))
+    exit(0)
+}
+if args.first == "fixture" {
+    do { try printFixture(names: Array(args.dropFirst())) } catch {
+        FileHandle.standardError.write(Data("fixture: \(error)\n".utf8))
+        exit(1)
+    }
+    exit(0)
 }
 
 if args.first == "coalitions" {

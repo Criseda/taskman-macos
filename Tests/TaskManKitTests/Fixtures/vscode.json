@@ -1,0 +1,532 @@
+{
+  "apps": [
+    {
+      "bundleID": "com.apple.finder",
+      "bundlePath": "/System/Library/CoreServices/Finder.app",
+      "name": "Finder",
+      "pid": 1207
+    },
+    {
+      "bundleID": "com.microsoft.VSCode",
+      "bundlePath": "/Applications/Visual Studio Code.app",
+      "name": "Code",
+      "pid": 68002
+    }
+  ],
+  "description": "Grouping of Code (with Finder and some macOS daemons); the editor extension tools are renamed tool-N, with placeholder paths outside the bundle",
+  "expected": {
+    "Code": [
+      68002,
+      68054,
+      68055,
+      68056,
+      68057,
+      68058,
+      68061,
+      68119,
+      68123,
+      68124,
+      68125,
+      68143,
+      68235,
+      68269,
+      68274,
+      68279,
+      68320,
+      68326,
+      68330,
+      68403,
+      68490,
+      68526,
+      68552,
+      68608,
+      68647,
+      68649,
+      68653,
+      68657,
+      68711
+    ],
+    "Finder": [
+      1207,
+      1212,
+      1217,
+      1225
+    ]
+  },
+  "processes": [
+    {
+      "coalition": 7372,
+      "name": "tool-7",
+      "path": "/Users/user/.vscode/extensions/example.tool-7/bin/tool-7",
+      "pid": 68711,
+      "ppid": 68653,
+      "responsible": 68002,
+      "uid": 501
+    },
+    {
+      "coalition": 7372,
+      "name": "Code Helper (Plugin)",
+      "path": "/Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper (Plugin).app/Contents/MacOS/Code Helper (Plugin)",
+      "pid": 68657,
+      "ppid": 68123,
+      "responsible": 68002,
+      "uid": 501
+    },
+    {
+      "coalition": 7372,
+      "name": "tool-6",
+      "path": "/Users/user/.vscode/extensions/example.tool-6/bin/tool-6",
+      "pid": 68653,
+      "ppid": 68326,
+      "responsible": 68002,
+      "uid": 501
+    },
+    {
+      "coalition": 7372,
+      "name": "tool-5",
+      "path": "/Users/user/.vscode/extensions/example.tool-5/bin/tool-5",
+      "pid": 68649,
+      "ppid": 68123,
+      "responsible": 68002,
+      "uid": 501
+    },
+    {
+      "coalition": 7372,
+      "name": "Code Helper (Plugin)",
+      "path": "/Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper (Plugin).app/Contents/MacOS/Code Helper (Plugin)",
+      "pid": 68647,
+      "ppid": 68123,
+      "responsible": 68002,
+      "uid": 501
+    },
+    {
+      "coalition": 7372,
+      "name": "tool-4",
+      "path": "/Users/user/.vscode/extensions/example.tool-4/bin/tool-4",
+      "pid": 68608,
+      "ppid": 68123,
+      "responsible": 68002,
+      "uid": 501
+    },
+    {
+      "coalition": 7372,
+      "name": "Code Helper (Plugin)",
+      "path": "/Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper (Plugin).app/Contents/MacOS/Code Helper (Plugin)",
+      "pid": 68552,
+      "ppid": 68123,
+      "responsible": 68002,
+      "uid": 501
+    },
+    {
+      "coalition": 7372,
+      "name": "VTDecoderXPCService",
+      "path": "/System/Library/Frameworks/VideoToolbox.framework/Versions/A/XPCServices/VTDecoderXPCService.xpc/Contents/MacOS/VTDecoderXPCService",
+      "pid": 68526,
+      "ppid": 1,
+      "responsible": 68002,
+      "uid": 501
+    },
+    {
+      "coalition": 7372,
+      "name": "VTEncoderXPCService",
+      "path": "/System/Library/Frameworks/VideoToolbox.framework/Versions/A/XPCServices/VTEncoderXPCService.xpc/Contents/MacOS/VTEncoderXPCService",
+      "pid": 68490,
+      "ppid": 1,
+      "responsible": 68002,
+      "uid": 501
+    },
+    {
+      "coalition": 7372,
+      "name": "Code Helper (Renderer)",
+      "path": "/Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper (Renderer).app/Contents/MacOS/Code Helper (Renderer)",
+      "pid": 68403,
+      "ppid": 68002,
+      "responsible": 68002,
+      "uid": 501
+    },
+    {
+      "coalition": 7372,
+      "name": "zsh",
+      "path": "/bin/zsh",
+      "pid": 68330,
+      "ppid": 68274,
+      "responsible": 68002,
+      "uid": 501
+    },
+    {
+      "coalition": 7372,
+      "name": "copilot-runtime",
+      "path": "/Applications/Visual Studio Code.app/Contents/Resources/app/node_modules.asar.unpacked/@microsoft/copilot-sdk-darwin-arm64/prebuilds/darwin-arm64/copilot-runtime",
+      "pid": 68326,
+      "ppid": 68119,
+      "responsible": 68002,
+      "uid": 501
+    },
+    {
+      "coalition": 7372,
+      "name": "tool-3",
+      "path": "/Users/user/.vscode/extensions/example.tool-3/bin/tool-3",
+      "pid": 68320,
+      "ppid": 68123,
+      "responsible": 68002,
+      "uid": 501
+    },
+    {
+      "coalition": 7372,
+      "name": "tool-2",
+      "path": "/Users/user/.vscode/extensions/example.tool-2/bin/tool-2",
+      "pid": 68279,
+      "ppid": 68123,
+      "responsible": 68002,
+      "uid": 501
+    },
+    {
+      "coalition": 7372,
+      "name": "Code Helper",
+      "path": "/Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper.app/Contents/MacOS/Code Helper",
+      "pid": 68274,
+      "ppid": 68002,
+      "responsible": 68002,
+      "uid": 501
+    },
+    {
+      "coalition": 7372,
+      "name": "Code Helper (Plugin)",
+      "path": "/Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper (Plugin).app/Contents/MacOS/Code Helper (Plugin)",
+      "pid": 68269,
+      "ppid": 68123,
+      "responsible": 68002,
+      "uid": 501
+    },
+    {
+      "coalition": 7372,
+      "name": "tool-1",
+      "path": "/Users/user/.vscode/extensions/example.tool-1/bin/tool-1",
+      "pid": 68235,
+      "ppid": 68123,
+      "responsible": 68002,
+      "uid": 501
+    },
+    {
+      "coalition": 7372,
+      "name": "Code Helper (Plugin)",
+      "path": "/Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper (Plugin).app/Contents/MacOS/Code Helper (Plugin)",
+      "pid": 68143,
+      "ppid": 68123,
+      "responsible": 68002,
+      "uid": 501
+    },
+    {
+      "coalition": 7372,
+      "name": "Code Helper",
+      "path": "/Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper.app/Contents/MacOS/Code Helper",
+      "pid": 68125,
+      "ppid": 68002,
+      "responsible": 68002,
+      "uid": 501
+    },
+    {
+      "coalition": 7372,
+      "name": "Code Helper",
+      "path": "/Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper.app/Contents/MacOS/Code Helper",
+      "pid": 68124,
+      "ppid": 68002,
+      "responsible": 68002,
+      "uid": 501
+    },
+    {
+      "coalition": 7372,
+      "name": "Code Helper (Plugin)",
+      "path": "/Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper (Plugin).app/Contents/MacOS/Code Helper (Plugin)",
+      "pid": 68123,
+      "ppid": 68002,
+      "responsible": 68002,
+      "uid": 501
+    },
+    {
+      "coalition": 7372,
+      "name": "Code Helper",
+      "path": "/Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper.app/Contents/MacOS/Code Helper",
+      "pid": 68119,
+      "ppid": 68002,
+      "responsible": 68002,
+      "uid": 501
+    },
+    {
+      "coalition": 7372,
+      "name": "MTLCompilerService",
+      "path": "/System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/MacOS/MTLCompilerService",
+      "pid": 68061,
+      "ppid": 1,
+      "responsible": 68002,
+      "uid": 501
+    },
+    {
+      "coalition": 7372,
+      "name": "Code Helper (Renderer)",
+      "path": "/Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper (Renderer).app/Contents/MacOS/Code Helper (Renderer)",
+      "pid": 68058,
+      "ppid": 68002,
+      "responsible": 68002,
+      "uid": 501
+    },
+    {
+      "coalition": 7372,
+      "name": "SetStoreUpdateService",
+      "path": "/System/Library/PrivateFrameworks/CascadeSets.framework/Versions/A/XPCServices/SetStoreUpdateService.xpc/Contents/MacOS/SetStoreUpdateService",
+      "pid": 68057,
+      "ppid": 1,
+      "responsible": 68002,
+      "uid": 501
+    },
+    {
+      "coalition": 7372,
+      "name": "Code Helper",
+      "path": "/Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper.app/Contents/MacOS/Code Helper",
+      "pid": 68056,
+      "ppid": 68002,
+      "responsible": 68002,
+      "uid": 501
+    },
+    {
+      "coalition": 7372,
+      "name": "Code Helper",
+      "path": "/Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper.app/Contents/MacOS/Code Helper",
+      "pid": 68055,
+      "ppid": 68002,
+      "responsible": 68002,
+      "uid": 501
+    },
+    {
+      "coalition": 7372,
+      "name": "chrome_crashpad_handler",
+      "path": "/Applications/Visual Studio Code.app/Contents/Frameworks/Electron Framework.framework/Versions/A/Helpers/chrome_crashpad_handler",
+      "pid": 68054,
+      "ppid": 1,
+      "responsible": 68002,
+      "uid": 501
+    },
+    {
+      "coalition": 7372,
+      "name": "Code",
+      "path": "/Applications/Visual Studio Code.app/Contents/MacOS/Code",
+      "pid": 68002,
+      "ppid": 1,
+      "responsible": 68002,
+      "uid": 501
+    },
+    {
+      "coalition": 2349,
+      "name": "cfprefsd",
+      "path": "/usr/sbin/cfprefsd",
+      "pid": 2421,
+      "ppid": 1,
+      "uid": 296
+    },
+    {
+      "coalition": 1959,
+      "name": "cfprefsd",
+      "path": "/usr/sbin/cfprefsd",
+      "pid": 2161,
+      "ppid": 1,
+      "uid": 277
+    },
+    {
+      "coalition": 1949,
+      "name": "cfprefsd",
+      "path": "/usr/sbin/cfprefsd",
+      "pid": 2153,
+      "ppid": 1,
+      "uid": 301
+    },
+    {
+      "coalition": 1945,
+      "name": "cfprefsd",
+      "path": "/usr/sbin/cfprefsd",
+      "pid": 2151,
+      "ppid": 1,
+      "uid": 260
+    },
+    {
+      "coalition": 1947,
+      "name": "cfprefsd",
+      "path": "/usr/sbin/cfprefsd",
+      "pid": 2152,
+      "ppid": 1,
+      "uid": 273
+    },
+    {
+      "coalition": 1919,
+      "name": "cfprefsd",
+      "path": "/usr/sbin/cfprefsd",
+      "pid": 2131,
+      "ppid": 1,
+      "uid": 294
+    },
+    {
+      "coalition": 1902,
+      "name": "cfprefsd",
+      "path": "/usr/sbin/cfprefsd",
+      "pid": 2115,
+      "ppid": 1,
+      "uid": 242
+    },
+    {
+      "coalition": 1900,
+      "name": "cfprefsd",
+      "path": "/usr/sbin/cfprefsd",
+      "pid": 2114,
+      "ppid": 1,
+      "uid": 274
+    },
+    {
+      "coalition": 1884,
+      "name": "cfprefsd",
+      "path": "/usr/sbin/cfprefsd",
+      "pid": 2103,
+      "ppid": 1,
+      "uid": 200
+    },
+    {
+      "coalition": 1779,
+      "name": "cfprefsd",
+      "path": "/usr/sbin/cfprefsd",
+      "pid": 2039,
+      "ppid": 1,
+      "uid": 502
+    },
+    {
+      "coalition": 1668,
+      "name": "cfprefsd",
+      "path": "/usr/sbin/cfprefsd",
+      "pid": 1928,
+      "ppid": 1,
+      "uid": 278
+    },
+    {
+      "coalition": 1408,
+      "name": "cfprefsd",
+      "path": "/usr/sbin/cfprefsd",
+      "pid": 1596,
+      "ppid": 1,
+      "uid": 24
+    },
+    {
+      "coalition": 1106,
+      "name": "SetStoreUpdateService",
+      "path": "/System/Library/PrivateFrameworks/CascadeSets.framework/Versions/A/XPCServices/SetStoreUpdateService.xpc/Contents/MacOS/SetStoreUpdateService",
+      "pid": 1225,
+      "ppid": 1,
+      "responsible": 1207,
+      "uid": 501
+    },
+    {
+      "coalition": 1106,
+      "name": "com.apple.CMExtensionBroker",
+      "path": "/System/Library/Frameworks/CoreMedia.framework/Versions/A/XPCServices/com.apple.CMExtensionBroker.xpc/Contents/MacOS/com.apple.CMExtensionBroker",
+      "pid": 1217,
+      "ppid": 1,
+      "responsible": 1207,
+      "uid": 501
+    },
+    {
+      "coalition": 1106,
+      "name": "QuickLookUIService",
+      "path": "/System/Library/Frameworks/QuickLookUI.framework/Versions/A/XPCServices/QuickLookUIService.xpc/Contents/MacOS/QuickLookUIService",
+      "pid": 1212,
+      "ppid": 1,
+      "responsible": 1207,
+      "uid": 501
+    },
+    {
+      "coalition": 1106,
+      "name": "Finder",
+      "path": "/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder",
+      "pid": 1207,
+      "ppid": 1,
+      "responsible": 1207,
+      "uid": 501
+    },
+    {
+      "coalition": 671,
+      "name": "cfprefsd",
+      "path": "/usr/sbin/cfprefsd",
+      "pid": 931,
+      "ppid": 1,
+      "responsible": 931,
+      "uid": 501
+    },
+    {
+      "coalition": 631,
+      "name": "mds_stores",
+      "path": "/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds_stores",
+      "pid": 877,
+      "ppid": 1,
+      "uid": 308
+    },
+    {
+      "coalition": 589,
+      "name": "cfprefsd",
+      "path": "/usr/sbin/cfprefsd",
+      "pid": 810,
+      "ppid": 1,
+      "uid": 262
+    },
+    {
+      "coalition": 565,
+      "name": "coreaudiod",
+      "path": "/usr/sbin/coreaudiod",
+      "pid": 784,
+      "ppid": 1,
+      "uid": 202
+    },
+    {
+      "coalition": 541,
+      "name": "cfprefsd",
+      "path": "/usr/sbin/cfprefsd",
+      "pid": 763,
+      "ppid": 1,
+      "uid": 205
+    },
+    {
+      "coalition": 391,
+      "name": "cfprefsd",
+      "path": "/usr/sbin/cfprefsd",
+      "pid": 628,
+      "ppid": 1,
+      "uid": 0
+    },
+    {
+      "coalition": 383,
+      "name": "WindowServer",
+      "path": "/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/Resources/WindowServer",
+      "pid": 624,
+      "ppid": 1,
+      "uid": 88
+    },
+    {
+      "coalition": 235,
+      "name": "logd",
+      "path": "/usr/libexec/logd",
+      "pid": 550,
+      "ppid": 1,
+      "uid": 0
+    },
+    {
+      "coalition": 1,
+      "name": "launchd",
+      "path": "/sbin/launchd",
+      "pid": 1,
+      "ppid": 0,
+      "uid": 0
+    },
+    {
+      "coalition": 1,
+      "name": "kernel_task",
+      "pid": 0,
+      "ppid": 0,
+      "uid": 0
+    }
+  ],
+  "recorded": "2026-12-18, macOS Version 27.3 (Build 26C62)"
+}

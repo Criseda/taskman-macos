@@ -1,0 +1,462 @@
+{
+  "apps" : [
+    {
+      "bundleID" : "com.apple.finder",
+      "bundlePath" : "/System/Library/CoreServices/Finder.app",
+      "name" : "Finder",
+      "pid" : 1207
+    },
+    {
+      "bundleID" : "com.google.Chrome",
+      "bundlePath" : "/Applications/Google Chrome.app",
+      "name" : "Google Chrome",
+      "pid" : 67968
+    }
+  ],
+  "description" : "Grouping of Google Chrome (with Finder and some macOS daemons)",
+  "expected" : {
+    "Finder" : [
+      1207,
+      1212,
+      1217,
+      1225
+    ],
+    "Google Chrome" : [
+      67968,
+      68150,
+      68228,
+      68239,
+      68249,
+      68252,
+      68253,
+      68254,
+      68255,
+      68258,
+      68285,
+      68318,
+      68406,
+      68618,
+      68860,
+      68862,
+      68863,
+      68865,
+      68867,
+      68869,
+      69036,
+      69038
+    ]
+  },
+  "processes" : [
+    {
+      "coalition" : 7370,
+      "name" : "GoogleUpdater",
+      "path" : "/Users/user/Library/Application Support/Google/GoogleUpdater/159.0.8140.0/GoogleUpdater.app/Contents/MacOS/GoogleUpdater",
+      "pid" : 69038,
+      "ppid" : 1,
+      "responsible" : 67968,
+      "uid" : 501
+    },
+    {
+      "coalition" : 7370,
+      "name" : "GoogleUpdater",
+      "path" : "/Users/user/Library/Application Support/Google/GoogleUpdater/159.0.8140.0/GoogleUpdater.app/Contents/MacOS/GoogleUpdater",
+      "pid" : 69036,
+      "ppid" : 1,
+      "responsible" : 67968,
+      "uid" : 501
+    },
+    {
+      "coalition" : 7370,
+      "name" : "GoogleUpdater",
+      "path" : "/Users/user/Library/Application Support/Google/GoogleUpdater/159.0.8140.0/GoogleUpdater.app/Contents/MacOS/GoogleUpdater",
+      "pid" : 68869,
+      "ppid" : 1,
+      "responsible" : 67968,
+      "uid" : 501
+    },
+    {
+      "coalition" : 7370,
+      "name" : "GoogleUpdater",
+      "path" : "/Users/user/Library/Application Support/Google/GoogleUpdater/159.0.8140.0/GoogleUpdater.app/Contents/MacOS/GoogleUpdater",
+      "pid" : 68867,
+      "ppid" : 1,
+      "responsible" : 67968,
+      "uid" : 501
+    },
+    {
+      "coalition" : 7370,
+      "name" : "GoogleUpdater",
+      "path" : "/Users/user/Library/Application Support/Google/GoogleUpdater/159.0.8140.0/GoogleUpdater.app/Contents/MacOS/GoogleUpdater",
+      "pid" : 68865,
+      "ppid" : 1,
+      "responsible" : 67968,
+      "uid" : 501
+    },
+    {
+      "coalition" : 7370,
+      "name" : "GoogleUpdater",
+      "path" : "/Users/user/Library/Application Support/Google/GoogleUpdater/159.0.8140.0/GoogleUpdater.app/Contents/MacOS/GoogleUpdater",
+      "pid" : 68863,
+      "ppid" : 68860,
+      "responsible" : 67968,
+      "uid" : 501
+    },
+    {
+      "coalition" : 7370,
+      "name" : "GoogleUpdater",
+      "path" : "/Users/user/Library/Application Support/Google/GoogleUpdater/156.0.8067.0/GoogleUpdater.app/Contents/MacOS/GoogleUpdater",
+      "pid" : 68862,
+      "ppid" : 1,
+      "responsible" : 67968,
+      "uid" : 501
+    },
+    {
+      "coalition" : 7370,
+      "name" : "GoogleUpdater",
+      "path" : "/Users/user/Library/Application Support/Google/GoogleUpdater/156.0.8067.0/GoogleUpdater.app/Contents/MacOS/GoogleUpdater",
+      "pid" : 68860,
+      "ppid" : 67968,
+      "responsible" : 67968,
+      "uid" : 501
+    },
+    {
+      "coalition" : 7370,
+      "name" : "SpeechSynthesisServerXPC",
+      "path" : "/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/SpeechSynthesis.framework/Versions/A/XPCServices/SpeechSynthesisServerXPC.xpc/Contents/MacOS/SpeechSynthesisServerXPC",
+      "pid" : 68618,
+      "ppid" : 1,
+      "responsible" : 67968,
+      "uid" : 501
+    },
+    {
+      "coalition" : 7370,
+      "name" : "CredentialProviderExtensionHelper",
+      "path" : "/System/Volumes/Preboot/Cryptexes/OS/System/Library/PrivateFrameworks/SafariFoundation.framework/Versions/A/XPCServices/CredentialProviderExtensionHelper.xpc/Contents/MacOS/CredentialProviderExtensionHelper",
+      "pid" : 68406,
+      "ppid" : 1,
+      "responsible" : 67968,
+      "uid" : 501
+    },
+    {
+      "coalition" : 7370,
+      "name" : "Google Chrome Helper (Aperitif Renderer)",
+      "path" : "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/157.0.8103.79/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)",
+      "pid" : 68318,
+      "ppid" : 67968,
+      "responsible" : 67968,
+      "uid" : 501
+    },
+    {
+      "coalition" : 7370,
+      "name" : "com.apple.SafariPlatformSupport.Helper",
+      "path" : "/System/Volumes/Preboot/Cryptexes/OS/System/Library/PrivateFrameworks/SafariPlatformSupport.framework/Versions/A/XPCServices/com.apple.SafariPlatformSupport.Helper.xpc/Contents/MacOS/com.apple.SafariPlatformSupport.Helper",
+      "pid" : 68285,
+      "ppid" : 1,
+      "responsible" : 67968,
+      "uid" : 501
+    },
+    {
+      "coalition" : 7370,
+      "name" : "MTLCompilerService",
+      "path" : "/System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/MacOS/MTLCompilerService",
+      "pid" : 68258,
+      "ppid" : 1,
+      "responsible" : 67968,
+      "uid" : 501
+    },
+    {
+      "coalition" : 7370,
+      "name" : "SetStoreUpdateService",
+      "path" : "/System/Library/PrivateFrameworks/CascadeSets.framework/Versions/A/XPCServices/SetStoreUpdateService.xpc/Contents/MacOS/SetStoreUpdateService",
+      "pid" : 68253,
+      "ppid" : 1,
+      "responsible" : 67968,
+      "uid" : 501
+    },
+    {
+      "coalition" : 7370,
+      "name" : "Google Chrome Helper (Aperitif Renderer)",
+      "path" : "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/157.0.8103.79/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)",
+      "pid" : 68255,
+      "ppid" : 67968,
+      "responsible" : 67968,
+      "uid" : 501
+    },
+    {
+      "coalition" : 7370,
+      "name" : "Google Chrome Helper (Aperitif Renderer)",
+      "path" : "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/157.0.8103.79/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)",
+      "pid" : 68254,
+      "ppid" : 67968,
+      "responsible" : 67968,
+      "uid" : 501
+    },
+    {
+      "coalition" : 7370,
+      "name" : "Google Chrome Helper (Aperitif Renderer)",
+      "path" : "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/157.0.8103.79/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)",
+      "pid" : 68252,
+      "ppid" : 67968,
+      "responsible" : 67968,
+      "uid" : 501
+    },
+    {
+      "coalition" : 7370,
+      "name" : "Google Chrome Helper (Aperitif)",
+      "path" : "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/157.0.8103.79/Helpers/Google Chrome Helper (Aperitif).app/Contents/MacOS/Google Chrome Helper (Aperitif)",
+      "pid" : 68249,
+      "ppid" : 67968,
+      "responsible" : 67968,
+      "uid" : 501
+    },
+    {
+      "coalition" : 7370,
+      "name" : "Google Chrome Helper (Aperitif)",
+      "path" : "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/157.0.8103.79/Helpers/Google Chrome Helper (Aperitif).app/Contents/MacOS/Google Chrome Helper (Aperitif)",
+      "pid" : 68239,
+      "ppid" : 67968,
+      "responsible" : 67968,
+      "uid" : 501
+    },
+    {
+      "coalition" : 7370,
+      "name" : "Google Chrome Helper (Aperitif)",
+      "path" : "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/157.0.8103.79/Helpers/Google Chrome Helper (Aperitif).app/Contents/MacOS/Google Chrome Helper (Aperitif)",
+      "pid" : 68228,
+      "ppid" : 67968,
+      "responsible" : 67968,
+      "uid" : 501
+    },
+    {
+      "coalition" : 7370,
+      "name" : "chrome_crashpad_handler",
+      "path" : "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/157.0.8103.79/Helpers/chrome_crashpad_handler",
+      "pid" : 68150,
+      "ppid" : 1,
+      "responsible" : 67968,
+      "uid" : 501
+    },
+    {
+      "coalition" : 7370,
+      "name" : "Google Chrome",
+      "path" : "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+      "pid" : 67968,
+      "ppid" : 1,
+      "responsible" : 67968,
+      "uid" : 501
+    },
+    {
+      "coalition" : 2349,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 2421,
+      "ppid" : 1,
+      "uid" : 296
+    },
+    {
+      "coalition" : 1959,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 2161,
+      "ppid" : 1,
+      "uid" : 277
+    },
+    {
+      "coalition" : 1949,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 2153,
+      "ppid" : 1,
+      "uid" : 301
+    },
+    {
+      "coalition" : 1945,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 2151,
+      "ppid" : 1,
+      "uid" : 260
+    },
+    {
+      "coalition" : 1947,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 2152,
+      "ppid" : 1,
+      "uid" : 273
+    },
+    {
+      "coalition" : 1919,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 2131,
+      "ppid" : 1,
+      "uid" : 294
+    },
+    {
+      "coalition" : 1902,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 2115,
+      "ppid" : 1,
+      "uid" : 242
+    },
+    {
+      "coalition" : 1900,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 2114,
+      "ppid" : 1,
+      "uid" : 274
+    },
+    {
+      "coalition" : 1884,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 2103,
+      "ppid" : 1,
+      "uid" : 200
+    },
+    {
+      "coalition" : 1779,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 2039,
+      "ppid" : 1,
+      "uid" : 502
+    },
+    {
+      "coalition" : 1668,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 1928,
+      "ppid" : 1,
+      "uid" : 278
+    },
+    {
+      "coalition" : 1408,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 1596,
+      "ppid" : 1,
+      "uid" : 24
+    },
+    {
+      "coalition" : 1106,
+      "name" : "SetStoreUpdateService",
+      "path" : "/System/Library/PrivateFrameworks/CascadeSets.framework/Versions/A/XPCServices/SetStoreUpdateService.xpc/Contents/MacOS/SetStoreUpdateService",
+      "pid" : 1225,
+      "ppid" : 1,
+      "responsible" : 1207,
+      "uid" : 501
+    },
+    {
+      "coalition" : 1106,
+      "name" : "com.apple.CMExtensionBroker",
+      "path" : "/System/Library/Frameworks/CoreMedia.framework/Versions/A/XPCServices/com.apple.CMExtensionBroker.xpc/Contents/MacOS/com.apple.CMExtensionBroker",
+      "pid" : 1217,
+      "ppid" : 1,
+      "responsible" : 1207,
+      "uid" : 501
+    },
+    {
+      "coalition" : 1106,
+      "name" : "QuickLookUIService",
+      "path" : "/System/Library/Frameworks/QuickLookUI.framework/Versions/A/XPCServices/QuickLookUIService.xpc/Contents/MacOS/QuickLookUIService",
+      "pid" : 1212,
+      "ppid" : 1,
+      "responsible" : 1207,
+      "uid" : 501
+    },
+    {
+      "coalition" : 1106,
+      "name" : "Finder",
+      "path" : "/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder",
+      "pid" : 1207,
+      "ppid" : 1,
+      "responsible" : 1207,
+      "uid" : 501
+    },
+    {
+      "coalition" : 671,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 931,
+      "ppid" : 1,
+      "responsible" : 931,
+      "uid" : 501
+    },
+    {
+      "coalition" : 631,
+      "name" : "mds_stores",
+      "path" : "/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds_stores",
+      "pid" : 877,
+      "ppid" : 1,
+      "uid" : 308
+    },
+    {
+      "coalition" : 589,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 810,
+      "ppid" : 1,
+      "uid" : 262
+    },
+    {
+      "coalition" : 565,
+      "name" : "coreaudiod",
+      "path" : "/usr/sbin/coreaudiod",
+      "pid" : 784,
+      "ppid" : 1,
+      "uid" : 202
+    },
+    {
+      "coalition" : 541,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 763,
+      "ppid" : 1,
+      "uid" : 205
+    },
+    {
+      "coalition" : 391,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 628,
+      "ppid" : 1,
+      "uid" : 0
+    },
+    {
+      "coalition" : 383,
+      "name" : "WindowServer",
+      "path" : "/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/Resources/WindowServer",
+      "pid" : 624,
+      "ppid" : 1,
+      "uid" : 88
+    },
+    {
+      "coalition" : 235,
+      "name" : "logd",
+      "path" : "/usr/libexec/logd",
+      "pid" : 550,
+      "ppid" : 1,
+      "uid" : 0
+    },
+    {
+      "coalition" : 1,
+      "name" : "launchd",
+      "path" : "/sbin/launchd",
+      "pid" : 1,
+      "ppid" : 0,
+      "uid" : 0
+    },
+    {
+      "coalition" : 1,
+      "name" : "kernel_task",
+      "pid" : 0,
+      "ppid" : 0,
+      "uid" : 0
+    }
+  ],
+  "recorded" : "2026-12-18, macOS Version 27.3 (Build 26C62)"
+}

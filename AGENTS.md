@@ -137,6 +137,12 @@ Name branches `ticket-<n>-<short-name>` (for example `ticket-1-scaffold`) and ad
 
   Don't walk parent PIDs: XPC services are children of launchd, so the parent chain found 0 of Safari's 16 helpers.
   Map to apps with `NSWorkspace.shared.runningApplications`; do the AppKit part in the app target and pass the mapping into Kit.
+  `Grouping` (`Sources/TaskManKit/Grouping`) takes the processes and a `[RunningApp]` list and places each process by the first step that matches. Its rules beyond the three steps:
+  - **Apps:** the Apps section lists apps with a Dock icon (`activationPolicy == .regular`), as `taskman-bench`'s `regularApps()` reads them. Menu-bar apps fall to "Background processes", with their helpers.
+  - **Shared coalitions:** an app started from a terminal shares the terminal's coalition. The coalition step gives it to the app with the lowest pid (the terminal, which made the coalition); each app still leads its own group.
+  - **No app:** grouped by resource coalition (each launchd job is one), led by the lowest pid. The group is in "macOS" when its leader's executable is under `/System`, `/usr` (not `/usr/local`), `/bin`, `/sbin` or `/Library/Apple`, or has no path (`kernel_task`); otherwise in "Background processes".
+  - **Cost:** about 0.3 ms for 964 processes (release build, M3 Pro). The sampler pass is about 1.6 ms, so ticket 6 should regroup only when the pids or the apps change.
+  - **Fixtures:** `taskman-bench fixture <app>...` records one from the running system (home paths anonymised); review its `expected` groups before committing it. `taskman-bench groups <app>` shows each member and the step that placed it.
 - **Ending tasks:** apps via `NSRunningApplication.terminate()` / `forceTerminate()`; other processes via `kill(pid, SIGTERM)` / `SIGKILL`. Treat `EPERM` as "not supported yet" (SPEC 4.5).
 - **Hotkey:** Carbon `RegisterEventHotKey`, `kVK_Escape` (0x35) with `controlKey | shiftKey`. Needs no Accessibility permission. When the window closes and the hotkey is on, the app delegate switches to `NSApp.setActivationPolicy(.accessory)`.
 - **Startup list:** read plists from the three launchd folders with `PropertyListSerialization`. Don't shell out to `launchctl` or `sfltool` (slow, and some need admin).
@@ -192,4 +198,5 @@ Ticket 12 can start right after ticket 2, so budgets are enforced from early on.
 - **Ticket 1:** done. Xcode project with an empty window (SwiftUI lifecycle + `AppDelegate`), `make build`, `run`, `lint` and `format`. CI runs lint, tests and Debug and Release app builds.
 - **Ticket 2:** done. `actor Sampler` makes one `Snapshot` per tick (processes with CPU % and disk rates, coalition totals with rates and process counts) and stops when its consumer leaves. A1 and A2 pass (`SamplerTests`); P5 passes.
 - **Ticket 3:** done. Each `Snapshot` carries a `SystemSample` (per-core ticks with P/E kinds, memory breakdown and pressure, physical disk and network counters) and `SystemRates` from the second snapshot on. A3, A4 and A5 pass; P5 includes the system read.
+- **Ticket 4:** done. `Grouping` places each process under its app (responsible pid, then coalition, then bundle path) or in "Background processes" or "macOS" by coalition; fixtures for Safari, Google Chrome, VS Code and Discord pass. Not yet used by the sampler or the app: ticket 6 wires it in.
 - **Ticket 12:** done. `make bench` writes `bench.json`. P5 and P10 are judged (CI checks P10). P3, P4 and P6 are baselines until ticket 5. P1, P2 and P7 are scripted but pending until ticket 10, which runs them for the first time and empties `ALLOWED_PENDING`.
