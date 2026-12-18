@@ -69,6 +69,16 @@ for _ in 0..<passes {
 timings.sort()
 let p95 = timings[Int(Double(timings.count - 1) * 0.95)]
 
+/// The Mac model identifier, e.g. "Mac15,6"; bench.json's "machine" field (AGENTS.md).
+func machineModel() -> String {
+    var size = 0
+    guard sysctlbyname("hw.model", nil, &size, nil, 0) == 0, size > 0 else { return "unknown" }
+    var bytes = [UInt8](repeating: 0, count: size)
+    guard sysctlbyname("hw.model", &bytes, &size, nil, 0) == 0 else { return "unknown" }
+    return String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self)
+}
+
+print("machine: \(machineModel()), macOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
 let readable = last.filter { $0.usage != nil }.count
 print("processes: \(last.count) (with numbers: \(readable), other users' shown as \"—\": \(last.count - readable))")
 print("coalition totals: \(coalitions.isAvailable ? "available" : "UNAVAILABLE"), \(Set(last.compactMap(\.coalitionID)).count) coalitions")

@@ -9,7 +9,7 @@ This file tells you **how** to build it. `docs/spikes.md` records the Phase 0 me
 
 ```
 taskman-macos/
-├── SPEC.md                     # what to build, budgets (do not edit budgets)
+├── SPEC.md                     # what to build, budgets (changed only with the maintainer's approval)
 ├── AGENTS.md                   # this file
 ├── Makefile                    # build / test / bench / release entry points
 ├── Package.swift               # Swift package at the root: TaskManKit, taskman-bench, tests
@@ -55,20 +55,20 @@ taskman-macos/
 | Lint | `make lint` (`swift format lint --recursive App Sources Tests`) | ticket 1 |
 | Release build | `make release VERSION=x.y.z` | ticket 13 |
 
-`bench.json` format (keep it stable, CI and humans read it):
+`bench.json` format (keep it stable, CI and humans read it). `machine` is filled in automatically from `sysctl hw.model`:
 
 ```json
-{ "machine": "MacBook Air (M3)", "os": "26.x", "commit": "abc123",
+{ "machine": "Mac15,6", "os": "26.x", "commit": "abc123",
   "results": [ { "id": "P5", "value": 3.1, "unit": "ms", "budget": 5.0, "pass": true } ] }
 ```
 
 ## Workflow rules
 
 1. **One ticket per PR.** Keep changes inside the ticket's area. Don't refactor unrelated code.
-2. Before opening a PR run `make lint test bench` and paste the `bench.json` diff (before/after) in the PR description.
+2. Before opening a PR run `make lint test bench` and paste the `bench.json` diff (before/after) in the PR description. Until ticket 12 adds `bench.json`, paste the `make bench` output instead.
 3. A PR that makes any budget worse by more than 10 %, or makes one fail, is not mergeable, even if the feature works.
-4. Never edit the budgets or acceptance criteria in `SPEC.md`. If one seems wrong, say so in the PR and stop.
-5. Every new source file starts with `// SPDX-License-Identifier: GPL-3.0-only`.
+4. Never change budgets or acceptance criteria without the maintainer's explicit approval, item by item, backed by measured numbers. If one seems wrong, say so in the PR and stop.
+5. Every new source file starts with `// SPDX-License-Identifier: GPL-3.0-only` (`#` in shell scripts, Makefiles and YAML). Files that require a specific first line (`Package.swift`'s `swift-tools-version`, a script's shebang) put it on line 2.
 6. No new dependencies except Sparkle 2. Ask first for anything else.
 7. No telemetry, no network calls except the Sparkle appcast and its downloads.
 8. Update `docs/checks.md` when you change something covered by a manual (M) check.
@@ -84,6 +84,7 @@ Name branches `ticket-<n>-<short-name>` (for example `ticket-1-scaffold`) and ad
 - History lives in fixed-capacity `RingBuffer`s (60 samples). Nothing grows without bound.
 - Process lists use `NSTableView` with diffing by PID: reload only changed rows, preserve selection and scroll position.
 - Small graphs are drawn in one `Canvas` inside `TimelineView(.animation)`, interpolating between the last two samples. Use Swift Charts only for the large Performance graphs, and only if it stays within budget.
+  Ticket 7 measures the redraw cost. If it threatens P3, cap the redraw rate (for example `.animation(minimumInterval: 1.0 / 30)`) and animate only while the window is visible and key.
 - `TaskManKit` must not import SwiftUI or AppKit (Foundation, Darwin and IOKit only), so it stays testable and benchmarkable on its own.
 - Ending a task never blocks the UI. Show errors inline.
 - **App shell (decision D3):** SwiftUI `App` lifecycle, with an `@NSApplicationDelegateAdaptor` delegate that owns window control, the hotkey and the activation policy. Tables are `NSTableView` through `NSViewRepresentable`.
@@ -101,7 +102,9 @@ Name branches `ticket-<n>-<short-name>` (for example `ticket-1-scaffold`) and ad
 - **Resource coalitions:** `proc_pidinfo(pid, 20 /* PROC_PIDCOALITIONINFO */)` gives any pid's coalition id without privileges. `coalition_info_resource_usage` gives that coalition's totals.
   The struct is undocumented. Word offsets: 3 = CPU (Mach ticks), 6 = bytes read, 7 = bytes written, 40 = current footprint.
   `CoalitionReader` checks the layout at startup and turns coalition totals off if the check fails. CPU and disk include tasks that have exited, and CPU trails live tasks by a few ms.
-- **Private symbols:** declared only in `PrivateAPI.swift`. They are resolved at run time with `dlsym(RTLD_DEFAULT, …)` and called through `@convention(c)` function types, so a symbol missing from a future macOS turns off its feature instead of stopping launch.
+- **Private symbols:** declared only in `PrivateAPI.swift`, resolved at run time with `dlsym(RTLD_DEFAULT, …)` and cast to `@convention(c)` function types. Never use `@_silgen_name`.
+  A symbol missing from a future macOS must disable only the feature that depends on it, never the app or the rest of the sampler.
+  `PrivateAPITests` checks that every symbol resolves on the reference machine; add each new symbol to `PrivateAPI.allSymbols`.
 - **Per-core load:** `host_processor_info(PROCESSOR_CPU_LOAD_INFO)`; compute deltas between ticks. Remember to `vm_deallocate` the returned array.
 - **P/E cores:** counts from `sysctl hw.perflevel0.logicalcpu` (P) and `hw.perflevel1.logicalcpu` (E). Verify on real hardware which CPU indices map to which cluster, and cover it with a test (A4).
   The IORegistry `IOPlatformDevice` cpu nodes carry `cluster-type` (`E`/`P`) and `logical-cpu-id`. On the M3 Pro, cpu0–5 are E and cpu6–10 are P. Still to check: that `logical-cpu-id` is the `host_processor_info` index.
@@ -126,7 +129,9 @@ Name branches `ticket-<n>-<short-name>` (for example `ticket-1-scaffold`) and ad
   A pass reads every process and every coalition total. `make bench-1hz` runs passes once a second, for information only; P3 budgets that cost.
   Today it times with `ContinuousClock` and prints text. Signposts and `--json` come in ticket 12.
 - **P1–P4:** `scripts/bench.sh` launches the release build with `TASKMAN_BENCH=1`, which opens the window, waits 10 s, then samples `top -l <n> -pid <pid> -stats cpu` and `footprint <pid>`. Then it closes the window (hotkey on) and repeats for the background numbers.
-- **P6, P7:** with `TASKMAN_BENCH=1` the app logs signpost intervals (`launch→firstRender`, `hotkey→windowVisible`) as JSON lines to stdout; the script collects them. P7 is triggered by posting the hotkey event programmatically in bench mode.
+- **P6, P7:** with `TASKMAN_BENCH=1` the app logs signposts (`launch→firstRender`, `windowVisible`) as JSON lines to stdout, and the script collects them.
+  For P7, the bench script posts the Ctrl+Shift+Esc key event from a separate process and records the post time. P7 runs from that post time to the app's `windowVisible` signpost, with both times on the same clock (`mach_continuous_time`, which signposts use).
+  Posting key events needs Accessibility permission for Terminal, granted on the dev machine only. TaskMan itself never needs or asks for Accessibility permission.
 - **P8, P9:** manual. Record results in `docs/checks.md`.
 - Run benchmarks on the reference machine (SPEC §5) on mains power, with no other heavy apps open. CI only checks correctness (tests, fixtures), because performance on shared runners is too noisy.
 
