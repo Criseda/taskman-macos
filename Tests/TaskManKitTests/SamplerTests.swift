@@ -38,6 +38,41 @@ struct SamplerTests {
         try await expectStops(sampler)
     }
 
+    @Test("a new stream starts without rates, instead of averaging the time the window was closed")
+    func freshAfterGap() async throws {
+        let sampler = Sampler(interval: .milliseconds(100))
+        var first: [Snapshot] = []
+        for await s in await sampler.snapshots() {
+            first.append(s)
+            if first.count == 2 { break }
+        }
+        #expect(first[1].intervalNanos != nil)
+        try await expectStops(sampler)
+        try await Task.sleep(for: .milliseconds(300))  // the gap
+
+        var reopened: Snapshot?
+        for await s in await sampler.snapshots() {
+            reopened = s
+            break
+        }
+        let s = try #require(reopened)
+        #expect(s.intervalNanos == nil)
+        #expect(s.processes.allSatisfy { $0.rates == nil })
+    }
+
+    @Test("launchd shares its coalition with kernel_task, so its row never shows the coalition's totals")
+    func launchdNotAlone() async throws {
+        let snapshot = await Sampler().snapshot()
+        let kernel = try #require(snapshot.processes.first { $0.pid == 0 }, "kernel_task is listed")
+        #expect(kernel.name == "kernel_task")
+        let launchd = try #require(snapshot.processes.first { $0.pid == 1 })
+        #expect(kernel.coalitionID == launchd.coalitionID)
+        if let id = launchd.coalitionID, let totals = snapshot.coalitions[id] {
+            #expect(totals.processCount >= 2)
+        }
+        #expect(snapshot.singleProcessCoalitionTotals(of: launchd) == nil)
+    }
+
     private func expectStops(_ sampler: Sampler) async throws {
         let deadline = ContinuousClock.now + .seconds(2)
         while await sampler.isSampling, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }

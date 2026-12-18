@@ -9,6 +9,8 @@ public actor Sampler {
     private let coalitionReader = CoalitionReader()
     private var previous: Snapshot?
     private var loop: Task<Void, Never>?
+    /// Counts started streams, so a replaced stream's cleanup leaves the new one's state alone.
+    private var generation = 0
     /// True while the tick loop runs. For tests.
     private(set) var isSampling = false
 
@@ -42,21 +44,30 @@ public actor Sampler {
     public func snapshots() -> AsyncStream<Snapshot> {
         loop?.cancel()
         let (stream, continuation) = AsyncStream.makeStream(of: Snapshot.self, bufferingPolicy: .bufferingNewest(1))
-        let task = Task { await run(continuation) }
+        generation += 1
+        let task = Task { [generation] in await run(continuation, generation: generation) }
         loop = task
         continuation.onTermination = { _ in task.cancel() }
         return stream
     }
 
-    private func run(_ continuation: AsyncStream<Snapshot>.Continuation) async {
+    private func run(_ continuation: AsyncStream<Snapshot>.Continuation, generation: Int) async {
+        // Rates across a gap (window closed, Mac asleep) would average the gap: CPU counters stop during sleep
+        // but the clock does not. Start fresh instead; the first snapshot after a gap has no rates.
+        previous = nil
         isSampling = true
         defer {
-            isSampling = false
             continuation.finish()
+            if self.generation == generation {
+                isSampling = false
+                previous = nil
+            }
         }
         let clock = ContinuousClock()
         var next = clock.now
         while !Task.isCancelled {
+            // Woke more than a tick late: the Mac slept, or the process was stalled.
+            if clock.now - next > interval { previous = nil }
             continuation.yield(snapshot())
             next += interval
             // After sleep or a long stall, skip the missed ticks instead of running them back to back.

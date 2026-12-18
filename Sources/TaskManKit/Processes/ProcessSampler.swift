@@ -33,7 +33,8 @@ public final class ProcessSampler {
         out.reserveCapacity(pidCount)
         var seen = Set<pid_t>(minimumCapacity: pidCount)
 
-        for pid in pidBuffer[..<pidCount] where pid > 0 {
+        // pid 0 is kernel_task: a row of its own (as in Activity Monitor), and a member of launchd's coalition.
+        for pid in pidBuffer[..<pidCount] where pid >= 0 {
             guard let info = staticInfo(pid) else { continue }
             seen.insert(pid)
             out.append(
@@ -69,7 +70,14 @@ public final class ProcessSampler {
             return nil
         }
         // A changed uid or parent means the pid was reused by a new process.
-        if let cached = cache[pid], cached.uid == sbi.pbsi_uid, cached.ppid == pid_t(sbi.pbsi_ppid) { return cached }
+        if var cached = cache[pid], cached.uid == sbi.pbsi_uid, cached.ppid == pid_t(sbi.pbsi_ppid) {
+            // A coalition read that failed once is retried, so the process is not left out of its coalition's count.
+            if cached.coalitionID == nil, let id = PrivateAPI.resourceCoalitionID(of: pid) {
+                cached.coalitionID = id
+                cache[pid] = cached
+            }
+            return cached
+        }
         let path = Self.path(pid)
         let name =
             path?.split(separator: "/").last.map(String.init)
