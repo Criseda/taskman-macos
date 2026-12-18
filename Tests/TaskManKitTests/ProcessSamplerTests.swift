@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import Darwin
 import Testing
+
 @testable import TaskManKit
 
 @Suite("ProcessSampler")

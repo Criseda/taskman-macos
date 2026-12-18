@@ -44,13 +44,15 @@ the v1 README will compare the results with Activity Monitor.
 Requires Xcode 26 or later on an Apple Silicon Mac.
 
 ```sh
+make run          # build the app and open it (an empty window for now)
 make test         # unit tests
+make lint         # formatting check (make format fixes it)
 make bench        # budget P5: sampler passes back to back (SPEC.md §5)
 make bench-1hz    # the same at the app's 1 s rhythm, for information
 ```
 
-The app target arrives with ticket 1; see [AGENTS.md](AGENTS.md) for the
-architecture, conventions and build order, and
+Or open `TaskMan.xcodeproj` in Xcode and Run. See [AGENTS.md](AGENTS.md)
+for the architecture, conventions and build order, and
 [docs/spikes.md](docs/spikes.md) for the measurements behind them.
 
 ## License

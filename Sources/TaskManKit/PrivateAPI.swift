@@ -77,7 +77,8 @@ public enum PrivateAPI {
 
     // MARK: Lookup
 
-    private static var rtldDefault: UnsafeMutableRawPointer? { UnsafeMutableRawPointer(bitPattern: -2) } // RTLD_DEFAULT
+    /// `RTLD_DEFAULT`: search every image loaded in the process.
+    private static var rtldDefault: UnsafeMutableRawPointer? { UnsafeMutableRawPointer(bitPattern: -2) }
 
     private static func symbol<T>(_ name: String) -> T? {
         guard let p = dlsym(rtldDefault, name) else { return nil }

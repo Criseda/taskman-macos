@@ -2,6 +2,7 @@
 import Darwin
 import Foundation
 import Testing
+
 @testable import TaskManKit
 
 /// Grouping step 2 and the Apps tab's group totals rely on coalitions (SPEC.md §4.1). These tests show
@@ -15,7 +16,8 @@ struct CoalitionTests {
         #expect(CoalitionReader().isAvailable)
     }
 
-    @Test("a root daemon's coalition can be read while its per-process numbers cannot, without root", .tags(.liveSystem))
+    @Test(
+        "a root daemon's coalition can be read while its per-process numbers cannot, without root", .tags(.liveSystem))
     func readableWithoutRoot() throws {
         try #require(geteuid() != 0, "must run as a normal user to prove no privilege is needed")
 
@@ -40,11 +42,13 @@ struct CoalitionTests {
 
         // Daemons of other users that are the only live process in their coalition, so the coalition
         // total is that one process. Skip tiny ones, where top's rounding dominates.
-        let candidates = samples
+        let candidates =
+            samples
             .filter { $0.uid != getuid() }
             .compactMap { s -> (ProcessSample, UInt64)? in
                 guard let id = s.coalitionID, members[id]?.count == 1,
-                      let u = reader.usage(of: id), u.footprintBytes >= 8 << 20 else { return nil }
+                    let u = reader.usage(of: id), u.footprintBytes >= 8 << 20
+                else { return nil }
                 return (s, id)
             }
             .prefix(10)
@@ -59,8 +63,9 @@ struct CoalitionTests {
             // top prints whole units (e.g. "87M"), and memory moves between reads: allow 1 MiB + 3 %.
             let low = min(before[i], after[i]), high = max(before[i], after[i])
             let slack = (1 << 20) + high * 3 / 100
-            #expect(topBytes + slack >= low && topBytes <= high + slack,
-                    "\(s.name) (\(s.pid)): coalition \(low)–\(high) B, top \(topBytes) B")
+            #expect(
+                topBytes + slack >= low && topBytes <= high + slack,
+                "\(s.name) (\(s.pid)): coalition \(low)–\(high) B, top \(topBytes) B")
         }
     }
 
@@ -87,13 +92,14 @@ struct CoalitionTests {
     static func parseTopSize(_ s: Substring) -> UInt64? {
         let trimmed = s.trimmingCharacters(in: CharacterSet(charactersIn: "+-"))
         guard let unit = trimmed.last, let value = Double(trimmed.dropLast()) else { return nil }
-        let scale: Double = switch unit {
-        case "B": 1
-        case "K": 1024
-        case "M": 1024 * 1024
-        case "G": 1024 * 1024 * 1024
-        default: 0
-        }
+        let scale: Double =
+            switch unit {
+            case "B": 1
+            case "K": 1024
+            case "M": 1024 * 1024
+            case "G": 1024 * 1024 * 1024
+            default: 0
+            }
         return scale > 0 ? UInt64(value * scale) : nil
     }
 

@@ -26,14 +26,17 @@ if args.first == "coalitions" {
     guard reader.isAvailable else { print("coalition data unavailable (startup check failed)"); exit(1) }
     let samples = ProcessSampler().sample()
     let members = Dictionary(grouping: samples.filter { $0.coalitionID != nil }, by: { $0.coalitionID! })
-    print("PID".padding(toLength: 8, withPad: " ", startingAt: 0) + "Process".padding(toLength: 28, withPad: " ", startingAt: 0)
-          + "Coalition memory   Live processes in coalition")
+    print(
+        "PID".padding(toLength: 8, withPad: " ", startingAt: 0)
+            + "Process".padding(toLength: 28, withPad: " ", startingAt: 0)
+            + "Coalition memory   Live processes in coalition")
     for s in samples where names.isEmpty || names.contains(s.name) {
         guard let id = s.coalitionID, let u = reader.usage(of: id) else { continue }
-        print(String(s.pid).padding(toLength: 8, withPad: " ", startingAt: 0)
-              + s.name.padding(toLength: 28, withPad: " ", startingAt: 0)
-              + megabytes(u.footprintBytes).padding(toLength: 19, withPad: " ", startingAt: 0)
-              + "\(members[id]?.count ?? 0)")
+        print(
+            String(s.pid).padding(toLength: 8, withPad: " ", startingAt: 0)
+                + s.name.padding(toLength: 28, withPad: " ", startingAt: 0)
+                + megabytes(u.footprintBytes).padding(toLength: 19, withPad: " ", startingAt: 0)
+                + "\(members[id]?.count ?? 0)")
     }
     exit(0)
 }
@@ -59,7 +62,7 @@ var last: [ProcessSample] = []
 
 let clock = ContinuousClock()
 let cold = clock.measure { pass() }
-for _ in 0..<20 { pass() } // warm-up, not timed
+for _ in 0..<20 { pass() }  // warm-up, not timed
 var timings: [Duration] = []
 timings.reserveCapacity(passes)
 for _ in 0..<passes {
@@ -81,7 +84,9 @@ func machineModel() -> String {
 print("machine: \(machineModel()), macOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
 let readable = last.filter { $0.usage != nil }.count
 print("processes: \(last.count) (with numbers: \(readable), other users' shown as \"—\": \(last.count - readable))")
-print("coalition totals: \(coalitions.isAvailable ? "available" : "UNAVAILABLE"), \(Set(last.compactMap(\.coalitionID)).count) coalitions")
+print(
+    "coalition totals: \(coalitions.isAvailable ? "available" : "UNAVAILABLE"), \(Set(last.compactMap(\.coalitionID)).count) coalitions"
+)
 print("qos: \(qos), pause: \(pauseMs) ms")
 print("first pass: \(ms(cold))")
 print("passes: \(passes)  p50 \(ms(timings[timings.count / 2]))  p95 \(ms(p95))  max \(ms(timings.last!))")
