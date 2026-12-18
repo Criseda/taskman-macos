@@ -45,17 +45,27 @@ public final class CoalitionReader {
         sysctlbyname("hw.memsize", &memsize, &size, nil, 0)
 
         typealias W = PrivateAPI.CoalitionWord
-        let footprint = words[W.footprint]
-        let slack = memberFootprint / 20 + (512 << 10)  // memory moves between the reads
-        let footprintFits =
-            allMembersReadable
-            ? footprint + slack >= memberFootprint && footprint <= memberFootprint + slack
-            : footprint + slack >= memberFootprint && footprint <= memsize
-        return footprintFits
+        return Self.footprintFits(
+            words[W.footprint], memberFootprint: memberFootprint, allMembersReadable: allMembersReadable,
+            memsize: memsize)
             // The coalition's CPU total trails a live task's own counter by a few ms, so only half is required.
             && words[W.cpuTime] >= (own.ri_user_time + own.ri_system_time) / 2
+            // …and at most every core busy since boot, so a large unrelated word fails too.
+            && words[W.cpuTime] <= mach_continuous_time() * UInt64(max(sysconf(_SC_NPROCESSORS_ONLN), 1))
             && words[W.bytesRead] >= own.ri_diskio_bytesread
             && words[W.bytesWritten] >= own.ri_diskio_byteswritten
+    }
+
+    /// Whether the word read as the coalition's footprint fits the members' footprint. `footprint` comes from an
+    /// undocumented layout and may be any value on a future macOS, so nothing here may overflow: a wrong layout
+    /// must turn coalition totals off, not crash. `memberFootprint` is a sum of real footprints, far from overflow.
+    static func footprintFits(
+        _ footprint: UInt64, memberFootprint: UInt64, allMembersReadable: Bool, memsize: UInt64
+    ) -> Bool {
+        let slack = memberFootprint / 20 + (512 << 10)  // memory moves between the reads
+        let low = memberFootprint > slack ? memberFootprint - slack : 0
+        let high = allMembersReadable ? memberFootprint + slack : memsize
+        return footprint >= low && footprint <= high
     }
 
     private static func rusage(_ pid: pid_t) -> rusage_info_v6? {
