@@ -7,6 +7,10 @@ import AppKit
 /// keeps TaskMan running as an accessory app with sampling stopped (SPEC 4.6).
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        BenchMode.start()  // before the window opens, so its first `windowVisible` is seen
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         true
     }

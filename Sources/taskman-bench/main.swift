@@ -1,24 +1,42 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // taskman-bench
 //
-//   taskman-bench [passes] [pause-ms] [priority]
+//   taskman-bench [--json] [passes] [pause-ms] [priority]
 //       Budget P5: after 20 untimed warm-up passes, one sampler pass (`Sampler.snapshot()`: every process,
 //       every coalition total and their rates) must stay under 5 ms p95. SPEC.md §5 defines P5 on back-to-back passes (pause 0, the default);
 //       a pause of 1000 shows the app's real 1 s rhythm, which P3 budgets. priority: background, utility,
 //       userInitiated (the task priority the passes run at; default: the program's own).
+//       Each timed pass is a signpost interval ("samplerPass", subsystem io.github.criseda.taskman, category
+//       bench) for Instruments; p50 and p95 are of those intervals. With --json the P5 result is printed on
+//       stdout as one bench.json result object (scripts/bench.sh collects it) and the text report goes to stderr.
 //
 //   taskman-bench coalitions <process-name>...
 //       Prints the coalition totals of the named processes, for the manual Activity Monitor check
 //       (docs/checks.md).
+//
+//   taskman-bench post-hotkey
+//       Posts Ctrl+Shift+Esc as a keyboard event and prints {"signpost":"hotkey","t":<ns>}: the post time on the
+//       clock of the app's signposts (`BenchClock`), the start of P7. Posting needs Accessibility permission for
+//       the terminal; without it, exits 2 and posts nothing.
+import ApplicationServices
 import Foundation
 import TaskManKit
+import os
 
-func megabytes(_ bytes: UInt64) -> String { String(format: "%.1f MB", Double(bytes) / 1_048_576) }
-func ms(_ d: Duration) -> String {
-    String(format: "%.2f ms", Double(d.components.seconds) * 1e3 + Double(d.components.attoseconds) / 1e15)
+func mebibytes(_ bytes: UInt64) -> String { String(format: "%.1f MiB", Double(bytes) / 1_048_576) }
+func milliseconds(_ d: Duration) -> Double {
+    Double(d.components.seconds) * 1e3 + Double(d.components.attoseconds) / 1e15
 }
+func ms(_ d: Duration) -> String { String(format: "%.2f ms", milliseconds(d)) }
 
-let args = Array(CommandLine.arguments.dropFirst())
+var args = Array(CommandLine.arguments.dropFirst())
+let json = args.contains("--json")
+args.removeAll { $0 == "--json" }
+
+/// The text report: on stdout, or on stderr when stdout carries the JSON result.
+func report(_ line: String) {
+    if json { FileHandle.standardError.write(Data((line + "\n").utf8)) } else { print(line) }
+}
 
 if args.first == "coalitions" {
     let names = Set(args.dropFirst())
@@ -35,9 +53,31 @@ if args.first == "coalitions" {
         print(
             String(s.pid).padding(toLength: 8, withPad: " ", startingAt: 0)
                 + s.name.padding(toLength: 28, withPad: " ", startingAt: 0)
-                + megabytes(u.footprintBytes).padding(toLength: 19, withPad: " ", startingAt: 0)
+                + mebibytes(u.footprintBytes).padding(toLength: 19, withPad: " ", startingAt: 0)
                 + "\(members[id]?.count ?? 0)")
     }
+    exit(0)
+}
+
+if args.first == "post-hotkey" {
+    guard AXIsProcessTrusted() else {
+        FileHandle.standardError.write(
+            Data(
+                "post-hotkey: posting key events needs Accessibility permission for this terminal (System Settings → Privacy & Security → Accessibility)\n"
+                    .utf8))
+        exit(2)
+    }
+    let escape: CGKeyCode = 0x35  // kVK_Escape
+    let source = CGEventSource(stateID: .hidSystemState)
+    guard let down = CGEvent(keyboardEventSource: source, virtualKey: escape, keyDown: true),
+        let up = CGEvent(keyboardEventSource: source, virtualKey: escape, keyDown: false)
+    else { exit(1) }
+    down.flags = [.maskControl, .maskShift]
+    up.flags = [.maskControl, .maskShift]
+    let t = BenchClock.now()
+    down.post(tap: .cghidEventTap)
+    up.post(tap: .cghidEventTap)
+    print("{\"signpost\":\"hotkey\",\"t\":\(t)}")
     exit(0)
 }
 
@@ -59,6 +99,8 @@ struct Measurement: Sendable {
     var coalitionTotalsAvailable: Bool
 }
 
+let signposter = OSSignposter(subsystem: "io.github.criseda.taskman", category: "bench")
+
 /// A pass is what the app does each tick: `Sampler.snapshot()` through the actor, rates included.
 /// The actor runs each pass at the priority of the task that asks for it, so the passes run in a task of the
 /// requested priority; setting the main thread's QoS would not reach them.
@@ -73,9 +115,12 @@ func measure() async -> Measurement {
     timings.reserveCapacity(passes)
     for _ in 0..<passes {
         if pauseMs > 0 { usleep(useconds_t(pauseMs * 1000)) }
+        // The interval encloses the timed region, so the signpost's own cost stays out of the timing.
+        let interval = signposter.beginInterval("samplerPass")
         start = clock.now
         last = await sampler.snapshot()
         timings.append(clock.now - start)
+        signposter.endInterval("samplerPass", interval)
     }
     return Measurement(
         cold: cold, timings: timings.sorted(), last: last,
@@ -105,21 +150,30 @@ func machineModel() -> String {
     return String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self)
 }
 
-print("machine: \(machineModel()), macOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
+report("machine: \(machineModel()), macOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
 let processes = last.processes
 let readable = processes.filter { $0.usage != nil }.count
-print(
+report(
     "processes: \(processes.count) (with numbers: \(readable), other users' shown as \"—\": \(processes.count - readable))"
 )
 let available = result.coalitionTotalsAvailable
-print("coalition totals: \(available ? "available" : "UNAVAILABLE"), \(last.coalitions.count) coalitions")
-print("priority: \(qos), pause: \(pauseMs) ms")
-print("first pass: \(ms(cold))")
-print("passes: \(passes)  p50 \(ms(timings[timings.count / 2]))  p95 \(ms(p95))  max \(ms(timings.last!))")
+report("coalition totals: \(available ? "available" : "UNAVAILABLE"), \(last.coalitions.count) coalitions")
+report("priority: \(qos), pause: \(pauseMs) ms")
+report("first pass: \(ms(cold))")
+report("passes: \(passes)  p50 \(ms(timings[timings.count / 2]))  p95 \(ms(p95))  max \(ms(timings.last!))")
 if pauseMs == 0 {
-    let ok = p95 < .milliseconds(5)
-    print(ok ? "P5 PASS" : "P5 FAIL (budget 5 ms p95)")
+    let budget = 5.0
+    let ok = milliseconds(p95) < budget
+    report(ok ? "P5 PASS" : "P5 FAIL (budget \(budget) ms p95)")
+    if json {
+        let value = (milliseconds(p95) * 100).rounded() / 100
+        print("{\"id\":\"P5\",\"value\":\(value),\"unit\":\"ms\",\"budget\":\(budget),\"pass\":\(ok)}")
+    }
     exit(ok ? 0 : 1)
 } else {
-    print("(informational: P5 is defined on back-to-back passes)")
+    report("(informational: P5 is defined on back-to-back passes)")
+    if json {
+        report("--json reports P5 only, which needs pause 0")
+        exit(1)
+    }
 }

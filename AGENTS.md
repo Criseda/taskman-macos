@@ -18,6 +18,7 @@ taskman-macos/
 ├── App/                        # the macOS app target (UI only)
 │   ├── TaskManApp.swift        # SwiftUI App lifecycle with @NSApplicationDelegateAdaptor
 │   ├── AppDelegate.swift       # window control, hotkey handling, activation policy
+│   ├── BenchMode.swift         # TASKMAN_BENCH=1: signposts for scripts/bench.sh
 │   ├── Views/                  # SwiftUI views: Apps, Processes, Performance, Startup, Settings
 │   ├── Tables/                 # NSTableView wrappers (NSViewRepresentable)
 │   ├── Graphs/                 # Canvas-based graphs and sparklines
@@ -31,12 +32,12 @@ taskman-macos/
 │   │   ├── Grouping/           # process → app grouping
 │   │   ├── Startup/            # launchd plist listing
 │   │   ├── Control/            # ending tasks
-│   │   ├── Util/               # RingBuffer, units, time conversion
+│   │   ├── Util/               # RingBuffer, units, time conversion, BenchClock
 │   │   └── PrivateAPI.swift    # the ONLY place private symbols are declared
-│   └── taskman-bench/          # CLI that measures sampler cost (P5) and prints JSON
+│   └── taskman-bench/          # CLI: sampler cost (P5, `--json`), coalition totals, the P7 hotkey poster
 ├── Tests/TaskManKitTests/      # unit tests + Fixtures/ (process-tree JSON)
 ├── scripts/
-│   ├── bench.sh                # runs the app-level budgets (P1–P4, P6, P7)
+│   ├── bench.sh                # runs every automated budget (P1–P7, P10), writes bench.json
 │   └── release.sh              # archive, ad-hoc sign, zip, appcast
 ├── spikes/                     # Phase 0 experiments; not built or shipped
 └── docs/
@@ -51,9 +52,9 @@ taskman-macos/
 | Build the app | `make build` (`xcodebuild -project TaskMan.xcodeproj -scheme TaskMan -configuration Release -destination 'platform=macOS,arch=arm64' -derivedDataPath build/DerivedData build`); `CONFIGURATION=Debug` for a debug build | works |
 | Build and open the app | `make run` | works |
 | Core unit tests | `make test` (`swift test`) | works |
-| Sampler benchmark (P5) | `swift run -c release taskman-bench --json` | `--json` in ticket 12; today prints text |
+| Sampler benchmark (P5) | `swift run -c release taskman-bench --json` | works |
 | P5 at the app's 1 s rhythm (information only; P3 budgets this cost) | `make bench-1hz` | works |
-| All budgets | `make bench` → writes `bench.json`, exits non-zero on any miss | today: P5 only, text output; full harness in ticket 12 |
+| All budgets | `make bench` (`scripts/bench.sh`, about 8 minutes) → writes `bench.json`, exits non-zero on any miss; `scripts/bench.sh P5 P10` runs only the budgets named | works; P3, P4, P6 are baselines until ticket 5; P1, P2, P7 pending until ticket 10 |
 | Lint | `make lint` (`swift format lint --strict --recursive App Sources Tests Package.swift`, settings in `.swift-format`: 4-space indent, 120 columns); `make format` fixes most findings | works |
 | Release build | `make release VERSION=x.y.z` | ticket 13 |
 
@@ -61,13 +62,22 @@ taskman-macos/
 
 ```json
 { "machine": "Mac15,6", "os": "26.x", "commit": "abc123",
-  "results": [ { "id": "P5", "value": 3.1, "unit": "ms", "budget": 5.0, "pass": true } ] }
+  "results": [ { "id": "P5", "value": 3.1, "unit": "ms", "budget": 5.0, "pass": true },
+               { "id": "P7", "value": 42.0, "unit": "ms", "budget": 100, "pass": true, "max": 51.3 } ],
+  "pending": [ { "id": "P1", "reason": "…" } ] }
 ```
+
+- `commit` ends in `-dirty` when the tree has uncommitted changes. Memory and zip sizes are in MiB (2^20 bytes), labelled `MiB`.
+- P6 and P7 give the median as `value` and the slowest of the 5 runs as `max`. P6 also records both of its possible ends, `firstFrame` and `firstData`, each as `{median, max}`; `firstData` is null while the app renders no data.
+- `"pass": null` with `"baseline": true` and a `reason`: P3, P4 and P6 while the app renders no data (until ticket 5). Recorded, not judged; a baseline over its budget is still a miss.
+- `pending` lists budgets the app cannot be measured on yet, with the reason, and is left out when empty. Only the budgets in `ALLOWED_PENDING` (`scripts/bench.sh`: P1, P2, P7) may be pending. Any other pending budget fails the run, and so does a listed budget that gets measured, so ticket 10 must empty the list. SPEC §8: v1 cannot ship with any budget pending.
+
+A measurement that ran but found no value (for example, no window appeared) is a result with `"value": null, "pass": false` and a `reason`.
 
 ## Workflow rules
 
 1. **One ticket per PR.** Keep changes inside the ticket's area. Don't refactor unrelated code.
-2. Before opening a PR run `make lint test bench` and paste the `bench.json` diff (before/after) in the PR description. Until ticket 12 adds `bench.json`, paste the `make bench` output instead.
+2. Before opening a PR run `make lint test bench` and paste the `bench.json` diff (before/after) in the PR description. `make bench` keeps the previous run as `bench.previous.json` and prints the before/after table: run it on `main`, then on the branch.
 3. A PR that makes any budget worse by more than 10 %, or makes one fail, is not mergeable, even if the feature works.
 4. Never change budgets or acceptance criteria without the maintainer's explicit approval, item by item, backed by measured numbers. If one seems wrong, say so in the PR and stop.
 5. Every new source file starts with `// SPDX-License-Identifier: GPL-3.0-only` (`#` in shell scripts, Makefiles and YAML). Files that require a specific first line (`Package.swift`'s `swift-tools-version`, a script's shebang) put it on line 2.
@@ -129,13 +139,18 @@ Name branches `ticket-<n>-<short-name>` (for example `ticket-1-scaffold`) and ad
 
 - **P5:** `taskman-bench` runs 200 sampler passes back to back after 20 warm-up passes (SPEC §5) and reports p50/p95 using signpost intervals.
   A pass reads every process and every coalition total. `make bench-1hz` runs passes once a second, for information only; P3 budgets that cost.
-  Today it times with `ContinuousClock` and prints text. Signposts and `--json` come in ticket 12.
-- **P1–P4:** `scripts/bench.sh` launches the release build with `TASKMAN_BENCH=1`, which opens the window, waits 10 s, then samples `top -l <n> -pid <pid> -stats cpu` and `footprint <pid>`. Then it closes the window (hotkey on) and repeats for the background numbers.
-- **P6, P7:** with `TASKMAN_BENCH=1` the app logs signposts (`launch→firstRender`, `windowVisible`) as JSON lines to stdout, and the script collects them.
-  For P7, the bench script posts the Ctrl+Shift+Esc key event from a separate process and records the post time. P7 runs from that post time to the app's `windowVisible` signpost, with both times on the same clock (`mach_continuous_time`, which signposts use).
-  Posting key events needs Accessibility permission for Terminal, granted on the dev machine only. TaskMan itself never needs or asks for Accessibility permission.
+  Each timed pass is a signpost interval (`samplerPass`, category `bench`), visible in Instruments. `--json` prints the result as a `bench.json` result object.
+- **P1–P4:** `scripts/bench.sh` launches the release build through Launch Services (`open`) with `TASKMAN_BENCH=1`, waits 10 s, then averages `top -l <n> -s 1 -pid <pid> -stats pid,cpu` over the budget's window (top's first two samples dropped: the first covers no interval and the second under-reports) and reads `phys_footprint` from `footprint <pid>`.
+  Then it sends SIGUSR1, on which the app in bench mode closes its window, and repeats for the background numbers (P1, P2). Until ticket 10 the app quits when its window closes, so P1 and P2 are pending.
+  The script checks that the PID it measures is this build's TaskMan. The app runs no sampler until ticket 5, so P3 and P4 are baselines until then.
+- **P6, P7:** with `TASKMAN_BENCH=1` the app writes signposts as JSON lines to stdout (`App/BenchMode.swift`), and the script collects them.
+  P6 runs over 5 launches, after one untimed launch, from `launch` (the process's creation, from the kernel) to `firstData` (the first frame that shows a snapshot, committed and on screen): median, with the max alongside. `firstFrame` (the window's first frame) is recorded too.
+  Until ticket 5, `BenchMode.rendersData` is false and P6 is a baseline measured to `firstFrame`. Ticket 5 calls `BenchMode.dataRendered()` when the first snapshot is drawn and sets `rendersData` to true; in bench mode the app stops if the call is made without the flag.
+  If P6 misses after ticket 5, leave the budget alone: first try showing the window immediately and filling it from the first sampler pass, then report the numbers (the maintainer's instruction).
+  For P7, `taskman-bench post-hotkey` posts the Ctrl+Shift+Esc key event from a separate process and prints the post time; the script reports the median of 5, with the max alongside. P7 runs from that post time to the app's `windowVisible` signpost, with both times on the same clock (`mach_continuous_time`, which signposts use).
+  Posting key events needs Accessibility permission for Terminal, granted on the dev machine only. Without it P7 counts as missed, so `make bench` fails. TaskMan itself never needs or asks for Accessibility permission.
 - **P8, P9:** manual. Record results in `docs/checks.md`.
-- Run benchmarks on the reference machine (SPEC §5) on mains power, with no other heavy apps open. CI only checks correctness (tests, fixtures), because performance on shared runners is too noisy.
+- Run benchmarks on the reference machine (SPEC §5) on mains power, with no other heavy apps open. CI checks correctness (tests, fixtures) and P10, which does not depend on the machine; the other budgets are too noisy on shared runners.
 
 ## Testing conventions
 
@@ -167,3 +182,4 @@ Ticket 12 can start right after ticket 2, so budgets are enforced from early on.
 **Where things stand:** Phase 0 is done (docs/spikes.md).
 - **Ticket 1:** done. Xcode project with an empty window (SwiftUI lifecycle + `AppDelegate`), `make build`, `run`, `lint` and `format`. CI runs lint, tests and Debug and Release app builds.
 - **Ticket 2:** done. `actor Sampler` makes one `Snapshot` per tick (processes with CPU % and disk rates, coalition totals with rates and process counts) and stops when its consumer leaves. A1 and A2 pass (`SamplerTests`); P5 passes.
+- **Ticket 12:** done. `make bench` writes `bench.json`. P5 and P10 are judged (CI checks P10). P3, P4 and P6 are baselines until ticket 5. P1, P2 and P7 are scripted but pending until ticket 10, which runs them for the first time and empties `ALLOWED_PENDING`.

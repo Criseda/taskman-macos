@@ -6,5 +6,6 @@ struct MainView: View {
     var body: some View {
         Color.clear
             .frame(minWidth: 640, minHeight: 400)
+            .onAppear { BenchMode.contentAppeared() }
     }
 }
