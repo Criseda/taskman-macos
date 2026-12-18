@@ -133,8 +133,9 @@ launch() {
     ((shown == 0)) || fail "the app showed no window within 30 s (log: $1)"
     [[ -n $app_pid ]] || fail "the app wrote no launch signpost (log: $1)"
     # top and footprint must measure this build's process, not another TaskMan.
-    exe=$(ps -p "$app_pid" -o comm=)
-    [[ $exe == "$PWD/$APP/Contents/MacOS/TaskMan" ]] || fail "pid $app_pid is $exe, not this build's TaskMan"
+    # ps shows the kernel's path, which has no symlinks in it; resolve ours the same way.
+    exe=$(ps -p "$app_pid" -o comm=) || fail "the app exited right after its first frame (log: $1)"
+    [[ $exe == "$(cd "$APP/Contents/MacOS" && pwd -P)/TaskMan" ]] || fail "pid $app_pid is $exe, not this build's TaskMan"
     renders_data=$($JQ -r 'select(.signpost == "launch") | .rendersData' "$1")
     if [[ $renders_data == true ]]; then
         signpost "$1" firstData 0 30 >/dev/null || fail "the app rendered no data within 30 s (log: $1)"
@@ -230,7 +231,12 @@ if wants P3 P4 P1 P2 P7; then
     fi
     wants P4 && measure P4 footprint "$(judged)" footprint_mib "$app_pid"
 
-    if wants P1 P2 P7; then
+    if wants P1 P2 P7 && ! alive "$app_pid"; then
+        app_pid=""
+        for id in P1 P2 P7; do
+            wants "$id" && missed "$id" "the app exited while its window was open"
+        done
+    elif wants P1 P2 P7; then
         kill -USR1 "$app_pid"  # bench mode closes the window
         sleep 2
         if ! alive "$app_pid"; then
@@ -248,7 +254,10 @@ if wants P3 P4 P1 P2 P7; then
             if wants P7; then
                 rm -f "$OUT/p7.txt"
                 for _ in 1 2 3 4 5; do
-                    kill -USR1 "$app_pid"
+                    if ! kill -USR1 "$app_pid" 2>/dev/null; then
+                        missed P7 "the app exited"
+                        break
+                    fi
                     sleep 1
                     status=0
                     post=$("$BENCH" post-hotkey) || status=$?
@@ -312,7 +321,7 @@ for id in $($JQ -r '.pending[]?.id' bench.json); do
         status=1
     fi
 done
-for id in $($JQ -r '.results[].id' bench.json); do
+for id in $($JQ -r '.results[] | select(.value != null) | .id' bench.json); do
     if [[ " ${ALLOWED_PENDING[*]-} " == *" $id "* ]]; then
         log "bench: $id was measured, so remove it from ALLOWED_PENDING in scripts/bench.sh"
         status=1
