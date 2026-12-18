@@ -1,0 +1,20 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    # Apple Silicon runner on macOS 26; TaskMan supports nothing older (SPEC.md §3).
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+      # CI checks correctness only; budgets are measured on the reference machine (AGENTS.md).
+      - name: Test
+        run: make test

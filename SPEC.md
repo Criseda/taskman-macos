@@ -1,0 +1,173 @@
+# TaskMan — Product Spec (v1)
+
+A fast, open-source, Windows Task Manager–style system monitor for macOS.
+Licence: GPL-3.0-only. Repo: `Criseda/TaskMan-MacOS`. Bundle ID: `io.github.criseda.taskman`.
+
+> This file is the source of truth for **what** v1 is and **when it is done**.
+> Budgets and acceptance criteria here are fixed: change them only with the maintainer's approval.
+
+---
+
+## 1. Goals
+
+1. Feel familiar to anyone coming from Windows Task Manager: Apps, Processes, Performance, Startup.
+2. Answer "which **app** is slowing my Mac down?" by default, not "which of 1,000 processes".
+3. Be measurably lighter than Activity Monitor and Task Manager OG (TMOG), and publish the numbers.
+4. Look and behave like a native Mac app (SwiftUI/AppKit, system font, light and dark mode).
+
+## 2. Non-goals for v1
+
+- Ending root-owned processes (needs a privileged helper, which in turn needs a Developer ID).
+- Per-process CPU, memory, threads and disk for processes of other users (root and system accounts): macOS only gives these to a privileged helper.
+- Per-process network usage, temperatures, GPU, power and frequency, energy impact.
+- Enabling or disabling other apps' login items (Apple only allows this through System Settings).
+- Intel Macs, or macOS versions before 26.
+- Mac App Store distribution (its sandbox forbids ending other processes).
+- Telemetry or analytics of any kind.
+
+## 3. Platform and distribution
+
+| Item | Decision |
+|---|---|
+| Minimum OS | macOS 26 Tahoe |
+| Architecture | arm64 (Apple Silicon) only |
+| Language/UI | Swift 6 (strict concurrency), SwiftUI shell, AppKit `NSTableView` for process lists |
+| Signing | Ad-hoc (`CODE_SIGN_IDENTITY=-`); not notarised in v1 |
+| Distribution | GitHub Releases zip, plus the `taskman` cask in `Criseda/homebrew-tap` |
+| Updates | Sparkle 2 (EdDSA-signed appcast); Homebrew installs defer to `brew upgrade` |
+
+## 4. v1 features and acceptance criteria
+
+Each criterion must be covered by an automated test (T) or a scripted manual check (M) listed in `docs/checks.md`.
+
+### 4.1 Apps tab (default view)
+- Lists running apps with their helper and XPC processes grouped underneath, expandable. (T, M)
+- Columns: Name, CPU %, Memory, Disk (read+write/s), Processes (count). Sortable by any column. (M)
+- Grouping uses `responsibility_get_pid_responsible_for_pid`, then the process's resource coalition, then bundle path. (T)
+- Group rows show the totals of the group's resource coalition, which include members owned by other users. (T)
+- A row for a single process owned by another user shows its coalition's totals only while that coalition contains exactly that one process, re-checked every tick; otherwise it shows "—". (T)
+- Grouping fixtures pass: helpers of Safari, Google Chrome, Visual Studio Code and Discord fold under their app. (T)
+- Background processes without an app are grouped in a "Background processes" section, and macOS daemons in a "macOS" section. (T)
+
+### 4.2 Processes tab
+- Flat list and tree view (toggle). (M)
+- Columns: Name, PID, User, CPU %, Memory, Threads, Disk read/s, Disk write/s. Sortable. (M)
+- Processes owned by other users show "—" for CPU %, Memory, Threads and Disk, with the tooltip "Needs admin helper (v1.1)". (T for the values, M for the tooltip)
+- Search filters by name, PID or bundle ID as you type. (T)
+
+### 4.3 Performance tab
+- **CPU:** total graph, plus a per-core grid with each core labelled P or E. (T for labelling, M for the grid)
+- **Memory:** used/total, memory pressure (normal, warning, critical), breakdown into App, Wired, Compressed and Cached. (T)
+- **Disk:** total read and write throughput graph. (M)
+- **Network:** total send and receive throughput graph across physical interfaces. (M)
+- All graphs keep 60 s of history in fixed-size ring buffers and scroll smoothly between samples. (T for buffers, M for smoothness)
+
+### 4.4 Startup tab
+- Read-only list of plists in `~/Library/LaunchAgents`, `/Library/LaunchAgents` and `/Library/LaunchDaemons`: label, program, RunAtLoad/KeepAlive, scope (User/System). (T)
+- "Open in System Settings" button opens Login Items. (M)
+- "Reveal in Finder" for each plist. (M)
+
+### 4.5 Ending tasks
+- "End task" (SIGTERM, or `NSRunningApplication.terminate()` for apps) and "Force end" (SIGKILL, or `forceTerminate()`), from the toolbar, context menu and ⌘⌫. (M)
+- Ending a whole app from the Apps tab ends the app and its group. (T)
+- Confirmation sheet shows the process or app name. (M)
+- Processes not owned by the current user show a clear message ("Owned by root — not supported yet"), not a silent failure. (T)
+
+### 4.6 Global hotkey (opt-in)
+- First launch asks once: "Open TaskMan with Ctrl+Shift+Esc?" Default is **off** until the user accepts. Toggle in Settings. (M)
+- Uses Carbon `RegisterEventHotKey` (no Accessibility permission). (T)
+- While the hotkey is enabled, closing the window keeps TaskMan running as an accessory app with **sampling stopped**. (T, M)
+- Optional "Open at login" toggle via `SMAppService.mainApp`. (M)
+
+### 4.7 Menu-bar item
+- Show/hide the window, "Update available" entry when relevant, Quit. (M)
+- No live stats in the menu bar in v1 (keeps the background cost at zero).
+
+### 4.8 Updates
+- Checks the Sparkle appcast on launch (at most once a day) and from the menu "Check for Updates…". (M)
+- Update notice appears in the window toolbar and the menu-bar item; installing is one click. (M)
+- If installed through Homebrew (`/opt/homebrew/Caskroom/taskman` exists), show "Run `brew upgrade --cask taskman`" instead of self-updating. (T)
+
+## 5. Performance budgets
+
+Reference machine: the maintainer's MacBook Pro 14-inch (Mac15,6, Nov 2023): Apple M3 Pro, 11-core CPU (5 performance + 6 efficiency), 14-core GPU, 18 GB memory; about 1,000 processes running, release build.
+`make bench` measures every row and exits non-zero if any budget is missed.
+P5 is measured on back-to-back passes (warm caches); the cost of the app's real 1 s rhythm is covered by P3.
+
+| ID | Metric | Budget | Measured with |
+|---|---|---|---|
+| P1 | Background (window closed, hotkey on): CPU | < 0.1 % average over 60 s | `top -l` on the TaskMan PID |
+| P2 | Background: memory footprint | < 30 MB | `footprint` |
+| P3 | Window open, 1 s sampling: CPU | < 1.5 % average over 5 min | `top -l` |
+| P4 | Window open: memory footprint | < 80 MB | `footprint` |
+| P5 | One sampler pass (all processes + system) | < 5 ms p95 | `taskman-bench` (signposts) |
+| P6 | Launch to first data rendered | < 300 ms | signpost `launch` → `firstRender` |
+| P7 | Hotkey to window visible | < 100 ms | signpost `hotkey` → `windowVisible` |
+| P8 | Scrolling 1,000 rows during live updates | no frame > 16 ms | Instruments, Hitches template (manual) |
+| P9 | Memory growth over 24 h with the window open | < 2 MB | `footprint` at start and end (manual soak) |
+| P10 | Release zip size | < 10 MB | CI artifact size |
+
+## 6. Accuracy budgets
+
+| ID | Metric | Budget |
+|---|---|---|
+| A1 | Per-process memory vs Activity Monitor's Memory column (`ri_phys_footprint`), for processes owned by the current user | within 1 % |
+| A2 | Per-process CPU % vs `top` over the same interval, for processes owned by the current user | within ±2 percentage points |
+| A3 | Total CPU % vs `top` | within ±2 percentage points |
+| A4 | P/E core count vs `sysctl hw.perflevel0.logicalcpu` / `hw.perflevel1.logicalcpu` | exact |
+| A5 | Physical memory total vs `sysctl hw.memsize` | exact |
+
+## 7. Comparison to publish
+
+The README carries a table of P1–P4 and P6 for TaskMan, Activity Monitor and TMOG, measured the same way on the same machine, with the date and versions.
+
+## 8. Definition of done (v1)
+
+- Every criterion in section 4 passes its test or scripted check.
+- `make test` and `make bench` pass on the reference machine.
+- The 24-hour soak (P9) and Instruments scroll check (P8) are recorded in `docs/checks.md`.
+- Release `v1.0.0` is on GitHub with a zip, an appcast entry and a working `taskman` cask in the tap.
+- README covers install (brew and zip), the Open Anyway step with a screenshot, the hotkey and the comparison table.
+
+## 9. Later (v1.1+)
+
+Developer ID and notarisation, official Homebrew cask, privileged helper for root processes, per-process network, energy impact, GPU, temperatures, macOS 14/15 support.
+
+## Appendix A — Draft cask (`Casks/taskman.rb` in `Criseda/homebrew-tap`)
+
+```ruby
+cask "taskman" do
+  version "1.0.0"
+  sha256 "REPLACE_WITH_RELEASE_SHA256"
+
+  url "https://github.com/Criseda/TaskMan-MacOS/releases/download/v#{version}/TaskMan-#{version}.zip"
+  name "TaskMan"
+  desc "Windows Task Manager-style system monitor"
+  homepage "https://github.com/Criseda/TaskMan-MacOS"
+
+  livecheck do
+    url :url
+    strategy :github_latest
+  end
+
+  auto_updates false
+  depends_on arch: :arm64
+  depends_on macos: :tahoe
+
+  app "TaskMan.app"
+
+  zap trash: [
+    "~/Library/Application Support/io.github.criseda.taskman",
+    "~/Library/Caches/io.github.criseda.taskman",
+    "~/Library/Preferences/io.github.criseda.taskman.plist",
+    "~/Library/Saved Application State/io.github.criseda.taskman.savedState",
+  ]
+
+  caveats <<~EOS
+    TaskMan is not notarized by Apple yet, so macOS blocks the first launch.
+    To allow it, open TaskMan once, then choose Open Anyway in
+    System Settings > Privacy & Security. Or run:
+      xattr -dr com.apple.quarantine #{appdir}/TaskMan.app
+  EOS
+end
+```

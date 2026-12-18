@@ -1,0 +1,159 @@
+# AGENTS.md — How to work on TaskMan
+
+Read `SPEC.md` first. It defines what v1 is, the performance and accuracy budgets, and what "done" means.
+This file tells you **how** to build it. `docs/spikes.md` records the Phase 0 measurements and the maintainer's decisions (D1–D4) behind several rules below.
+
+---
+
+## Repository layout
+
+```
+TaskMan-MacOS/
+├── SPEC.md                     # what to build, budgets (do not edit budgets)
+├── AGENTS.md                   # this file
+├── Makefile                    # build / test / bench / release entry points
+├── Package.swift               # Swift package at the root: TaskManKit, taskman-bench, tests
+├── TaskMan.xcodeproj           # the app target; uses the local package (ticket 1)
+├── App/                        # the macOS app target (UI only)
+│   ├── TaskManApp.swift        # SwiftUI App lifecycle with @NSApplicationDelegateAdaptor
+│   ├── AppDelegate.swift       # window control, hotkey handling, activation policy
+│   ├── Views/                  # SwiftUI views: Apps, Processes, Performance, Startup, Settings
+│   ├── Tables/                 # NSTableView wrappers (NSViewRepresentable)
+│   ├── Graphs/                 # Canvas-based graphs and sparklines
+│   ├── Hotkey/                 # Carbon RegisterEventHotKey wrapper
+│   └── Updates/                # Sparkle integration + Homebrew detection
+├── Sources/
+│   ├── TaskManKit/             # all system data, no UI
+│   │   ├── Sampler/            # the sampling actor and snapshot types
+│   │   ├── Processes/          # libproc reading, resource-coalition totals
+│   │   ├── System/             # CPU cores, memory, disk, network totals
+│   │   ├── Grouping/           # process → app grouping
+│   │   ├── Startup/            # launchd plist listing
+│   │   ├── Control/            # ending tasks
+│   │   ├── Util/               # RingBuffer, units, time conversion
+│   │   └── PrivateAPI.swift    # the ONLY place private symbols are declared
+│   └── taskman-bench/          # CLI that measures sampler cost (P5) and prints JSON
+├── Tests/TaskManKitTests/      # unit tests + Fixtures/ (process-tree JSON)
+├── scripts/
+│   ├── bench.sh                # runs the app-level budgets (P1–P4, P6, P7)
+│   └── release.sh              # archive, ad-hoc sign, zip, appcast
+├── spikes/                     # Phase 0 experiments; not built or shipped
+└── docs/
+    ├── checks.md               # manual checks and their latest results
+    └── spikes.md               # Phase 0 findings and maintainer decisions
+```
+
+## Commands
+
+| Task | Command | Status |
+|---|---|---|
+| Build the app | `make build` (`xcodebuild -project TaskMan.xcodeproj -scheme TaskMan -configuration Release -destination 'platform=macOS,arch=arm64' build`) | ticket 1; today `make build` runs `swift build -c release` |
+| Core unit tests | `make test` (`swift test`) | works |
+| Sampler benchmark (P5) | `swift run -c release taskman-bench --json` | `--json` in ticket 12; today prints text |
+| P5 at the app's 1 s rhythm (information only; P3 budgets this cost) | `make bench-1hz` | works |
+| All budgets | `make bench` → writes `bench.json`, exits non-zero on any miss | today: P5 only, text output; full harness in ticket 12 |
+| Lint | `make lint` (`swift format lint --recursive App Sources Tests`) | ticket 1 |
+| Release build | `make release VERSION=x.y.z` | ticket 13 |
+
+`bench.json` format (keep it stable, CI and humans read it):
+
+```json
+{ "machine": "MacBook Air (M3)", "os": "26.x", "commit": "abc123",
+  "results": [ { "id": "P5", "value": 3.1, "unit": "ms", "budget": 5.0, "pass": true } ] }
+```
+
+## Workflow rules
+
+1. **One ticket per PR.** Keep changes inside the ticket's area. Don't refactor unrelated code.
+2. Before opening a PR run `make lint test bench` and paste the `bench.json` diff (before/after) in the PR description.
+3. A PR that makes any budget worse by more than 10 %, or makes one fail, is not mergeable, even if the feature works.
+4. Never edit the budgets or acceptance criteria in `SPEC.md`. If one seems wrong, say so in the PR and stop.
+5. Every new source file starts with `// SPDX-License-Identifier: GPL-3.0-only`.
+6. No new dependencies except Sparkle 2. Ask first for anything else.
+7. No telemetry, no network calls except the Sparkle appcast and its downloads.
+8. Update `docs/checks.md` when you change something covered by a manual (M) check.
+
+## Architecture rules
+
+- **No system calls on the main thread.** All sampling happens in `actor Sampler`.
+- The sampler produces **one immutable `Snapshot` per tick** (default 1 s). The UI observes a single `@Observable` model that swaps in the new snapshot once per tick. No per-row publishers.
+- The sampler **stops completely** when no window is visible. Nothing runs on a timer in the background.
+- History lives in fixed-capacity `RingBuffer`s (60 samples). Nothing grows without bound.
+- Process lists use `NSTableView` with diffing by PID: reload only changed rows, preserve selection and scroll position.
+- Small graphs are drawn in one `Canvas` inside `TimelineView(.animation)`, interpolating between the last two samples. Use Swift Charts only for the large Performance graphs, and only if it stays within budget.
+- `TaskManKit` must not import SwiftUI or AppKit (Foundation, Darwin and IOKit only), so it stays testable and benchmarkable on its own.
+- Ending a task never blocks the UI. Show errors inline.
+- **App shell (decision D3):** SwiftUI `App` lifecycle, with an `@NSApplicationDelegateAdaptor` delegate that owns window control, the hotkey and the activation policy. Tables are `NSTableView` through `NSViewRepresentable`.
+  Moving to an AppKit `NSWindow` shell needs the maintainer's approval, backed by measured P6/P7 misses or a concrete window-reuse problem in this hybrid.
+- **Other users' processes (decision D1):** they get identity (name, PID, user, path, coalition) but no per-process numbers. The Processes tab shows "—" (SPEC 4.2).
+  Coalition totals appear only on Apps-tab rows where SPEC 4.1 allows them. Each tick, check that a single-process row's coalition still has exactly that one process.
+
+## System API notes (read before touching `TaskManKit`)
+
+- **Process list:** `proc_listallpids`, then `proc_pidinfo(PROC_PIDT_SHORTBSDINFO)` for uid, ppid and name, which works for every pid.
+  For the current user's processes, add `proc_pid_rusage(RUSAGE_INFO_V4 or newer)` and the task info for threads: `PROC_PIDTASKINFO`, or `PROC_PIDTASKALLINFO` to combine it with BSD info in one call.
+  For **every** process of another user (about 35 %: root, `_windowserver`, …), all of these except `SHORTBSDINFO` and `proc_pidpath` fail with `EPERM` (docs/spikes.md §1). Show what's available, never crash.
+- **CPU time units:** on Apple Silicon, `ri_user_time` and `ri_system_time` are in **Mach absolute time ticks**, not nanoseconds. Convert with `mach_timebase_info`; on M-series it is 125/3 (`Util/MachTime.swift`). Getting this wrong makes CPU % roughly 40× too low.
+- **Per-process memory:** use `ri_phys_footprint`. That's what Activity Monitor's Memory column shows (A1).
+- **Resource coalitions:** `proc_pidinfo(pid, 20 /* PROC_PIDCOALITIONINFO */)` gives any pid's coalition id without privileges. `coalition_info_resource_usage` gives that coalition's totals.
+  The struct is undocumented. Word offsets: 3 = CPU (Mach ticks), 6 = bytes read, 7 = bytes written, 40 = current footprint.
+  `CoalitionReader` checks the layout at startup and turns coalition totals off if the check fails. CPU and disk include tasks that have exited, and CPU trails live tasks by a few ms.
+- **Private symbols:** declared only in `PrivateAPI.swift`. They are resolved at run time with `dlsym(RTLD_DEFAULT, …)` and called through `@convention(c)` function types, so a symbol missing from a future macOS turns off its feature instead of stopping launch.
+- **Per-core load:** `host_processor_info(PROCESSOR_CPU_LOAD_INFO)`; compute deltas between ticks. Remember to `vm_deallocate` the returned array.
+- **P/E cores:** counts from `sysctl hw.perflevel0.logicalcpu` (P) and `hw.perflevel1.logicalcpu` (E). Verify on real hardware which CPU indices map to which cluster, and cover it with a test (A4).
+  The IORegistry `IOPlatformDevice` cpu nodes carry `cluster-type` (`E`/`P`) and `logical-cpu-id`. On the M3 Pro, cpu0–5 are E and cpu6–10 are P. Still to check: that `logical-cpu-id` is the `host_processor_info` index.
+- **Memory breakdown and pressure:** `host_statistics64(HOST_VM_INFO64)` and `sysctl kern.memorystatus_vm_pressure_level`.
+- **Disk totals:** IOKit `IOBlockStorageDriver` → `Statistics` (bytes read/written); compute deltas.
+- **Network totals:** `sysctl` with `NET_RT_IFLIST2` and `if_data64`. Don't use `getifaddrs` counters: they are 32-bit and wrap. Skip loopback and virtual interfaces for the total.
+- **App grouping (SPEC 4.1, decision D4):** in order:
+  1. Responsible PID, from `responsibility_get_pid_responsible_for_pid`; current user's processes only.
+  2. Resource coalition, which also catches root-owned helpers such as a terminal's `login`.
+  3. Executable path inside a `.app` bundle.
+
+  Don't walk parent PIDs: XPC services are children of launchd, so the parent chain found 0 of Safari's 16 helpers.
+  Map to apps with `NSWorkspace.shared.runningApplications`; do the AppKit part in the app target and pass the mapping into Kit.
+- **Ending tasks:** apps via `NSRunningApplication.terminate()` / `forceTerminate()`; other processes via `kill(pid, SIGTERM)` / `SIGKILL`. Treat `EPERM` as "not supported yet" (SPEC 4.5).
+- **Hotkey:** Carbon `RegisterEventHotKey`, `kVK_Escape` (0x35) with `controlKey | shiftKey`. Needs no Accessibility permission. When the window closes and the hotkey is on, the app delegate switches to `NSApp.setActivationPolicy(.accessory)`.
+- **Startup list:** read plists from the three launchd folders with `PropertyListSerialization`. Don't shell out to `launchctl` or `sfltool` (slow, and some need admin).
+- **Homebrew detection:** check whether `/opt/homebrew/Caskroom/taskman` exists.
+
+## Benchmarks: how each budget is measured
+
+- **P5:** `taskman-bench` runs 200 sampler passes back to back after 20 warm-up passes (SPEC §5) and reports p50/p95 using signpost intervals.
+  A pass reads every process and every coalition total. `make bench-1hz` runs passes once a second, for information only; P3 budgets that cost.
+  Today it times with `ContinuousClock` and prints text. Signposts and `--json` come in ticket 12.
+- **P1–P4:** `scripts/bench.sh` launches the release build with `TASKMAN_BENCH=1`, which opens the window, waits 10 s, then samples `top -l <n> -pid <pid> -stats cpu` and `footprint <pid>`. Then it closes the window (hotkey on) and repeats for the background numbers.
+- **P6, P7:** with `TASKMAN_BENCH=1` the app logs signpost intervals (`launch→firstRender`, `hotkey→windowVisible`) as JSON lines to stdout; the script collects them. P7 is triggered by posting the hotkey event programmatically in bench mode.
+- **P8, P9:** manual. Record results in `docs/checks.md`.
+- Run benchmarks on the reference machine (SPEC §5) on mains power, with no other heavy apps open. CI only checks correctness (tests, fixtures), because performance on shared runners is too noisy.
+
+## Testing conventions
+
+- Grouping is tested against JSON fixtures in `Tests/TaskManKitTests/Fixtures/` (pid, ppid, uid, responsible pid, coalition id, path). Add a fixture for every grouping bug you fix.
+- Accuracy tests (A1–A5) run against the live system and compare with `top`, `sysctl` and `footprint` output. Mark them with the `.liveSystem` tag so they can be skipped in CI if a runner restricts them. A1 and A2 cover only the current user's processes (SPEC §6).
+- Use Swift Testing (`import Testing`) for new tests.
+
+## Tickets (v1 build order)
+
+| # | Ticket | Area | Done when |
+|---|---|---|---|
+| 1 | Project scaffold | repo | Xcode project, Core package, Makefile, CI running `make lint test`; app shows an empty window |
+| 2 | Process sampler | `Processes/`, `Sampler/` | Snapshot with all processes; A1, A2 pass; P5 < 5 ms |
+| 3 | System sampler | `System/` | CPU per core with P/E, memory and pressure, disk and network totals; A3–A5 pass |
+| 4 | Grouping | `Grouping/` | Fixtures for Safari, Chrome, VS Code and Discord pass (SPEC 4.1) |
+| 5 | Processes tab | `App/Tables`, `App/Views` | SPEC 4.2; P8 checked |
+| 6 | Apps tab | `App/Views` | SPEC 4.1 |
+| 7 | Performance tab | `App/Graphs` | SPEC 4.3 |
+| 8 | Ending tasks | `Control/` + UI | SPEC 4.5 |
+| 9 | Startup tab | `Startup/` + UI | SPEC 4.4 |
+| 10 | Hotkey, background mode, menu bar | `App/Hotkey` | SPEC 4.6, 4.7; P1, P2, P7 pass |
+| 11 | Updates | `App/Updates` | SPEC 4.8 |
+| 12 | Bench harness | `scripts/`, `taskman-bench` | `make bench` covers P1–P7, P10 and writes `bench.json` |
+| 13 | Release pipeline + cask | `scripts/release.sh`, tap | Tagging `vX.Y.Z` produces the zip and appcast; cask from SPEC Appendix A installs it |
+| 14 | README + comparison table | docs | SPEC sections 7 and 8 |
+
+Ticket 12 can start right after ticket 2, so budgets are enforced from early on.
+
+**Where things stand:** Phase 0 is done (docs/spikes.md).
+- **Ticket 1:** the package, Makefile (`test`, `bench`, `bench-1hz`) and CI (`make test`) exist. Still missing: the Xcode project with an empty window, and `make lint` locally and in CI.
+- **Ticket 2:** has a prototype in `Processes/` (`ProcessSampler`, `CoalitionReader`) with tests. P5 passes at 1.86 ms p95 back to back on the reference machine.

@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// taskman-bench
+//
+//   taskman-bench [passes] [pause-ms] [qos]
+//       Budget P5: after 20 untimed warm-up passes, one sampler pass (every process, plus every coalition total the Apps tab could need)
+//       must stay under 5 ms p95. SPEC.md §5 defines P5 on back-to-back passes (pause 0, the default);
+//       a pause of 1000 shows the app's real 1 s rhythm, which P3 budgets. qos: utility, userInitiated,
+//       userInteractive.
+//
+//   taskman-bench coalitions <process-name>...
+//       Prints the coalition totals of the named processes, for the manual Activity Monitor check
+//       (docs/checks.md).
+import Foundation
+import TaskManKit
+
+func megabytes(_ bytes: UInt64) -> String { String(format: "%.1f MB", Double(bytes) / 1_048_576) }
+func ms(_ d: Duration) -> String {
+    String(format: "%.2f ms", Double(d.components.seconds) * 1e3 + Double(d.components.attoseconds) / 1e15)
+}
+
+let args = Array(CommandLine.arguments.dropFirst())
+
+if args.first == "coalitions" {
+    let names = Set(args.dropFirst())
+    let reader = CoalitionReader()
+    guard reader.isAvailable else { print("coalition data unavailable (startup check failed)"); exit(1) }
+    let samples = ProcessSampler().sample()
+    let members = Dictionary(grouping: samples.filter { $0.coalitionID != nil }, by: { $0.coalitionID! })
+    print("PID".padding(toLength: 8, withPad: " ", startingAt: 0) + "Process".padding(toLength: 28, withPad: " ", startingAt: 0)
+          + "Coalition memory   Live processes in coalition")
+    for s in samples where names.isEmpty || names.contains(s.name) {
+        guard let id = s.coalitionID, let u = reader.usage(of: id) else { continue }
+        print(String(s.pid).padding(toLength: 8, withPad: " ", startingAt: 0)
+              + s.name.padding(toLength: 28, withPad: " ", startingAt: 0)
+              + megabytes(u.footprintBytes).padding(toLength: 19, withPad: " ", startingAt: 0)
+              + "\(members[id]?.count ?? 0)")
+    }
+    exit(0)
+}
+
+let passes = args.first.flatMap(Int.init) ?? 200
+let pauseMs = args.dropFirst().first.flatMap(Int.init) ?? 0
+let qos = args.dropFirst(2).first ?? "default"
+switch qos {
+case "utility": pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0)
+case "userInitiated": pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, 0)
+case "userInteractive": pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0)
+default: break
+}
+
+let sampler = ProcessSampler()
+let coalitions = CoalitionReader()
+var last: [ProcessSample] = []
+@MainActor func pass() {
+    last = sampler.sample()
+    var ids = Set<UInt64>()
+    for s in last { if let id = s.coalitionID, ids.insert(id).inserted { _ = coalitions.usage(of: id) } }
+}
+
+let clock = ContinuousClock()
+let cold = clock.measure { pass() }
+for _ in 0..<20 { pass() } // warm-up, not timed
+var timings: [Duration] = []
+timings.reserveCapacity(passes)
+for _ in 0..<passes {
+    if pauseMs > 0 { usleep(useconds_t(pauseMs * 1000)) }
+    timings.append(clock.measure { pass() })
+}
+timings.sort()
+let p95 = timings[Int(Double(timings.count - 1) * 0.95)]
+
+let readable = last.filter { $0.usage != nil }.count
+print("processes: \(last.count) (with numbers: \(readable), other users' shown as \"—\": \(last.count - readable))")
+print("coalition totals: \(coalitions.isAvailable ? "available" : "UNAVAILABLE"), \(Set(last.compactMap(\.coalitionID)).count) coalitions")
+print("qos: \(qos), pause: \(pauseMs) ms")
+print("first pass: \(ms(cold))")
+print("passes: \(passes)  p50 \(ms(timings[timings.count / 2]))  p95 \(ms(p95))  max \(ms(timings.last!))")
+if pauseMs == 0 {
+    let ok = p95 < .milliseconds(5)
+    print(ok ? "P5 PASS" : "P5 FAIL (budget 5 ms p95)")
+    exit(ok ? 0 : 1)
+} else {
+    print("(informational: P5 is defined on back-to-back passes)")
+}
