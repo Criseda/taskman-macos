@@ -12,7 +12,7 @@ let package = Package(
     targets: [
         .target(name: "TaskManKit"),
         .executableTarget(name: "taskman-bench", dependencies: ["TaskManKit"]),
-        .testTarget(name: "TaskManKitTests", dependencies: ["TaskManKit"]),
+        .testTarget(name: "TaskManKitTests", dependencies: ["TaskManKit"], resources: [.copy("Fixtures")]),
     ],
     swiftLanguageModes: [.v6]
 )

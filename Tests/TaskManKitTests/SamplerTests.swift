@@ -16,7 +16,11 @@ struct SamplerTests {
         }
         #expect(got[0].intervalNanos == nil)
         let interval = try #require(got[2].intervalNanos)
-        #expect(interval >= 150_000_000 && interval < 1_000_000_000, "\(interval) ns")
+        #expect(interval > 0 && interval < 1_000_000_000, "\(interval) ns")
+        // Ticks keep to a fixed timeline from the first one, so after a late tick the next interval is shorter
+        // (seen on a CI runner, 2026-12-18): bound the span of two ticks instead. A sleep never ends early.
+        let span = got[2].timeNanos - got[0].timeNanos
+        #expect(span >= 390_000_000 && span < 2_000_000_000, "\(span) ns")
         let me = try #require(got[2].processes.first { $0.pid == getpid() })
         #expect(me.rates != nil)
         #expect(got[2].processes.count > 100)

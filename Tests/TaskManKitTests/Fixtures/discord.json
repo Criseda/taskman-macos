@@ -1,0 +1,342 @@
+{
+  "apps" : [
+    {
+      "bundleID" : "com.apple.finder",
+      "bundlePath" : "/System/Library/CoreServices/Finder.app",
+      "name" : "Finder",
+      "pid" : 1207
+    },
+    {
+      "bundleID" : "com.hnc.Discord",
+      "bundlePath" : "/Users/user/Library/Application Support/discord/app-0.0.428/Discord.app",
+      "name" : "Discord",
+      "pid" : 68004
+    }
+  ],
+  "description" : "Grouping of Discord (with Finder and some macOS daemons)",
+  "expected" : {
+    "Discord" : [
+      68004,
+      68008,
+      68009,
+      68010,
+      68039,
+      68047,
+      68070,
+      68071,
+      68121,
+      68122
+    ],
+    "Finder" : [
+      1207,
+      1212,
+      1217,
+      1225
+    ]
+  },
+  "processes" : [
+    {
+      "coalition" : 7374,
+      "name" : "VTEncoderXPCService",
+      "path" : "/System/Library/Frameworks/VideoToolbox.framework/Versions/A/XPCServices/VTEncoderXPCService.xpc/Contents/MacOS/VTEncoderXPCService",
+      "pid" : 68121,
+      "ppid" : 1,
+      "responsible" : 68004,
+      "uid" : 501
+    },
+    {
+      "coalition" : 7374,
+      "name" : "com.apple.audio.SandboxHelper",
+      "path" : "/System/Library/Frameworks/AudioToolbox.framework/XPCServices/com.apple.audio.SandboxHelper.xpc/Contents/MacOS/com.apple.audio.SandboxHelper",
+      "pid" : 68122,
+      "ppid" : 1,
+      "responsible" : 68004,
+      "uid" : 501
+    },
+    {
+      "coalition" : 7374,
+      "name" : "Discord Helper",
+      "path" : "/Users/user/Library/Application Support/discord/app-0.0.428/Discord.app/Contents/Frameworks/Discord Helper.app/Contents/MacOS/Discord Helper",
+      "pid" : 68071,
+      "ppid" : 68004,
+      "responsible" : 68004,
+      "uid" : 501
+    },
+    {
+      "coalition" : 7374,
+      "name" : "Discord Helper",
+      "path" : "/Users/user/Library/Application Support/discord/app-0.0.428/Discord.app/Contents/Frameworks/Discord Helper.app/Contents/MacOS/Discord Helper",
+      "pid" : 68070,
+      "ppid" : 68004,
+      "responsible" : 68004,
+      "uid" : 501
+    },
+    {
+      "coalition" : 7374,
+      "name" : "Discord Helper (Renderer)",
+      "path" : "/Users/user/Library/Application Support/discord/app-0.0.428/Discord.app/Contents/Frameworks/Discord Helper (Renderer).app/Contents/MacOS/Discord Helper (Renderer)",
+      "pid" : 68047,
+      "ppid" : 68004,
+      "responsible" : 68004,
+      "uid" : 501
+    },
+    {
+      "coalition" : 7374,
+      "name" : "SetStoreUpdateService",
+      "path" : "/System/Library/PrivateFrameworks/CascadeSets.framework/Versions/A/XPCServices/SetStoreUpdateService.xpc/Contents/MacOS/SetStoreUpdateService",
+      "pid" : 68039,
+      "ppid" : 1,
+      "responsible" : 68004,
+      "uid" : 501
+    },
+    {
+      "coalition" : 7374,
+      "name" : "Discord Helper",
+      "path" : "/Users/user/Library/Application Support/discord/app-0.0.428/Discord.app/Contents/Frameworks/Discord Helper.app/Contents/MacOS/Discord Helper",
+      "pid" : 68010,
+      "ppid" : 68004,
+      "responsible" : 68004,
+      "uid" : 501
+    },
+    {
+      "coalition" : 7374,
+      "name" : "Discord Helper",
+      "path" : "/Users/user/Library/Application Support/discord/app-0.0.428/Discord.app/Contents/Frameworks/Discord Helper.app/Contents/MacOS/Discord Helper",
+      "pid" : 68009,
+      "ppid" : 68004,
+      "responsible" : 68004,
+      "uid" : 501
+    },
+    {
+      "coalition" : 7374,
+      "name" : "chrome_crashpad_handler",
+      "path" : "/Users/user/Library/Application Support/discord/app-0.0.428/Discord.app/Contents/Frameworks/Electron Framework.framework/Versions/A/Helpers/chrome_crashpad_handler",
+      "pid" : 68008,
+      "ppid" : 1,
+      "responsible" : 68004,
+      "uid" : 501
+    },
+    {
+      "coalition" : 7374,
+      "name" : "Discord",
+      "path" : "/Users/user/Library/Application Support/discord/app-0.0.428/Discord.app/Contents/MacOS/Discord",
+      "pid" : 68004,
+      "ppid" : 1,
+      "responsible" : 68004,
+      "uid" : 501
+    },
+    {
+      "coalition" : 2349,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 2421,
+      "ppid" : 1,
+      "uid" : 296
+    },
+    {
+      "coalition" : 1959,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 2161,
+      "ppid" : 1,
+      "uid" : 277
+    },
+    {
+      "coalition" : 1949,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 2153,
+      "ppid" : 1,
+      "uid" : 301
+    },
+    {
+      "coalition" : 1945,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 2151,
+      "ppid" : 1,
+      "uid" : 260
+    },
+    {
+      "coalition" : 1947,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 2152,
+      "ppid" : 1,
+      "uid" : 273
+    },
+    {
+      "coalition" : 1919,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 2131,
+      "ppid" : 1,
+      "uid" : 294
+    },
+    {
+      "coalition" : 1902,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 2115,
+      "ppid" : 1,
+      "uid" : 242
+    },
+    {
+      "coalition" : 1900,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 2114,
+      "ppid" : 1,
+      "uid" : 274
+    },
+    {
+      "coalition" : 1884,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 2103,
+      "ppid" : 1,
+      "uid" : 200
+    },
+    {
+      "coalition" : 1779,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 2039,
+      "ppid" : 1,
+      "uid" : 502
+    },
+    {
+      "coalition" : 1668,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 1928,
+      "ppid" : 1,
+      "uid" : 278
+    },
+    {
+      "coalition" : 1408,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 1596,
+      "ppid" : 1,
+      "uid" : 24
+    },
+    {
+      "coalition" : 1106,
+      "name" : "SetStoreUpdateService",
+      "path" : "/System/Library/PrivateFrameworks/CascadeSets.framework/Versions/A/XPCServices/SetStoreUpdateService.xpc/Contents/MacOS/SetStoreUpdateService",
+      "pid" : 1225,
+      "ppid" : 1,
+      "responsible" : 1207,
+      "uid" : 501
+    },
+    {
+      "coalition" : 1106,
+      "name" : "com.apple.CMExtensionBroker",
+      "path" : "/System/Library/Frameworks/CoreMedia.framework/Versions/A/XPCServices/com.apple.CMExtensionBroker.xpc/Contents/MacOS/com.apple.CMExtensionBroker",
+      "pid" : 1217,
+      "ppid" : 1,
+      "responsible" : 1207,
+      "uid" : 501
+    },
+    {
+      "coalition" : 1106,
+      "name" : "QuickLookUIService",
+      "path" : "/System/Library/Frameworks/QuickLookUI.framework/Versions/A/XPCServices/QuickLookUIService.xpc/Contents/MacOS/QuickLookUIService",
+      "pid" : 1212,
+      "ppid" : 1,
+      "responsible" : 1207,
+      "uid" : 501
+    },
+    {
+      "coalition" : 1106,
+      "name" : "Finder",
+      "path" : "/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder",
+      "pid" : 1207,
+      "ppid" : 1,
+      "responsible" : 1207,
+      "uid" : 501
+    },
+    {
+      "coalition" : 671,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 931,
+      "ppid" : 1,
+      "responsible" : 931,
+      "uid" : 501
+    },
+    {
+      "coalition" : 631,
+      "name" : "mds_stores",
+      "path" : "/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds_stores",
+      "pid" : 877,
+      "ppid" : 1,
+      "uid" : 308
+    },
+    {
+      "coalition" : 589,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 810,
+      "ppid" : 1,
+      "uid" : 262
+    },
+    {
+      "coalition" : 565,
+      "name" : "coreaudiod",
+      "path" : "/usr/sbin/coreaudiod",
+      "pid" : 784,
+      "ppid" : 1,
+      "uid" : 202
+    },
+    {
+      "coalition" : 541,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 763,
+      "ppid" : 1,
+      "uid" : 205
+    },
+    {
+      "coalition" : 391,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 628,
+      "ppid" : 1,
+      "uid" : 0
+    },
+    {
+      "coalition" : 383,
+      "name" : "WindowServer",
+      "path" : "/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/Resources/WindowServer",
+      "pid" : 624,
+      "ppid" : 1,
+      "uid" : 88
+    },
+    {
+      "coalition" : 235,
+      "name" : "logd",
+      "path" : "/usr/libexec/logd",
+      "pid" : 550,
+      "ppid" : 1,
+      "uid" : 0
+    },
+    {
+      "coalition" : 1,
+      "name" : "launchd",
+      "path" : "/sbin/launchd",
+      "pid" : 1,
+      "ppid" : 0,
+      "uid" : 0
+    },
+    {
+      "coalition" : 1,
+      "name" : "kernel_task",
+      "pid" : 0,
+      "ppid" : 0,
+      "uid" : 0
+    }
+  ],
+  "recorded" : "2026-12-18, macOS Version 27.3 (Build 26C62)"
+}
