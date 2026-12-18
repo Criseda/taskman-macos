@@ -14,6 +14,10 @@
 //       Prints the coalition totals of the named processes, for the manual Activity Monitor check
 //       (docs/checks.md).
 //
+//   taskman-bench system
+//       Prints the memory breakdown as Activity Monitor's Memory tab shows it, the labelled cores and the
+//       disk and network rates over one second, for the manual Activity Monitor check (docs/checks.md).
+//
 //   taskman-bench post-hotkey
 //       Posts Ctrl+Shift+Esc as a keyboard event and prints {"signpost":"hotkey","t":<ns>}: the post time on the
 //       clock of the app's signposts (`BenchClock`), the start of P7. Posting needs Accessibility permission for
@@ -28,6 +32,22 @@ func milliseconds(_ d: Duration) -> Double {
     Double(d.components.seconds) * 1e3 + Double(d.components.attoseconds) / 1e15
 }
 func ms(_ d: Duration) -> String { String(format: "%.2f ms", milliseconds(d)) }
+
+final class Box<T>: @unchecked Sendable { var value: T? }
+
+/// Runs `body` in a detached task of `priority` and waits for it with a semaphore, not `await`: awaiting the task
+/// from the main thread would raise its priority to the main thread's (seen: background and utility passes ran
+/// at default). It also keeps this file free of top-level `await`, which would make all of it async.
+func runBlocking<T: Sendable>(priority: TaskPriority?, _ body: @escaping @Sendable () async -> T) -> T {
+    let box = Box<T>()
+    let done = DispatchSemaphore(value: 0)
+    Task.detached(priority: priority) {
+        box.value = await body()
+        done.signal()
+    }
+    done.wait()
+    return box.value!
+}
 
 var args = Array(CommandLine.arguments.dropFirst())
 let json = args.contains("--json")
@@ -56,6 +76,42 @@ if args.first == "coalitions" {
                 + mebibytes(u.footprintBytes).padding(toLength: 19, withPad: " ", startingAt: 0)
                 + "\(members[id]?.count ?? 0)")
     }
+    exit(0)
+}
+
+if args.first == "system" {
+    let snapshot = runBlocking(priority: nil) {
+        let sampler = Sampler()
+        _ = await sampler.snapshot()
+        try? await Task.sleep(for: .seconds(1))
+        return await sampler.snapshot()
+    }
+    guard let memory = snapshot.system.memory, let rates = snapshot.systemRates else {
+        print("system data unavailable")
+        exit(1)
+    }
+    // Activity Monitor's Memory tab shows GB of 2^30 bytes.
+    let gib = { (bytes: UInt64) in String(format: "%.2f GB", Double(bytes) / 1_073_741_824) }
+    print("Physical Memory  \(gib(memory.totalBytes))")
+    print("Memory Used      \(gib(memory.usedBytes))")
+    print("  App Memory     \(gib(memory.appBytes))")
+    print("  Wired Memory   \(gib(memory.wiredBytes))")
+    print("  Compressed     \(gib(memory.compressedBytes))")
+    print("Cached Files     \(gib(memory.cachedBytes))")
+    print("Pressure         \(memory.pressure.map { "\($0)" } ?? "unknown")")
+    let kinds = snapshot.system.coreKinds?.map(\.rawValue) ?? Array(repeating: "?", count: rates.corePercents.count)
+    let cores = zip(kinds, rates.corePercents).map { String(format: "%@ %.0f%%", $0, $1) }
+    print("Cores            \(cores.joined(separator: "  "))")
+    print(String(format: "CPU total        %.1f %%", rates.totalCPUPercent ?? -1))
+    print(
+        String(
+            format: "Disk             %.1f KB/s read, %.1f KB/s written", rates.diskReadBytesPerSecond / 1024,
+            rates.diskWriteBytesPerSecond / 1024))
+    print(
+        String(
+            format: "Network          %.1f KB/s received, %.1f KB/s sent (%@)",
+            rates.networkReceivedBytesPerSecond / 1024, rates.networkSentBytesPerSecond / 1024,
+            snapshot.system.interfaces.keys.sorted().joined(separator: ", ")))
     exit(0)
 }
 
@@ -127,17 +183,7 @@ func measure() async -> Measurement {
         coalitionTotalsAvailable: await sampler.coalitionTotalsAvailable)
 }
 
-// Wait with a semaphore, not `await`: awaiting the task from the main thread would raise its priority to the
-// main thread's (seen: background and utility passes ran at default).
-final class Box: @unchecked Sendable { var value: Measurement? }
-let box = Box()
-let done = DispatchSemaphore(value: 0)
-Task.detached(priority: priority) {
-    box.value = await measure()
-    done.signal()
-}
-done.wait()
-let result = box.value!
+let result = runBlocking(priority: priority) { await measure() }
 let cold = result.cold, timings = result.timings, last = result.last
 let p95 = timings[Int(Double(timings.count - 1) * 0.95)]
 

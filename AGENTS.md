@@ -117,12 +117,17 @@ Name branches `ticket-<n>-<short-name>` (for example `ticket-1-scaffold`) and ad
 - **Private symbols:** declared only in `PrivateAPI.swift`, resolved at run time with `dlsym(RTLD_DEFAULT, …)` and cast to `@convention(c)` function types. Never use `@_silgen_name`.
   A symbol missing from a future macOS must disable only the feature that depends on it, never the app or the rest of the sampler.
   `PrivateAPITests` checks that every symbol resolves on the reference machine; add each new symbol to `PrivateAPI.allSymbols`.
-- **Per-core load:** `host_processor_info(PROCESSOR_CPU_LOAD_INFO)`; compute deltas between ticks. Remember to `vm_deallocate` the returned array.
-- **P/E cores:** counts from `sysctl hw.perflevel0.logicalcpu` (P) and `hw.perflevel1.logicalcpu` (E). Verify on real hardware which CPU indices map to which cluster, and cover it with a test (A4).
-  The IORegistry `IOPlatformDevice` cpu nodes carry `cluster-type` (`E`/`P`) and `logical-cpu-id`. On the M3 Pro, cpu0–5 are E and cpu6–10 are P. Still to check: that `logical-cpu-id` is the `host_processor_info` index.
-- **Memory breakdown and pressure:** `host_statistics64(HOST_VM_INFO64)` and `sysctl kern.memorystatus_vm_pressure_level`.
-- **Disk totals:** IOKit `IOBlockStorageDriver` → `Statistics` (bytes read/written); compute deltas.
-- **Network totals:** `sysctl` with `NET_RT_IFLIST2` and `if_data64`. Don't use `getifaddrs` counters: they are 32-bit and wrap. Skip loopback and virtual interfaces for the total.
+- **Per-core load:** `host_processor_info(PROCESSOR_CPU_LOAD_INFO)`; compute deltas between ticks. Remember to `vm_deallocate` the returned array. The tick counters are 32-bit and wrap: subtract with `&-`.
+  Total CPU % is busy (user + system + nice) ticks over all ticks across all cores, 0–100, as `top`'s "CPU usage" line (A3).
+- **P/E cores:** counts from `sysctl hw.perflevel0.logicalcpu` (P) and `hw.perflevel1.logicalcpu` (E).
+  The IORegistry `IODeviceTree:/cpus` nodes carry `cluster-type` (`E`/`P`) and `logical-cpu-id`. On the M3 Pro, cpu0–5 are E and cpu6–10 are P.
+  `logical-cpu-id` is the `host_processor_info` index: background-QoS load, which runs only on E cores, lands on indexes 0–5 (`LoadTests`). If the registry disagrees with `hw.perflevel*`, cores are shown unlabelled, never mislabelled.
+- **Memory breakdown and pressure:** `host_statistics64(HOST_VM_INFO64)` and `sysctl kern.memorystatus_vm_pressure_level` (1 normal, 2 warning, 4 critical). Pages are `host_page_size` (16 KiB).
+  As Activity Monitor splits it: App = internal − purgeable pages, Wired = wired, Compressed = compressor pages, Cached = external + purgeable; Used = App + Wired + Compressed; total = `hw.memsize` (A5).
+- **Disk totals:** IOKit `IOBlockStorageDriver` → `Statistics` (bytes read/written); compute deltas per driver, counting only drivers present in both ticks.
+  Leave out disk images (their block storage device's `Physical Interconnect` is `Virtual Interface`): their I/O also reaches the disk holding the image file.
+- **Network totals:** physical interfaces are those with an `IONetworkInterface` in the I/O Registry; that leaves out loopback, `utun` (VPN traffic also crosses Wi-Fi), bridges and AWDL.
+  Read names and counters with `sysctl(IFMIB_IFDATA)` per interface index up to `IFMIB_IFCOUNT` (what `netstat -b` shows). Not `NET_RT_IFLIST2`: its counters wrap at 32 bits on macOS 27.3, like `getifaddrs`'s, and it costs about 80 µs a call.
 - **App grouping (SPEC 4.1, decision D4):** in order:
   1. Responsible PID, from `responsibility_get_pid_responsible_for_pid`; current user's processes only.
   2. Resource coalition, which also catches root-owned helpers such as a terminal's `login`.
@@ -182,4 +187,5 @@ Ticket 12 can start right after ticket 2, so budgets are enforced from early on.
 **Where things stand:** Phase 0 is done (docs/spikes.md).
 - **Ticket 1:** done. Xcode project with an empty window (SwiftUI lifecycle + `AppDelegate`), `make build`, `run`, `lint` and `format`. CI runs lint, tests and Debug and Release app builds.
 - **Ticket 2:** done. `actor Sampler` makes one `Snapshot` per tick (processes with CPU % and disk rates, coalition totals with rates and process counts) and stops when its consumer leaves. A1 and A2 pass (`SamplerTests`); P5 passes.
+- **Ticket 3:** done. Each `Snapshot` carries a `SystemSample` (per-core ticks with P/E kinds, memory breakdown and pressure, physical disk and network counters) and `SystemRates` from the second snapshot on. A3, A4 and A5 pass; P5 includes the system read.
 - **Ticket 12:** done. `make bench` writes `bench.json`. P5 and P10 are judged (CI checks P10). P3, P4 and P6 are baselines until ticket 5. P1, P2 and P7 are scripted but pending until ticket 10, which runs them for the first time and empties `ALLOWED_PENDING`.

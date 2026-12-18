@@ -28,15 +28,23 @@ public struct Snapshot: Sendable {
     public let processes: [ProcessSample]
     /// Totals by coalition ID. Empty when `CoalitionReader`'s layout check failed.
     public let coalitions: [UInt64: CoalitionTotals]
+    /// CPU cores, memory, disks and network.
+    public let system: SystemSample
+    /// Nil for the first snapshot.
+    public let systemRates: SystemRates?
 
     /// Builds a snapshot, computing rates against `previous`.
     init(
         timeNanos: UInt64, processes: [ProcessSample], coalitionUsage: [UInt64: CoalitionUsage],
-        previous: Snapshot?
+        system: SystemSample = SystemSample(), previous: Snapshot?
     ) {
         self.timeNanos = timeNanos
         let interval = previous.flatMap { timeNanos > $0.timeNanos ? timeNanos - $0.timeNanos : nil }
         self.intervalNanos = interval
+        self.system = system
+        self.systemRates = interval.flatMap { interval in
+            previous.map { SystemRates(now: system, then: $0.system, intervalNanos: interval) }
+        }
 
         var processes = processes
         if let interval, let previous {
