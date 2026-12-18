@@ -23,7 +23,7 @@ import Foundation
 import TaskManKit
 import os
 
-func megabytes(_ bytes: UInt64) -> String { String(format: "%.1f MB", Double(bytes) / 1_048_576) }
+func mebibytes(_ bytes: UInt64) -> String { String(format: "%.1f MiB", Double(bytes) / 1_048_576) }
 func milliseconds(_ d: Duration) -> Double {
     Double(d.components.seconds) * 1e3 + Double(d.components.attoseconds) / 1e15
 }
@@ -53,7 +53,7 @@ if args.first == "coalitions" {
         print(
             String(s.pid).padding(toLength: 8, withPad: " ", startingAt: 0)
                 + s.name.padding(toLength: 28, withPad: " ", startingAt: 0)
-                + megabytes(u.footprintBytes).padding(toLength: 19, withPad: " ", startingAt: 0)
+                + mebibytes(u.footprintBytes).padding(toLength: 19, withPad: " ", startingAt: 0)
                 + "\(members[id]?.count ?? 0)")
     }
     exit(0)

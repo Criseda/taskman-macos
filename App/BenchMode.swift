@@ -8,23 +8,38 @@ import os
 /// window on SIGUSR1, so the script can measure the window-closed budgets. Without it: no output, no handler.
 ///
 /// Signposts:
-/// - `launch`: the process's creation, the start of P6.
-/// - `firstRender`: the first frame of content is committed and the window is on screen, the end of P6.
+/// - `launch`: the process's creation, the start of P6. It also carries `rendersData`.
+/// - `firstFrame`: the window's first frame is committed and the window is on screen.
+/// - `firstData`: the first frame that shows a snapshot is committed and on screen: the end of P6 (SPEC: "first
+///   data rendered").
 /// - `windowVisible`: each time the main window becomes visible, the end of P7.
 @MainActor
 enum BenchMode {
     static let isOn = ProcessInfo.processInfo.environment["TASKMAN_BENCH"] == "1"
 
+    /// Whether the window shows sampled data and calls `dataRendered()`. While false, the script records P3, P4
+    /// and P6 as baselines and does not wait for `firstData`. Ticket 5 sets it to true with its first call to
+    /// `dataRendered()`.
+    static let rendersData = false
+
     private static let signposter = OSSignposter(subsystem: "io.github.criseda.taskman", category: "bench")
     private static var closeSignal: DispatchSourceSignal?
-    private static var contentShown = false
-    private static var contentCommitted = false
     private static var windowShown = false
-    private static var rendered = false
+
+    /// The two first frames. Each is written once it is both committed and on screen, whichever comes last.
+    private enum First: CaseIterable {
+        case frame, data
+        var signpost: StaticString { self == .frame ? "firstFrame" : "firstData" }
+    }
+    private static var asked: Set<First> = []
+    private static var committed: Set<First> = []
+    private static var written: Set<First> = []
 
     static func start() {
         guard isOn else { return }
-        if let launch = BenchClock.processStart() { write("launch", at: launch) }
+        if let launch = BenchClock.processStart() {
+            write("launch", at: launch, extra: ",\"rendersData\":\(rendersData)")
+        }
 
         signal(SIGUSR1, SIG_IGN)  // the dispatch source receives it instead
         let source = DispatchSource.makeSignalSource(signal: SIGUSR1, queue: .main)
@@ -45,28 +60,34 @@ enum BenchMode {
                 guard window.canBecomeMain && window.occlusionState.contains(.visible) else { return }
                 mark("windowVisible")
                 windowShown = true
-                markFirstRenderWhenReady()
+                First.allCases.forEach(writeIfReady)
             }
         }
     }
 
-    /// Call when the main window's content first appears. Its frame counts as committed on the next turn of the
-    /// main run loop, after Core Animation's commit.
-    /// Ticket 5 moves this call to the first frame that shows a snapshot ("first data rendered", SPEC P6).
-    static func contentAppeared() {
-        guard isOn, !contentShown else { return }
-        contentShown = true
+    /// Call when the main window's content first appears.
+    static func contentAppeared() { commitSoon(.frame) }
+
+    /// Call when the window first shows data from a snapshot (ticket 5).
+    static func dataRendered() {
+        guard isOn else { return }
+        // The script waits for `firstData` only when `rendersData` says so; stop rather than measure the wrong end.
+        precondition(rendersData, "BenchMode.dataRendered() is called, so set BenchMode.rendersData to true")
+        commitSoon(.data)
+    }
+
+    /// The frame counts as committed on the next turn of the main run loop, after Core Animation's commit.
+    private static func commitSoon(_ first: First) {
+        guard isOn, asked.insert(first).inserted else { return }
         DispatchQueue.main.async {
-            contentCommitted = true
-            markFirstRenderWhenReady()
+            committed.insert(first)
+            writeIfReady(first)
         }
     }
 
-    /// P6 ends when the user can see the content: committed and on screen, whichever comes last.
-    private static func markFirstRenderWhenReady() {
-        guard contentCommitted, windowShown, !rendered else { return }
-        rendered = true
-        mark("firstRender")
+    private static func writeIfReady(_ first: First) {
+        guard committed.contains(first), windowShown, written.insert(first).inserted else { return }
+        mark(first.signpost)
     }
 
     private static func mark(_ name: StaticString) {
@@ -76,8 +97,8 @@ enum BenchMode {
     }
 
     /// One unbuffered write(2) per line, so the script sees each signpost as it happens.
-    private static func write(_ name: String, at t: UInt64) {
-        FileHandle.standardOutput.write(
-            Data("{\"signpost\":\"\(name)\",\"t\":\(t),\"pid\":\(ProcessInfo.processInfo.processIdentifier)}\n".utf8))
+    private static func write(_ name: String, at t: UInt64, extra: String = "") {
+        let pid = ProcessInfo.processInfo.processIdentifier
+        FileHandle.standardOutput.write(Data("{\"signpost\":\"\(name)\",\"t\":\(t),\"pid\":\(pid)\(extra)}\n".utf8))
     }
 }

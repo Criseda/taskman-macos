@@ -124,7 +124,7 @@ The README carries a table of P1–P4 and P6 for TaskMan, Activity Monitor and T
 ## 8. Definition of done (v1)
 
 - Every criterion in section 4 passes its test or scripted check.
-- `make test` and `make bench` pass on the reference machine.
+- `make test` and `make bench` pass on the reference machine. No budget in section 5 may be pending (`bench.json` lists a budget as pending while the app lacks what it measures); v1 cannot ship with one.
 - The 24-hour soak (P9) and Instruments scroll check (P8) are recorded in `docs/checks.md`.
 - Release `v1.0.0` is on GitHub with a zip, an appcast entry and a working `taskman` cask in the tap.
 - README covers install (brew and zip), the Open Anyway step with a screenshot, the hotkey and the comparison table.
