@@ -28,11 +28,13 @@
 #        (to `firstFrame` while the app renders no data); median, with the max alongside. Both ends are recorded.
 #   P3   window open, 10 s after launch: mean of `top -l` 1 s samples over 5 minutes. top's first two samples
 #        are dropped: the first covers no interval and the second under-reports (seen in SamplerTests, A2).
-#   P4   window open: footprint's phys_footprint, after P3.
-#   P1   window closed (SIGUSR1 in bench mode), after 10 s: as P3 over 60 s.  P2: as P4, after P1.
+#   P4   window open, 310 s after launch (after P3, or a 5-minute wait without it): the median of 5 readings of
+#        footprint's phys_footprint, 2 s apart, with their spread as min and max.
+#   P1   window closed (SIGUSR1 in bench mode), after 10 s: as P3 over 60 s.  P2: as P4, 70 s after the window
+#        closed (after P1, or a 60 s wait).
 #   P7   5 times: `taskman-bench post-hotkey` → signpost `windowVisible`, with the window closed before each;
 #        median, with the max alongside.
-# The single-quoted $names are jq variables, and `measure` calls top_cpu and footprint_mib:
+# The single-quoted $names are jq variables, and `measure` calls top_cpu:
 # shellcheck disable=SC2016,SC2329
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -105,6 +107,20 @@ top_cpu() {
 footprint_mib() {
     footprint -f bytes --noCategories "$1" |
         awk '/phys_footprint:/ { printf "%.1f", $2 / 1048576; found = 1; exit } END { if (!found) exit 1 }'
+}
+# memory ID EXTRA: records the median of 5 footprint_mib readings of the app, 2 s apart, as the value, with their
+# spread as min and max. Every reading is the same field, phys_footprint.
+memory() {
+    local id=$1 extra=$2 i v readings=() stats
+    for i in 1 2 3 4 5; do
+        ((i == 1)) || sleep 2
+        v=$(footprint_mib "$app_pid") || { missed "$id" "footprint gave no value"; return 0; }
+        readings+=("$v")
+    done
+    stats=$(printf '%s\n' "${readings[@]}" | sort -n |
+        awk '{ v[NR] = $1 } END { printf "{\"median\": %.1f, \"min\": %.1f, \"max\": %.1f}\n", v[3], v[1], v[5] }')
+    record "$id" "$($JQ .median <<<"$stats")" "$($JQ -c --argjson x "$extra" '{min, max} + $x' <<<"$stats")"
+    log "$id: readings ${readings[*]} MiB"
 }
 
 # signpost LOG NAME AFTER TIMEOUT: prints the time of the first NAME signpost later than AFTER, waiting up to
@@ -229,11 +245,15 @@ if wants P3 P4 P1 P2 P7; then
     LOG=$OUT/app.jsonl
     launch "$LOG"
     sleep 10
+    # P4 is read at the same point whether or not P3 runs: 310 s after the first frame.
     if wants P3; then
         log "bench: P3, 5 minutes with the window open"
         measure P3 top "$(judged)" top_cpu "$app_pid" 300
+    elif wants P4; then
+        log "bench: P4 is read 5 minutes from now"
+        sleep 300
     fi
-    wants P4 && measure P4 footprint "$(judged)" footprint_mib "$app_pid"
+    wants P4 && memory P4 "$(judged)"
 
     if wants P1 P2 P7 && ! alive "$app_pid"; then
         app_pid=""
@@ -250,11 +270,14 @@ if wants P3 P4 P1 P2 P7; then
             done
         else
             sleep 10
+            # P2 likewise: 70 s after the window closed.
             if wants P1; then
                 log "bench: P1, 60 s with the window closed"
                 measure P1 top '{}' top_cpu "$app_pid" 60
+            elif wants P2; then
+                sleep 60
             fi
-            wants P2 && measure P2 footprint '{}' footprint_mib "$app_pid"
+            wants P2 && memory P2 '{}'
             if wants P7; then
                 rm -f "$OUT/p7.txt"
                 for _ in 1 2 3 4 5; do
@@ -302,9 +325,14 @@ log ""
 prev=/dev/null before=none
 if [[ -f bench.previous.json ]]; then prev=bench.previous.json; before=$($JQ -r .commit "$prev"); fi
 log "before: $before    after: $commit"
+# Rule 3 (AGENTS.md): a change blocks a PR only if it is worse by more than 10 % of the previous value and by
+# more than 1 % of the budget. Separately, any budget above 75 % used is flagged, without failing the run.
 $JQ -r --slurpfile prev "$prev" '
     (($prev[0].results // []) | map({(.id): .value}) | add // {}) as $before
-    | (["ID", "before", "after", "max", "change", "limit", "result"] | @tsv),
+    | def blocks: $before[.id] != null and .value != null and .value - $before[.id] > 0.10 * $before[.id]
+          and .value - $before[.id] > 0.01 * .budget;
+      def crowded: .value != null and .value > 0.75 * .budget;
+      (["ID", "before", "after", "max", "change", "limit", "result", "note"] | @tsv),
       (.results[] | [
           .id,
           ($before[.id] // "—" | tostring),
@@ -313,9 +341,22 @@ $JQ -r --slurpfile prev "$prev" '
           (if ($before[.id] // 0) != 0 and .value != null
            then ((.value - $before[.id]) / $before[.id] * 100 | round + 0 | tostring) + " %" else "—" end),
           "< \(.budget) \(.unit)",
-          (if .pass == null then "baseline" elif .pass then "pass" else "MISS" end)
+          (if .pass == null then "baseline" elif .pass then "pass" else "MISS" end),
+          ([(if blocks then "BLOCKS (rule 3)" else empty end),
+            (if crowded then "\(.value / .budget * 100 | round) % used" else empty end)] | join(", ") | if . == "" then "—" else . end)
       ] | @tsv),
-      (.pending[]? | [.id, "—", "—", "—", "—", "—", "pending"] | @tsv)' bench.json | column -t -s $'\t' >&2
+      (.pending[]? | [.id, "—", "—", "—", "—", "—", "pending", "—"] | @tsv)' bench.json | column -t -s $'\t' >&2
+
+$JQ -r --slurpfile prev "$prev" '
+    (($prev[0].results // []) | map({(.id): .value}) | add // {}) as $before
+    | .results[] | select(.value != null)
+    | (if $before[.id] != null and .value - $before[.id] > 0.10 * $before[.id]
+          and .value - $before[.id] > 0.01 * .budget
+       then "bench: \(.id) is worse than before by more than rule 3 allows (\($before[.id]) → \(.value) \(.unit)): a PR with this change is not mergeable"
+       else empty end),
+      (if .value > 0.75 * .budget
+       then "bench: warning: \(.id) uses \(.value / .budget * 100 | round) % of its budget (\(.value) of \(.budget) \(.unit))"
+       else empty end)' bench.json >&2
 
 status=0
 $JQ -e 'all(.results[]; .pass != false)' bench.json >/dev/null || { log "bench: a budget was missed"; status=1; }

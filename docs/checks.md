@@ -21,6 +21,7 @@ Filled in as features land (Phases 1–5).
 | §4.3 | Network totals count physical interfaces only (no loopback, `utun`, bridges) and equal `netstat -b` | T | `SystemTests` "network counters: physical interfaces only, and the same numbers as netstat" | pass, 2026-12-18, M3 Pro, macOS 27.3 |
 | §4.1 (D4) | Coalition memory matches Activity Monitor | M | "Coalitions vs Activity Monitor" below | not run yet |
 | §4.3 | Memory numbers match Activity Monitor's Memory tab | M | "System numbers vs Activity Monitor" below | not run yet |
+| §5 P2, P4 | The window keeps its size and position across launches, though it is not restorable (`AppDelegate`) | M | "Window frame" below | partly: a saved frame is restored at launch, 2026-12-18, M3 Pro, macOS 27.3; saving after a resize not run yet |
 
 ## Scripts
 
@@ -50,6 +51,14 @@ swift build -c release --product taskman-bench
 Open Activity Monitor → Memory tab at the same time. Physical Memory must be equal. Memory Used, App Memory, Wired Memory, Compressed and Cached Files must each be within 0.1 GB (both sides move while you read them), and Memory Pressure must have the same colour (normal is green).
 Then the CPU tab: with nothing heavy running, "CPU total" should be close to Activity Monitor's System + User.
 Record the date, the macOS version and the pairs of numbers below.
+
+### Window frame (§5 P2, P4)
+
+The window is marked non-restorable, which keeps AppKit's focus-loss snapshot out of the app's memory. Its size and position must still come back:
+
+1. `make run`, then move the window and resize it.
+2. Quit with ⌘Q, then `make run` again: the window opens where it was, at the same size.
+3. `defaults read io.github.criseda.taskman "NSWindow Frame main"` shows the new frame.
 
 ## Manual records
 

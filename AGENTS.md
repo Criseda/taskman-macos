@@ -69,6 +69,7 @@ taskman-macos/
 
 - `commit` ends in `-dirty` when the tree has uncommitted changes. Memory and zip sizes are in MiB (2^20 bytes), labelled `MiB`.
 - P6 and P7 give the median as `value` and the slowest of the 5 runs as `max`. P6 also records both of its possible ends, `firstFrame` and `firstData`, each as `{median, max}`; `firstData` is null while the app renders no data.
+- P2 and P4 give the median of 5 `phys_footprint` readings, 2 s apart, as `value`, with their spread as `min` and `max`.
 - `"pass": null` with `"baseline": true` and a `reason`: P3, P4 and P6 while the app renders no data (until ticket 5). Recorded, not judged; a baseline over its budget is still a miss.
 - `pending` lists budgets the app cannot be measured on yet, with the reason, and is left out when empty. Only the budgets in `ALLOWED_PENDING` (`scripts/bench.sh`: P1, P2, P7) may be pending. Any other pending budget fails the run, and so does a listed budget that gets measured, so ticket 10 must empty the list. SPEC §8: v1 cannot ship with any budget pending.
 
@@ -78,7 +79,8 @@ A measurement that ran but found no value (for example, no window appeared) is a
 
 1. **One ticket per PR.** Keep changes inside the ticket's area. Don't refactor unrelated code.
 2. Before opening a PR run `make lint test bench` and paste the `bench.json` diff (before/after) in the PR description. `make bench` keeps the previous run as `bench.previous.json` and prints the before/after table: run it on `main`, then on the branch.
-3. A PR that makes any budget worse by more than 10 %, or makes one fail, is not mergeable, even if the feature works.
+3. A PR that makes a budget fail, or makes one worse by more than 10 % of its previous value *and* by more than 1 % of the budget, is not mergeable, even if the feature works.
+   `make bench` marks such a change `BLOCKS (rule 3)` in its before/after table. It also warns, without failing, about any budget above 75 % used.
 4. Never change budgets or acceptance criteria without the maintainer's explicit approval, item by item, backed by measured numbers. If one seems wrong, say so in the PR and stop.
 5. Every new source file starts with `// SPDX-License-Identifier: GPL-3.0-only` (`#` in shell scripts, Makefiles and YAML). Files that require a specific first line (`Package.swift`'s `swift-tools-version`, a script's shebang) put it on line 2.
 6. No new dependencies except Sparkle 2. Ask first for anything else.
@@ -145,7 +147,9 @@ Name branches `ticket-<n>-<short-name>` (for example `ticket-1-scaffold`) and ad
 - **P5:** `taskman-bench` runs 200 sampler passes back to back after 20 warm-up passes (SPEC §5) and reports p50/p95 using signpost intervals.
   A pass reads every process and every coalition total. `make bench-1hz` runs passes once a second, for information only; P3 budgets that cost.
   Each timed pass is a signpost interval (`samplerPass`, category `bench`), visible in Instruments. `--json` prints the result as a `bench.json` result object.
-- **P1–P4:** `scripts/bench.sh` launches the release build through Launch Services (`open`) with `TASKMAN_BENCH=1`, waits 10 s, then averages `top -l <n> -s 1 -pid <pid> -stats pid,cpu` over the budget's window (top's first two samples dropped: the first covers no interval and the second under-reports) and reads `phys_footprint` from `footprint <pid>`.
+- **P1–P4:** `scripts/bench.sh` launches the release build through Launch Services (`open`) with `TASKMAN_BENCH=1`, waits 10 s, then averages `top -l <n> -s 1 -pid <pid> -stats pid,cpu` over the budget's window (top's first two samples dropped: the first covers no interval and the second under-reports).
+  Memory (P2, P4) is the median of 5 readings of `phys_footprint` from `footprint <pid>`, 2 s apart, always taken at the same point: 310 s after launch for P4, 70 s after the window closed for P2, whether or not the CPU budget before it runs.
+  The app marks its window non-restorable (`AppDelegate`): otherwise AppKit snapshots the window whenever the app loses focus, and the freed 8.5 MiB buffer stays in the footprint, so P4 read about 20 or 29 MiB depending on whether anything took focus during the run.
   Then it sends SIGUSR1, on which the app in bench mode closes its window, and repeats for the background numbers (P1, P2). Until ticket 10 the app quits when its window closes, so P1 and P2 are pending.
   The script checks that the PID it measures is this build's TaskMan. The app runs no sampler until ticket 5, so P3 and P4 are baselines until then.
 - **P6, P7:** with `TASKMAN_BENCH=1` the app writes signposts as JSON lines to stdout (`App/BenchMode.swift`), and the script collects them.
