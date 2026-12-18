@@ -140,7 +140,7 @@ Name branches `ticket-<n>-<short-name>` (for example `ticket-1-scaffold`) and ad
 - **P6, P7:** with `TASKMAN_BENCH=1` the app writes signposts as JSON lines to stdout (`App/BenchMode.swift`), and the script collects them.
   P6 is the median of 5 launches, after one untimed launch, from `launch` (the process's creation, from the kernel) to `firstRender` (the first frame committed and the window on screen). Ticket 5 moves `firstRender` to the first frame that shows a snapshot.
   For P7, `taskman-bench post-hotkey` posts the Ctrl+Shift+Esc key event from a separate process and prints the post time; the script takes the median of 5. P7 runs from that post time to the app's `windowVisible` signpost, with both times on the same clock (`mach_continuous_time`, which signposts use).
-  Posting key events needs Accessibility permission for Terminal, granted on the dev machine only. TaskMan itself never needs or asks for Accessibility permission.
+  Posting key events needs Accessibility permission for Terminal, granted on the dev machine only. Without it P7 counts as missed, so `make bench` fails. TaskMan itself never needs or asks for Accessibility permission.
 - **P8, P9:** manual. Record results in `docs/checks.md`.
 - Run benchmarks on the reference machine (SPEC §5) on mains power, with no other heavy apps open. CI checks correctness (tests, fixtures) and P10, which does not depend on the machine; the other budgets are too noisy on shared runners.
 

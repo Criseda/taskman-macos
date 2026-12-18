@@ -57,6 +57,12 @@ missed() {
         '{id: $id, value: null, unit: $u, budget: $b, pass: false, reason: $r}' >>"$RESULTS"
     log "$1: MISSED: $2"
 }
+# measure ID WHAT COMMAND...: records the value COMMAND prints, or a miss if it prints none (the app exited, say).
+measure() {
+    local id=$1 what=$2 value
+    shift 2
+    if value=$("$@") && [[ -n $value ]]; then record "$id" "$value"; else missed "$id" "$what gave no value"; fi
+}
 # pending ID REASON: not measurable yet.
 pending() {
     $JQ -nc --arg id "$1" --arg r "$2" '{id: $id, reason: $r}' >>"$PENDING"
@@ -99,6 +105,7 @@ launch() {
     signpost "$1" firstRender 0 30 >/dev/null || shown=$?
     app_pid=$($JQ -r 'select(.signpost == "launch") | .pid' "$1" 2>/dev/null || true)
     ((shown == 0)) || fail "the app showed no window within 30 s (log: $1)"
+    [[ -n $app_pid ]] || fail "the app wrote no launch signpost (log: $1)"
 }
 alive() { kill -0 "$1" 2>/dev/null; }
 quit() {
@@ -147,6 +154,7 @@ fi
 
 if wants P6; then
     log "bench: P6, 6 launches"
+    rm -f "$OUT/p6.txt"
     launch_ms() { $JQ -rs 'map({(.signpost): .t}) | add | (.firstRender - .launch) / 1e5 | round / 10' "$1"; }
     launch "$OUT/app-launch.jsonl"
     log "  warm-up launch (not counted): $(launch_ms "$OUT/app-launch.jsonl") ms"
@@ -167,9 +175,9 @@ if wants P3 P4 P1 P2 P7; then
     sleep 10
     if wants P3; then
         log "bench: P3, 5 minutes with the window open"
-        record P3 "$(top_cpu "$app_pid" 300)"
+        measure P3 top top_cpu "$app_pid" 300
     fi
-    wants P4 && record P4 "$(footprint_mb "$app_pid")"
+    wants P4 && measure P4 footprint footprint_mb "$app_pid"
 
     if wants P1 P2 P7; then
         kill -USR1 "$app_pid"  # bench mode closes the window
@@ -183,9 +191,9 @@ if wants P3 P4 P1 P2 P7; then
             sleep 10
             if wants P1; then
                 log "bench: P1, 60 s with the window closed"
-                record P1 "$(top_cpu "$app_pid" 60)"
+                measure P1 top top_cpu "$app_pid" 60
             fi
-            wants P2 && record P2 "$(footprint_mb "$app_pid")"
+            wants P2 && measure P2 footprint footprint_mb "$app_pid"
             if wants P7; then
                 rm -f "$OUT/p7.txt"
                 for _ in 1 2 3 4 5; do
@@ -194,7 +202,8 @@ if wants P3 P4 P1 P2 P7; then
                     status=0
                     post=$("$BENCH" post-hotkey) || status=$?
                     if ((status == 2)); then
-                        pending P7 "posting the hotkey needs Accessibility permission for this terminal"
+                        # The app supports the hotkey now (it outlived its window), so an unmeasured P7 is a miss.
+                        missed P7 "posting the hotkey needs Accessibility permission for this terminal"
                         break
                     fi
                     ((status == 0)) || fail "post-hotkey failed"
@@ -233,7 +242,7 @@ if [[ -f bench.previous.json ]]; then
               ($before[.id] // "—" | tostring),
               (.value // "—" | tostring),
               (if ($before[.id] // 0) != 0 and .value != null
-               then ((.value - $before[.id]) / $before[.id] * 100 | round + 0 | tostring) + " %" else "" end),
+               then ((.value - $before[.id]) / $before[.id] * 100 | round + 0 | tostring) + " %" else "—" end),
               "< \(.budget) \(.unit)",
               (if .pass then "pass" else "MISS" end)
           ] | @tsv)' bench.json | column -t -s $'\t' >&2
