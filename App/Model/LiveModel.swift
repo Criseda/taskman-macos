@@ -15,6 +15,33 @@ final class LiveModel {
     @ObservationIgnored private let sampler = Sampler()
     @ObservationIgnored private let latest = LatestSnapshot()
     @ObservationIgnored private var task: Task<Void, Never>?
+    /// What the window shows, so the sampler reads nothing else: the Processes tab needs no coalition totals.
+    @ObservationIgnored private var needs = SamplingNeeds(processes: true, threadCounts: true, coalitions: .none)
+    /// The last change of needs sent to the sampler. Each waits for the one before, so they arrive in order.
+    @ObservationIgnored private var needsUpdate: Task<Void, Never>?
+
+    init() {
+        let sampler = sampler
+        let needs = needs
+        needsUpdate = Task { await sampler.setNeeds(needs) }
+    }
+
+    func setNeeds(_ needs: SamplingNeeds) {
+        guard needs != self.needs else { return }
+        self.needs = needs
+        let sampler = sampler
+        let previous = needsUpdate
+        needsUpdate = Task {
+            await previous?.value
+            await sampler.setNeeds(needs)
+        }
+    }
+
+    func setThreadCounts(_ shown: Bool) {
+        var needs = needs
+        needs.threadCounts = shown
+        setNeeds(needs)
+    }
 
     /// The newest snapshot. Before the first one reaches the main actor it is read from the sampling task's slot:
     /// at launch the main thread is busy until the window's first frame, so the hand-over came about 25 ms after
@@ -25,7 +52,9 @@ final class LiveModel {
         guard task == nil else { return }
         let sampler = sampler
         let latest = latest
+        let needsUpdate = needsUpdate
         task = Task.detached { [weak self] in
+            await needsUpdate?.value  // the first pass reads only what is shown
             for await snapshot in await sampler.snapshots() {
                 latest.value.withLock { $0 = snapshot }
                 await MainActor.run { self?.published = snapshot }
