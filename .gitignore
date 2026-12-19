@@ -8,4 +8,4 @@ DerivedData/
 xcuserdata/
 *.xcscmblueprint
 bench.json
-bench.previous.json
+bench/history/

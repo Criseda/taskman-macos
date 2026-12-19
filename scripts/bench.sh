@@ -1,13 +1,19 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
 #
-# scripts/bench.sh [ID...]   (`make bench` runs it with no IDs)
+# scripts/bench.sh [--quick] [--no-main] [ID...]   (`make bench` runs it with no IDs, `make bench-quick` with --quick)
 #
 # Measures the budgets of SPEC.md §5 and writes bench.json (format in AGENTS.md). With no IDs it runs every
 # automated budget, P1–P7 and P10, which takes about 8 minutes; P8 and P9 are manual (docs/checks.md).
+# --quick measures the same budgets over shorter windows (P3 over 60 s, P1 over 20 s), in about 3 minutes; its
+# numbers are compared only with other quick runs, and SPEC's official numbers (the README table) are full runs.
 # Exits non-zero if a budget is missed, or if a budget is pending that may not be (ALLOWED_PENDING below).
-# If bench.json already exists it is kept as bench.previous.json and the before/after table compares the two:
-# run it on main, then on the branch, for the before/after a PR needs (AGENTS.md rule 2).
+#
+# Every run is also kept as bench/history/<commit>.json (<commit>-quick.json for quick runs; gitignored). The
+# before/after table compares with the latest result of main: the newest run, in the same mode, on the same
+# machine, macOS build and Xcode, of a tree that is a commit of origin/main (a branch squash-merged without
+# changes has its main commit's tree, so its last run counts). If no such result has a budget this run
+# measures, main is measured first, in a temporary worktree (--no-main skips that, and the table has no before).
 #
 # Run on the reference machine (SPEC.md §5), on mains power, with no other heavy apps open, and leave the
 # Mac alone while it runs: the app's window must stay visible.
@@ -26,18 +32,23 @@
 #   P10  the Release app zipped with ditto, as the release zip is made.
 #   P6   5 launches through Launch Services, after one untimed launch: from signpost `launch` to `firstData`
 #        (to `firstFrame` while the app renders no data); median, with the max alongside. Both ends are recorded.
-#   P3   window open, 10 s after launch: mean of `top -l` 1 s samples over 5 minutes. top's first two samples
-#        are dropped: the first covers no interval and the second under-reports (seen in SamplerTests, A2).
-#   P4   window open, 310 s after launch (after P3, or a 5-minute wait without it): the median of 5 readings of
+#   P3   window open, 10 s after launch: mean of `top -l` 1 s samples over 5 minutes (quick: 60 s). top's first
+#        two samples are dropped: the first covers no interval and the second under-reports (SamplerTests, A2).
+#   P4   window open, 310 s after launch (quick: 70 s), after P3 or as long a wait: the median of 5 readings of
 #        footprint's phys_footprint, 2 s apart, with their spread as min and max.
-#   P1   window closed (SIGUSR1 in bench mode), after 10 s: as P3 over 60 s.  P2: as P4, 70 s after the window
-#        closed (after P1, or a 60 s wait). Before either, the window stays open as long as in a full run.
+#   P1   window closed (SIGUSR1 in bench mode), after 10 s: as P3 over 60 s (quick: 20 s).  P2: as P4, after P1
+#        or as long a wait. Before either, the window stays open as long as in a run of the same mode.
 #   P7   5 times: `taskman-bench post-hotkey` → signpost `windowVisible`, with the window closed before each;
 #        median, with the max alongside.
 # The single-quoted $names are jq variables, and `measure` calls top_cpu:
 # shellcheck disable=SC2016,SC2329
 set -euo pipefail
-cd "$(dirname "$0")/.."
+SCRIPT=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
+REPO=$(cd "$(dirname "$0")/.." && pwd)
+# A main run (see above) measures a worktree of main, writing its history here; it does not compare or nest.
+cd "${BENCH_ROOT:-$REPO}"
+HISTORY=${BENCH_HISTORY:-$REPO/bench/history}
+NESTED=${BENCH_NESTED:-}
 
 JQ=/usr/bin/jq  # ships with macOS
 OUT=build/bench
@@ -56,7 +67,16 @@ BASELINE_REASON="the app renders no data yet (ticket 5): measured on an empty wi
 log() { printf '%s\n' "$*" >&2; }
 fail() { log "bench: $*"; exit 2; }
 
-wanted=" ${*:-${ALL[*]}} "
+quick=false no_main=false ids=()
+for arg; do
+    case $arg in
+        --quick) quick=true ;;
+        --no-main) no_main=true ;;
+        *) ids+=("$arg") ;;
+    esac
+done
+if $quick; then mode=quick P3_SECONDS=60 P1_SECONDS=20; else mode=full P3_SECONDS=300 P1_SECONDS=60; fi
+wanted=" ${ids[*]:-${ALL[*]}} "
 for id in $wanted; do [[ " ${ALL[*]} " == *" $id "* ]] || fail "unknown budget $id (known: ${ALL[*]})"; done
 wants() { for id; do [[ $wanted == *" $id "* ]] && return 0; done; return 1; }
 
@@ -175,9 +195,51 @@ mkdir -p "$OUT"
 : >"$PENDING"
 machine=$(sysctl -n hw.model)
 os=$(sw_vers -productVersion)
+os_build=$(sw_vers -buildVersion)
+xcode=$(xcodebuild -version 2>/dev/null | paste -sd ' ' - || echo unknown)
 commit=$(git rev-parse --short HEAD)
-[[ -z $(git status --porcelain) ]] || commit+="-dirty"
-log "bench: $machine, macOS $os, commit $commit; budgets:$wanted"
+tree=$(git rev-parse 'HEAD^{tree}')
+if [[ -n $(git status --porcelain) ]]; then commit+="-dirty" tree=""; fi
+log "bench: $machine, macOS $os ($os_build), $xcode, commit $commit, $mode run; budgets:$wanted"
+
+# main_before: prints {ID: result} from the latest comparable result of main for each budget (see the top).
+main_before() {
+    local trees
+    trees=$(git log --first-parent -n 500 --format=%T origin/main 2>/dev/null | $JQ -R . | $JQ -sc .)
+    shopt -s nullglob
+    local files=("$HISTORY"/*.json)
+    shopt -u nullglob
+    ((${#files[@]})) || { echo '{}'; return; }
+    $JQ -sc --argjson trees "$trees" --arg mode "$mode" --arg machine "$machine" --arg ob "$os_build" \
+        --arg xcode "$xcode" '
+        map(select(.mode == $mode and .machine == $machine and .osBuild == $ob and .xcode == $xcode
+                   and (.tree // "") != "")
+            | . as $e | ($trees | index($e.tree)) as $i | select($i != null) | . + {pos: $i})
+        | sort_by(.pos, -.time)
+        | reduce .[] as $e ({}; reduce $e.results[] as $r (.;
+            if has($r.id) or $r.value == null then . else .[$r.id] = ($r + {commit: $e.commit}) end))' "${files[@]}"
+}
+before='{}'
+if [[ -z $NESTED ]] && ! $no_main; then
+    git fetch -q origin main 2>/dev/null || log "bench: could not fetch origin/main; using the local copy"
+    before=$(main_before)
+    missing=()
+    for id in $wanted; do $JQ -e --arg id "$id" 'has($id)' <<<"$before" >/dev/null || missing+=("$id"); done
+    if ((${#missing[@]})); then
+        main_commit=$(git rev-parse --short origin/main)
+        log "bench: no $mode result of main for ${missing[*]} on this machine, macOS and Xcode: measuring main ($main_commit) first"
+        worktree=$REPO/build/bench/main-worktree
+        git worktree remove --force "$worktree" 2>/dev/null || rm -rf "$worktree"
+        git worktree add -q --detach "$worktree" origin/main
+        main_args=()
+        $quick && main_args+=(--quick)
+        BENCH_ROOT=$worktree BENCH_HISTORY=$HISTORY BENCH_NESTED=1 "$SCRIPT" "${main_args[@]+"${main_args[@]}"}" \
+            "${missing[@]}" || true  # a miss on main still gives the before
+        git worktree remove --force "$worktree"
+        before=$(main_before)
+        log "bench: main measured; now commit $commit"
+    fi
+fi
 
 if wants P5 P7; then
     swift build -c release --product taskman-bench >"$OUT/swift-build.log" 2>&1 ||
@@ -245,15 +307,15 @@ if wants P3 P4 P1 P2 P7; then
     LOG=$OUT/app.jsonl
     launch "$LOG"
     sleep 10
-    # P4 is read at the same point whether or not P3 runs: 310 s after the first frame. P1 and P2 need the
-    # same time with the window open before it closes (P3, then P4's readings), so they measure the same app
-    # history in a partial run as in a full one.
+    # P4 is read at the same point whether or not P3 runs: P3_SECONDS + 10 s after the first frame. P1 and P2
+    # need the same time with the window open before it closes (P3, then P4's readings), so they measure the
+    # same app history in a partial run as in a run of all budgets of the same mode.
     if wants P3; then
-        log "bench: P3, 5 minutes with the window open"
-        measure P3 top "$(judged)" top_cpu "$app_pid" 300
+        log "bench: P3, $P3_SECONDS s with the window open"
+        measure P3 top "$(judged)" top_cpu "$app_pid" "$P3_SECONDS"
     elif wants P4 P1 P2; then
-        log "bench: 5 minutes with the window open (as during P3)"
-        sleep 300
+        log "bench: $P3_SECONDS s with the window open (as during P3)"
+        sleep "$P3_SECONDS"
     fi
     if wants P4; then
         memory P4 "$(judged)"
@@ -276,12 +338,12 @@ if wants P3 P4 P1 P2 P7; then
             done
         else
             sleep 10
-            # P2 likewise: 70 s after the window closed.
+            # P2 likewise: P1_SECONDS + 10 s after the window closed.
             if wants P1; then
-                log "bench: P1, 60 s with the window closed"
-                measure P1 top '{}' top_cpu "$app_pid" 60
+                log "bench: P1, $P1_SECONDS s with the window closed"
+                measure P1 top '{}' top_cpu "$app_pid" "$P1_SECONDS"
             elif wants P2; then
-                sleep 60
+                sleep "$P1_SECONDS"
             fi
             wants P2 && memory P2 '{}'
             if wants P7; then
@@ -319,33 +381,42 @@ if wants P3 P4 P1 P2 P7; then
     quit
 fi
 
-[[ -f bench.json ]] && mv bench.json bench.previous.json
-$JQ -n --arg machine "$machine" --arg os "$os" --arg commit "$commit" \
+results=$($JQ -n --arg machine "$machine" --arg os "$os" --arg ob "$os_build" --arg xcode "$xcode" \
+    --arg commit "$commit" --arg tree "$tree" --arg mode "$mode" --argjson time "$(date +%s)" \
     --slurpfile results "$RESULTS" --slurpfile pending "$PENDING" \
     'def byid: sort_by(.id | ltrimstr("P") | tonumber);
-     {machine: $machine, os: $os, commit: $commit, results: ($results | byid)}
-     + (if ($pending | length) > 0 then {pending: ($pending | byid)} else {} end)' >bench.json
-log "bench: wrote bench.json"
+     {machine: $machine, os: $os, osBuild: $ob, xcode: $xcode, commit: $commit, tree: $tree, mode: $mode,
+      time: $time, results: ($results | byid)}
+     + (if ($pending | length) > 0 then {pending: ($pending | byid)} else {} end)')
+mkdir -p "$HISTORY"
+name=$commit
+[[ $mode == quick ]] && name+=-quick
+[[ -z $tree ]] && name+="-$(date +%Y%m%d-%H%M%S)"
+echo "$results" >"$HISTORY/$name.json"
+if [[ -n $NESTED ]]; then
+    log "bench: main's results kept as bench/history/$name.json"
+    exit 0
+fi
+echo "$results" >bench.json
+log "bench: wrote bench.json and bench/history/$name.json"
 
 log ""
-prev=/dev/null before=none
-if [[ -f bench.previous.json ]]; then prev=bench.previous.json; before=$($JQ -r .commit "$prev"); fi
-log "before: $before    after: $commit"
-# Rule 3 (AGENTS.md): a change blocks a PR only if it is worse by more than 10 % of the previous value and by
-# more than 1 % of the budget. Separately, any budget above 75 % used is flagged, without failing the run.
-$JQ -r --slurpfile prev "$prev" '
-    (($prev[0].results // []) | map({(.id): .value}) | add // {}) as $before
-    | def blocks: $before[.id] != null and .value != null and .value - $before[.id] > 0.10 * $before[.id]
-          and .value - $before[.id] > 0.01 * .budget;
+log "before: main ($($JQ -r '[.[].commit] | unique | join(", ") | if . == "" then "none" else . end' <<<"$before"), $mode run)    after: $commit"
+# Rule 3 (AGENTS.md): a change blocks a PR only if it is worse by more than 10 % of main's value and by more than
+# 1 % of the budget. A budget recorded as a baseline on main is exempt: its first judged value becomes the
+# reference for later PRs. Separately, any budget above 75 % used is flagged, without failing the run.
+RULE3='def ref: $before[.id] | if . == null or .baseline then null else .value end;
+       def blocks: ref != null and .value != null and .value - ref > 0.10 * ref and .value - ref > 0.01 * .budget;'
+$JQ -r --argjson before "$before" "$RULE3"'
       def crowded: .value != null and .value > 0.75 * .budget;
       (["ID", "before", "after", "max", "change", "limit", "result", "note"] | @tsv),
       (.results[] | [
           .id,
-          ($before[.id] // "—" | tostring),
+          ($before[.id].value // "—" | tostring) + (if $before[.id].baseline then " (baseline)" else "" end),
           (.value // "—" | tostring),
           (.max // "—" | tostring),
-          (if ($before[.id] // 0) != 0 and .value != null
-           then ((.value - $before[.id]) / $before[.id] * 100 | round + 0 | tostring) + " %" else "—" end),
+          (if (ref // 0) != 0 and .value != null
+           then ((.value - ref) / ref * 100 | round + 0 | tostring) + " %" else "—" end),
           "< \(.budget) \(.unit)",
           (if .pass == null then "baseline" elif .pass then "pass" else "MISS" end),
           ([(if blocks then "BLOCKS (rule 3)" else empty end),
@@ -353,12 +424,10 @@ $JQ -r --slurpfile prev "$prev" '
       ] | @tsv),
       (.pending[]? | [.id, "—", "—", "—", "—", "—", "pending", "—"] | @tsv)' bench.json | column -t -s $'\t' >&2
 
-$JQ -r --slurpfile prev "$prev" '
-    (($prev[0].results // []) | map({(.id): .value}) | add // {}) as $before
-    | .results[] | select(.value != null)
-    | (if $before[.id] != null and .value - $before[.id] > 0.10 * $before[.id]
-          and .value - $before[.id] > 0.01 * .budget
-       then "bench: \(.id) is worse than before by more than rule 3 allows (\($before[.id]) → \(.value) \(.unit)): a PR with this change is not mergeable"
+$JQ -r --argjson before "$before" "$RULE3"'
+    .results[] | select(.value != null)
+    | (if blocks
+       then "bench: \(.id) is worse than main by more than rule 3 allows (\(ref) → \(.value) \(.unit)): a PR with this change is not mergeable"
        else empty end),
       (if .value > 0.75 * .budget
        then "bench: warning: \(.id) uses \(.value / .budget * 100 | round) % of its budget (\(.value) of \(.budget) \(.unit))"

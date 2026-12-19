@@ -54,20 +54,23 @@ taskman-macos/
 | Core unit tests | `make test` (`swift test`) | works |
 | Sampler benchmark (P5) | `swift run -c release taskman-bench --json` | works |
 | P5 at the app's 1 s rhythm (information only; P3 budgets this cost) | `make bench-1hz` | works |
-| All budgets | `make bench` (`scripts/bench.sh`, about 8 minutes) → writes `bench.json`, exits non-zero on any miss; `scripts/bench.sh P5 P10` runs only the budgets named | works; P3, P4, P6 are baselines until ticket 5; P1, P2, P7 pending until ticket 10 |
+| All budgets | `make bench` (`scripts/bench.sh`, about 8 minutes) → writes `bench.json` and `bench/history/<commit>.json`, exits non-zero on any miss; `scripts/bench.sh P5 P10` runs only the budgets named | works; P3, P4, P6 are baselines until ticket 5; P1, P2, P7 pending until ticket 10 |
+| Quick budgets | `make bench-quick` (`scripts/bench.sh --quick`, about 3 minutes): the same budgets, P3 over 60 s and P1 over 20 s | works |
 | Lint | `make lint` (`swift format lint --strict --recursive App Sources Tests Package.swift`, settings in `.swift-format`: 4-space indent, 120 columns); `make format` fixes most findings | works |
 | Release build | `make release VERSION=x.y.z` | ticket 13 |
 
 `bench.json` format (keep it stable, CI and humans read it). `machine` is filled in automatically from `sysctl hw.model`:
 
 ```json
-{ "machine": "Mac15,6", "os": "26.x", "commit": "abc123",
+{ "machine": "Mac15,6", "os": "26.x", "osBuild": "25A354", "xcode": "Xcode 26.0 Build version 17A324",
+  "commit": "abc123", "tree": "<tree hash>", "mode": "full", "time": 1766100000,
   "results": [ { "id": "P5", "value": 3.1, "unit": "ms", "budget": 5.0, "pass": true },
                { "id": "P7", "value": 42.0, "unit": "ms", "budget": 100, "pass": true, "max": 51.3 } ],
   "pending": [ { "id": "P1", "reason": "…" } ] }
 ```
 
-- `commit` ends in `-dirty` when the tree has uncommitted changes. Memory and zip sizes are in MiB (2^20 bytes), labelled `MiB`.
+- `commit` ends in `-dirty` when the tree has uncommitted changes; `tree` is then empty. Memory and zip sizes are in MiB (2^20 bytes), labelled `MiB`.
+- `mode` is `full` (`make bench`, SPEC's official numbers) or `quick` (`make bench-quick`). Each run is also kept as `bench/history/<commit>.json` (`<commit>-quick.json`; gitignored).
 - P6 and P7 give the median as `value` and the slowest of the 5 runs as `max`. P6 also records both of its possible ends, `firstFrame` and `firstData`, each as `{median, max}`; `firstData` is null while the app renders no data.
 - P2 and P4 give the median of 5 `phys_footprint` readings, 2 s apart, as `value`, with their spread as `min` and `max`.
 - `"pass": null` with `"baseline": true` and a `reason`: P3, P4 and P6 while the app renders no data (until ticket 5). Recorded, not judged; a baseline over its budget is still a miss.
@@ -78,9 +81,16 @@ A measurement that ran but found no value (for example, no window appeared) is a
 ## Workflow rules
 
 1. **One ticket per PR.** Keep changes inside the ticket's area. Don't refactor unrelated code.
-2. Before opening a PR run `make lint test bench` and paste the `bench.json` diff (before/after) in the PR description. `make bench` keeps the previous run as `bench.previous.json` and prints the before/after table: run it on `main`, then on the branch.
-3. A PR that makes a budget fail, or makes one worse by more than 10 % of its previous value *and* by more than 1 % of the budget, is not mergeable, even if the feature works.
-   `make bench` marks such a change `BLOCKS (rule 3)` in its before/after table. It also warns, without failing, about any budget above 75 % used.
+2. Before opening a PR run `make lint test` and the budgets the change can affect, and say in the PR which ones and why:
+   - sampler or other `TaskManKit` code: P5 (`scripts/bench.sh P5`) and `make bench-1hz`;
+   - UI: `make bench-quick`;
+   - packaging: P10 (`scripts/bench.sh P10`).
+
+   Paste the before/after table in the PR description. "Before" is the latest result of `main` in `bench/history/`, in the same mode, on the same machine, macOS and Xcode; the script measures `main` itself (in a worktree) only when it has no such result.
+   Run the full `make bench`, SPEC's official 5-minute numbers, only before merging tickets 5, 6, 7 and 10, and before each release; those runs are the numbers the README table uses.
+3. A PR that makes a budget fail, or makes one worse by more than 10 % of `main`'s value *and* by more than 1 % of the budget, is not mergeable, even if the feature works.
+   Budgets recorded as baselines on `main` are exempt; the first judged measurement becomes the reference for later PRs.
+   The bench marks such a change `BLOCKS (rule 3)` in its before/after table. It also warns, without failing, about any budget above 75 % used.
 4. Never change budgets or acceptance criteria without the maintainer's explicit approval, item by item, backed by measured numbers. If one seems wrong, say so in the PR and stop.
 5. Every new source file starts with `// SPDX-License-Identifier: GPL-3.0-only` (`#` in shell scripts, Makefiles and YAML). Files that require a specific first line (`Package.swift`'s `swift-tools-version`, a script's shebang) put it on line 2.
 6. No new dependencies except Sparkle 2. Ask first for anything else.
