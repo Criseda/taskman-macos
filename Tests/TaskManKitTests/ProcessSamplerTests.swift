@@ -65,7 +65,16 @@ struct ProcessSamplerTests {
         #expect(delta < 5_000_000_000)
     }
 
-    @Test("a process that calls exec gets its new name and path on the next pass")
+    @Test("thread counts are read only when asked for")
+    func threadCountsOnRequest() throws {
+        let sampler = ProcessSampler()
+        let without = try #require(sampler.sample(threadCounts: false).first { $0.pid == getpid() }?.usage)
+        #expect(without.threadCount == nil)
+        let with = try #require(sampler.sample(threadCounts: true).first { $0.pid == getpid() }?.usage)
+        #expect((with.threadCount ?? 0) >= 1)
+    }
+
+    @Test("a process that calls exec gets its new name and path within one recheck period")
     func execRefreshesIdentity() async throws {
         let sampler = ProcessSampler()
         let child = Process()
@@ -79,7 +88,11 @@ struct ProcessSamplerTests {
         let before = try #require(sampler.sample().first { $0.pid == pid })
         #expect(before.name == "bash")
         try await Task.sleep(for: .milliseconds(700))
-        let after = try #require(sampler.sample().first { $0.pid == pid })
+        // The cache is re-read a tenth at a time, so the new identity shows within `recheckPeriod` passes.
+        var after = try #require(sampler.sample().first { $0.pid == pid })
+        for _ in 1..<ProcessSampler.recheckPeriod where after.name != "sleep" {
+            after = try #require(sampler.sample().first { $0.pid == pid })
+        }
         #expect(after.name == "sleep")
         #expect(after.path == "/bin/sleep")
     }

@@ -3,6 +3,13 @@ import Darwin
 
 /// Reads every process in one pass.
 ///
+/// What does not change while a process lives (user, parent, name, path, coalition, responsible pid) is read
+/// once and cached by pid. Per pass, only the current user's processes cost a call, `proc_pid_rusage`, whose
+/// start time also tells a reused pid from the process that had it before. Other users' processes cost nothing
+/// per pass: a pid listed in two passes a second apart is the same process, since macOS hands out pids in turn
+/// and comes back to one only after about 100,000 new processes. Every pass also re-reads a tenth of the cache,
+/// so a process that calls exec, or moves to a new parent when its own exits, is seen within 10 passes.
+///
 /// Processes of the current user get full numbers. Processes of other users (root, `_windowserver`, …)
 /// get identity only: macOS refuses per-process numbers without the admin helper planned for v1.1.
 /// Their usage is nil, and the Processes tab shows "—". Group totals for the Apps tab come from
@@ -20,12 +27,18 @@ public final class ProcessSampler {
         var path: String?
         var coalitionID: UInt64?
         var responsiblePID: pid_t?
+        /// From `proc_pid_rusage`, for the current user's processes: a different start time means a reused pid.
+        var startTime: UInt64?
     }
+
+    /// Re-reads each cached process every `recheckPeriod` passes (see the type's comment).
+    static let recheckPeriod: UInt32 = 10
 
     private var pidBuffer: [pid_t] = []
     private var pidCount = 0
     private var cache: [pid_t: StaticInfo] = [:]
     private let currentUID = getuid()
+    private var pass: UInt32 = 0
 
     public init() {}
 
@@ -35,21 +48,39 @@ public final class ProcessSampler {
         cache.removeAll(keepingCapacity: true)
     }
 
-    public func sample() -> [ProcessSample] {
+    /// Reads every process. `threadCounts: false` skips the call that counts threads, for when no one shows them.
+    public func sample(threadCounts: Bool = true) -> [ProcessSample] {
         listPids()
+        pass &+= 1
         var out: [ProcessSample] = []
         out.reserveCapacity(pidCount)
         var seen = Set<pid_t>(minimumCapacity: pidCount)
 
         // pid 0 is kernel_task: a row of its own (as in Activity Monitor), and a member of launchd's coalition.
         for pid in pidBuffer[..<pidCount] where pid >= 0 {
-            guard let info = staticInfo(pid) else { continue }
+            let recheck = (UInt32(bitPattern: pid) &+ pass) % Self.recheckPeriod == 0
+            guard var info = (recheck ? nil : cache[pid]) ?? staticInfo(pid) else { continue }
+            var usage: ProcessUsage?
+            if info.uid == currentUID {
+                usage = readUsage(pid, threadCounts: threadCounts)
+                if usage == nil || (info.startTime != nil && info.startTime != usage?.startTime) {
+                    // Exited, or its pid was reused: read it again, as a new process if it is one.
+                    if usage != nil { cache[pid] = nil }
+                    guard let fresh = staticInfo(pid) else { continue }
+                    info = fresh
+                    if usage == nil, info.uid == currentUID { usage = readUsage(pid, threadCounts: threadCounts) }
+                }
+                if let start = usage?.startTime, info.startTime != start, info.uid == currentUID {
+                    info.startTime = start
+                    cache[pid] = info
+                }
+            }
             seen.insert(pid)
             out.append(
                 ProcessSample(
                     pid: pid, ppid: info.ppid, uid: info.uid, name: info.name, path: info.path,
                     coalitionID: info.coalitionID, responsiblePID: info.responsiblePID,
-                    usage: info.uid == currentUID ? readUsage(pid) : nil))
+                    usage: info.uid == currentUID ? usage : nil))
         }
         if cache.count > seen.count { cache = cache.filter { seen.contains($0.key) } }
         return out
@@ -82,8 +113,8 @@ public final class ProcessSampler {
         if var cached = cache[pid], cached.uid == sbi.pbsi_uid, cached.ppid == pid_t(sbi.pbsi_ppid),
             cached.comm == comm
         {
-            // Reads that failed once are retried, so a row does not keep a cut-down name or miss its coalition.
-            // On the reference machine only kernel_task has no path, so this costs one failed call per tick.
+            // Reads that failed once are retried at each recheck, so a row does not keep a cut-down name or miss
+            // its coalition.
             var changed = false
             if cached.path == nil, let path = Self.path(pid) {
                 cached.path = path
@@ -142,16 +173,19 @@ public final class ProcessSampler {
         return n > 0 ? String(decoding: buffer.prefix(Int(n)), as: UTF8.self) : nil
     }
 
-    private func readUsage(_ pid: pid_t) -> ProcessUsage? {
+    private func readUsage(_ pid: pid_t, threadCounts: Bool) -> ProcessUsage? {
         var ru = rusage_info_v6()
         let r = withUnsafeMutablePointer(to: &ru) {
             $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V6, $0) }
         }
         guard r == 0 else { return nil }
-        var ti = proc_taskinfo()
-        let threads =
-            proc_pidinfo(pid, PROC_PIDTASKINFO, 0, &ti, Int32(MemoryLayout<proc_taskinfo>.size)) > 0
-            ? ti.pti_threadnum : nil
+        var threads: Int32?
+        if threadCounts {
+            var ti = proc_taskinfo()
+            if proc_pidinfo(pid, PROC_PIDTASKINFO, 0, &ti, Int32(MemoryLayout<proc_taskinfo>.size)) > 0 {
+                threads = ti.pti_threadnum
+            }
+        }
         return ProcessUsage(
             cpuTimeNanos: MachTime.nanos(fromTicks: ru.ri_user_time + ru.ri_system_time),
             footprintBytes: ru.ri_phys_footprint,

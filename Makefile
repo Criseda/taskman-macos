@@ -35,6 +35,9 @@ bench:
 bench-1hz:
 	$(SWIFT) build -c release --product taskman-bench
 	.build/release/taskman-bench 30 1000
+	.build/release/taskman-bench --needs=processes 30 1000
+	.build/release/taskman-bench --needs=processes-no-threads 30 1000
+	.build/release/taskman-bench --needs=system 30 1000
 
 clean:
 	$(SWIFT) package clean

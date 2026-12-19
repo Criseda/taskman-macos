@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // taskman-bench
 //
-//   taskman-bench [--json] [passes] [pause-ms] [priority]
+//   taskman-bench [--json] [--needs=all|processes|processes-no-threads|system] [passes] [pause-ms] [priority]
 //       Budget P5: after 20 untimed warm-up passes, one sampler pass (`Sampler.snapshot()`: every process,
 //       every coalition total and their rates) must stay under 5 ms p95. SPEC.md §5 defines P5 on back-to-back passes (pause 0, the default);
 //       a pause of 1000 shows the app's real 1 s rhythm, which P3 budgets. priority: background, utility,
@@ -9,6 +9,9 @@
 //       Each timed pass is a signpost interval ("samplerPass", subsystem io.github.criseda.taskman, category
 //       bench) for Instruments; p50 and p95 are of those intervals. With --json the P5 result is printed on
 //       stdout as one bench.json result object (scripts/bench.sh collects it) and the text report goes to stderr.
+//       --needs sets what each pass reads (`SamplingNeeds`): all (the default, and P5's definition), processes
+//       (the Processes tab: processes with thread counts, no coalition totals), processes-no-threads (the same
+//       with the Threads column hidden), system (the Performance tab). P5 is judged only with all.
 //
 //   taskman-bench coalitions <process-name>...
 //       Prints the coalition totals of the named processes, for the manual Activity Monitor check
@@ -60,6 +63,18 @@ func runBlocking<T: Sendable>(priority: TaskPriority?, _ body: @escaping @Sendab
 var args = Array(CommandLine.arguments.dropFirst())
 let json = args.contains("--json")
 args.removeAll { $0 == "--json" }
+let needsName = args.first { $0.hasPrefix("--needs=") }.map { String($0.dropFirst("--needs=".count)) } ?? "all"
+args.removeAll { $0.hasPrefix("--needs=") }
+let needs: SamplingNeeds
+switch needsName {
+case "all": needs = .everything
+case "processes": needs = SamplingNeeds(processes: true, threadCounts: true, coalitions: .none)
+case "processes-no-threads": needs = SamplingNeeds(processes: true, threadCounts: false, coalitions: .none)
+case "system": needs = .systemOnly
+default:
+    FileHandle.standardError.write(Data("unknown --needs value: \(needsName)\n".utf8))
+    exit(2)
+}
 
 /// The text report: on stdout, or on stderr when stdout carries the JSON result.
 func report(_ line: String) {
@@ -182,6 +197,7 @@ let signposter = OSSignposter(subsystem: "io.github.criseda.taskman", category: 
 /// requested priority; setting the main thread's QoS would not reach them.
 func measure() async -> Measurement {
     let sampler = Sampler()
+    await sampler.setNeeds(needs)
     let clock = ContinuousClock()
     var start = clock.now
     var last = await sampler.snapshot()
@@ -224,10 +240,10 @@ report(
 )
 let available = result.coalitionTotalsAvailable
 report("coalition totals: \(available ? "available" : "UNAVAILABLE"), \(last.coalitions.count) coalitions")
-report("priority: \(qos), pause: \(pauseMs) ms")
+report("priority: \(qos), pause: \(pauseMs) ms, needs: \(needsName)")
 report("first pass: \(ms(cold))")
 report("passes: \(passes)  p50 \(ms(timings[timings.count / 2]))  p95 \(ms(p95))  max \(ms(timings.last!))")
-if pauseMs == 0 {
+if pauseMs == 0 && needs == .everything {
     let budget = 5.0
     let ok = milliseconds(p95) < budget
     report(ok ? "P5 PASS" : "P5 FAIL (budget \(budget) ms p95)")
@@ -237,9 +253,9 @@ if pauseMs == 0 {
     }
     exit(ok ? 0 : 1)
 } else {
-    report("(informational: P5 is defined on back-to-back passes)")
+    report("(informational: P5 is defined on back-to-back passes that read everything)")
     if json {
-        report("--json reports P5 only, which needs pause 0")
+        report("--json reports P5 only, which needs pause 0 and --needs=all")
         exit(1)
     }
 }
