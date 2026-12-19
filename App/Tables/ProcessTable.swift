@@ -93,6 +93,9 @@ final class ProcessTableCoordinator: NSObject, NSTableViewDataSource, NSTableVie
     /// The selection, by pid, so it follows its processes as rows move.
     private var selected = Set<pid_t>()
     private var applyingSelection = false
+    /// The mode and collapsed rows the cells on screen were drawn for: a change redraws them all.
+    private var drawnMode = ProcessListMode.flat
+    private var drawnCollapsed = Set<pid_t>()
     private var dataShown = false
     private let bundleIDs = BundleIDs()
     private let userName = UserNames.shared.name
@@ -127,22 +130,32 @@ final class ProcessTableCoordinator: NSObject, NSTableViewDataSource, NSTableVie
             bundleID: query.isEmpty ? { _ in nil } : bundleIDs.id, stability: stability)
         let old = rows
         rows = listing.rows(collapsed: mode == .tree ? collapsed : [])
+        // Moving and removing rows shifts the table's selection; it is put back by pid below.
+        applyingSelection = true
         let reloaded = applyOrder(from: old.map(\.pid), to: rows.map(\.pid))
+        applyingSelection = false
 
-        // Rows keep their views as they move, so only rows whose own numbers changed are drawn again.
+        // Rows keep their views as they move, so only rows whose own numbers changed are drawn again. Every row
+        // the table has a view for counts, not only those on screen: it keeps a few ready just outside the visible
+        // area, and shows them as they are when they scroll in.
+        let redrawAll = mode != drawnMode || collapsed != drawnCollapsed
+        drawnMode = mode
+        drawnCollapsed = collapsed
         var oldRow: [pid_t: ProcessRow] = [:]
         oldRow.reserveCapacity(old.count)
         for r in old { oldRow[r.pid] = r }
-        let visible = table.rows(in: table.visibleRect)
         var changed = IndexSet()
-        for row in visible.lowerBound..<min(visible.upperBound, rows.count) where !reloaded {
-            let now = rows[row]
-            if oldRow[now.pid] == now, let p = byPID[now.pid], let then = previous[now.pid],
-                then.usage == p.usage, then.rates == p.rates, then.name == p.name
-            {
-                continue
+        if !reloaded {
+            table.enumerateAvailableRowViews { _, row in
+                guard row >= 0, row < rows.count else { return }
+                let now = rows[row]
+                if !redrawAll, oldRow[now.pid] == now, let p = byPID[now.pid], let then = previous[now.pid],
+                    then.usage == p.usage, then.rates == p.rates, then.name == p.name
+                {
+                    return
+                }
+                changed.insert(row)
             }
-            changed.insert(row)
         }
         // In place: handing cells back to the table (`reloadData(forRowIndexes:)`) cost 40 µs a cell.
         // Columns by position on screen: the user can reorder them.
@@ -166,41 +179,23 @@ final class ProcessTableCoordinator: NSObject, NSTableViewDataSource, NSTableVie
     /// Brings the table from the `old` order of pids to the `new` one by moving, inserting and removing rows, so
     /// rows that only change places keep their views and are not drawn again: when one process passed others,
     /// rewriting the rows in place redrew every row it passed. Returns true if it reloaded the whole table
-    /// instead, after a change of sort, mode or search, where nearly every row moves.
+    /// instead, after a change of sort, mode or search, where nearly every row moves. The steps are worked out
+    /// first, so the table is either reloaded or updated, never left halfway between the two.
     private func applyOrder(from old: [pid_t], to new: [pid_t]) -> Bool {
         guard let table, old != new else { return false }
-        let maxMoves = 200
-        if old.isEmpty {
+        guard let steps = RowMoves(from: old, to: new, limit: 200) else {
             table.reloadData()
             return true
         }
-        let kept = Set(new)
-        var current = old
         NSAnimationContext.beginGrouping()
         NSAnimationContext.current.duration = 0
         defer { NSAnimationContext.endGrouping() }
         table.beginUpdates()
-        var gone = IndexSet()
-        for (i, pid) in current.enumerated() where !kept.contains(pid) { gone.insert(i) }
-        if !gone.isEmpty {
-            table.removeRows(at: gone, withAnimation: [])
-            current = current.enumerated().filter { !gone.contains($0.offset) }.map(\.element)
-        }
-        var moves = 0
-        for i in new.indices {
-            if i < current.count && current[i] == new[i] { continue }
-            moves += 1
-            if moves > maxMoves {
-                table.endUpdates()
-                table.reloadData()
-                return true
-            }
-            if i < current.count, let j = current[(i + 1)...].firstIndex(of: new[i]) {
-                table.moveRow(at: j, to: i)
-                current.insert(current.remove(at: j), at: i)
-            } else {
-                table.insertRows(at: [i], withAnimation: [])
-                current.insert(new[i], at: i)
+        if !steps.removed.isEmpty { table.removeRows(at: steps.removed, withAnimation: []) }
+        for step in steps.moves {
+            switch step {
+            case .move(let from, let to): table.moveRow(at: from, to: to)
+            case .insert(let at): table.insertRows(at: [at], withAnimation: [])
             }
         }
         table.endUpdates()

@@ -324,3 +324,53 @@ extension ProcessListing {
         return rows
     }
 }
+
+/// The table updates that turn one order of rows into another: rows to remove, then moves and inserts, in order.
+/// Rows that only change places keep their views (and are not drawn again) when the table moves them.
+public struct RowMoves: Equatable {
+    public enum Step: Equatable {
+        case move(from: Int, to: Int)
+        case insert(at: Int)
+    }
+
+    /// Indexes in the old order, removed first.
+    public let removed: IndexSet
+    /// Applied in order after the removal, each to the rows as the step before left them.
+    public let moves: [Step]
+
+    /// Nil if the change takes more than `limit` moves and inserts, or there were no rows: reloading the table is
+    /// cheaper then.
+    public init?(from old: [pid_t], to new: [pid_t], limit: Int) {
+        guard !old.isEmpty else { return nil }
+        let kept = Set(new)
+        var removed = IndexSet()
+        for (i, pid) in old.enumerated() where !kept.contains(pid) { removed.insert(i) }
+        var current = old.enumerated().filter { !removed.contains($0.offset) }.map(\.element)
+        var moves: [Step] = []
+        for i in new.indices {
+            if i < current.count && current[i] == new[i] { continue }
+            if moves.count == limit { return nil }
+            if i < current.count, let j = current[(i + 1)...].firstIndex(of: new[i]) {
+                moves.append(.move(from: j, to: i))
+                current.insert(current.remove(at: j), at: i)
+            } else {
+                moves.append(.insert(at: i))
+                current.insert(new[i], at: i)
+            }
+        }
+        self.removed = removed
+        self.moves = moves
+    }
+
+    /// `old` with the steps applied, as the table applies them; `new` stands in for inserted rows.
+    public func apply(to old: [pid_t], inserting new: [pid_t]) -> [pid_t] {
+        var rows = old.enumerated().filter { !removed.contains($0.offset) }.map(\.element)
+        for step in moves {
+            switch step {
+            case .move(let from, let to): rows.insert(rows.remove(at: from), at: to)
+            case .insert(let at): rows.insert(new[at], at: at)
+            }
+        }
+        return rows
+    }
+}

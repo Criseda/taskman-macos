@@ -55,9 +55,14 @@ final class LiveModel {
         let needsUpdate = needsUpdate
         task = Task.detached { [weak self] in
             await needsUpdate?.value  // the first pass reads only what is shown
-            for await snapshot in await sampler.snapshots() {
-                latest.value.withLock { $0 = snapshot }
-                await MainActor.run { self?.published = snapshot }
+            // The sampler serves one stream at a time. A task that `stop()` cancelled while it was still waiting
+            // above must not take the stream from the one `start()` made after it; if it did anyway, the stream
+            // ends while this task still runs, and this task asks for a new one.
+            while !Task.isCancelled {
+                for await snapshot in await sampler.snapshots() {
+                    latest.value.withLock { $0 = snapshot }
+                    await MainActor.run { self?.published = snapshot }
+                }
             }
         }
     }

@@ -37,6 +37,9 @@ struct SearchField: NSViewRepresentable {
         field.placeholderString = prompt
         field.sendsSearchStringImmediately = true
         field.delegate = context.coordinator
+        // The clear button and Escape change the text without a text-change notification; they send the action.
+        field.target = context.coordinator
+        field.action = #selector(Coordinator.searched(_:))
         context.coordinator.field = field
         return field
     }
@@ -57,11 +60,16 @@ struct SearchField: NSViewRepresentable {
             guard let field else { return }
             text.wrappedValue = field.stringValue
         }
+
+        @objc func searched(_ sender: NSSearchField) {
+            if text.wrappedValue != sender.stringValue { text.wrappedValue = sender.stringValue }
+        }
     }
 }
 
 /// The View menu's "Show Processes as Tree" (SPEC 4.2: flat list and tree view, toggle) and the Edit menu's
-/// "Find", which focuses the search field.
+/// "Find", which focuses the search field. It replaces the standard text-editing items, whose own Find… also
+/// takes ⌘F and, coming first in the menu, would get the key instead.
 struct ViewCommands: Commands {
     @AppStorage(ProcessListMode.defaultsKey) private var mode: ProcessListMode = .flat
 
@@ -71,7 +79,7 @@ struct ViewCommands: Commands {
                 .keyboardShortcut("t", modifiers: [.command, .option])
             Divider()
         }
-        CommandGroup(after: .textEditing) {
+        CommandGroup(replacing: .textEditing) {
             Button("Find") { focusSearchField() }
                 .keyboardShortcut("f")
         }
