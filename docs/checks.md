@@ -73,6 +73,7 @@ The window is marked non-restorable, which keeps AppKit's focus-loss snapshot ou
 
 1. The table lists every process, sorted by CPU %, highest first. Columns: Name, PID, User, CPU %, Memory, Threads, Disk read/s, Disk write/s. The numbers change every second; the selected row and the scroll position stay.
 2. Click each column header: the rows sort by it; click again to reverse. Quit and relaunch: the sort and the column widths and order are kept.
+   Right-click the header: the menu hides and shows each column except Name, and a hidden column stays hidden after a relaunch.
 3. Rows of other users (root, `_windowserver`, …) show "—" in CPU %, Memory, Threads and both Disk columns. Hovering a "—" shows "Needs admin helper (v1.1)".
 4. ⌘F focuses the search field. Typing "safari", a PID, or a bundle ID such as "com.apple.Safari" narrows the list with each key; clearing it brings every row back.
 5. View → Show Processes as Tree (⌥⌘T): processes nest under their parents (`launchd` near the top), each parent with a disclosure button that collapses and expands it. A search in tree mode keeps each match's parents. The choice is kept after a relaunch.
