@@ -79,6 +79,45 @@ struct SamplerTests {
         #expect(snapshot.singleProcessCoalitionTotals(of: launchd) == nil)
     }
 
+    @Test("system only: no processes and no coalition totals, but the system numbers")
+    func systemOnlyNeeds() async {
+        let sampler = Sampler()
+        await sampler.setNeeds(.systemOnly)
+        let snapshot = await sampler.snapshot()
+        #expect(snapshot.processes.isEmpty)
+        #expect(snapshot.coalitions.isEmpty)
+        #expect(!snapshot.system.cores.isEmpty)
+    }
+
+    @Test("coalition totals are read only for the coalitions asked for")
+    func coalitionNeeds() async throws {
+        let sampler = Sampler()
+        try #require(await sampler.coalitionTotalsAvailable)
+        await sampler.setNeeds(SamplingNeeds(processes: true, threadCounts: false, coalitions: .none))
+        let none = await sampler.snapshot()
+        #expect(!none.processes.isEmpty)
+        #expect(none.coalitions.isEmpty)
+        let mine = try #require(none.processes.first { $0.pid == getpid() }?.coalitionID)
+        await sampler.setNeeds(SamplingNeeds(processes: true, threadCounts: false, coalitions: .only([mine])))
+        let only = await sampler.snapshot()
+        #expect(Set(only.coalitions.keys) == [mine])
+        #expect((only.coalitions[mine]?.processCount ?? 0) >= 1)
+    }
+
+    @Test("after passes without processes, the next one reads them afresh: no rates across the gap")
+    func processesResumeFresh() async throws {
+        let sampler = Sampler()
+        _ = await sampler.snapshot()
+        await sampler.setNeeds(.systemOnly)
+        _ = await sampler.snapshot()
+        await sampler.setNeeds(.everything)
+        let resumed = await sampler.snapshot()
+        #expect(!resumed.processes.isEmpty)
+        #expect(resumed.processes.allSatisfy { $0.rates == nil })
+        let next = await sampler.snapshot()
+        #expect(next.processes.contains { $0.rates != nil })
+    }
+
     private func expectStops(_ sampler: Sampler) async throws {
         let deadline = ContinuousClock.now + .seconds(2)
         while await sampler.isSampling, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }

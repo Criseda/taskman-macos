@@ -5,6 +5,10 @@ import Darwin
 /// someone is iterating `snapshots()`: when the window closes and the UI stops iterating, nothing runs.
 public actor Sampler {
     public let interval: Duration
+    /// What the visible UI shows; the sampler reads nothing else.
+    public private(set) var needs = SamplingNeeds.everything
+    /// Whether the last pass read processes. After a pass without them, the next one starts their cache afresh.
+    private var processesRead = false
     private let processSampler = ProcessSampler()
     private let coalitionReader = CoalitionReader()
     private let systemSampler = SystemSampler()
@@ -22,15 +26,26 @@ public actor Sampler {
     /// Whether coalition totals passed the startup layout check. When false, `Snapshot.coalitions` is empty.
     public var coalitionTotalsAvailable: Bool { coalitionReader.isAvailable }
 
+    /// Sets what the next passes read. The UI calls this when the visible tab or its columns change.
+    public func setNeeds(_ needs: SamplingNeeds) {
+        self.needs = needs
+    }
+
     /// Takes one pass now. Rates are relative to the previous snapshot this sampler made.
     public func snapshot() -> Snapshot {
         let time = MachTime.nanos(fromTicks: mach_continuous_time())
-        let samples = processSampler.sample()
+        var samples: [ProcessSample] = []
+        if needs.processes {
+            // Pids freed while processes were not read may have been reused.
+            if !processesRead { processSampler.forgetProcesses() }
+            samples = processSampler.sample(threadCounts: needs.threadCounts)
+        }
+        processesRead = needs.processes
         var usage: [UInt64: CoalitionUsage] = [:]
-        if coalitionReader.isAvailable {
+        if coalitionReader.isAvailable && needs.processes {
             var tried = Set<UInt64>()
             for s in samples {
-                guard let id = s.coalitionID, tried.insert(id).inserted else { continue }
+                guard let id = s.coalitionID, needs.coalitions.contains(id), tried.insert(id).inserted else { continue }
                 usage[id] = coalitionReader.usage(of: id)
             }
         }
@@ -89,4 +104,42 @@ public actor Sampler {
             }
         }
     }
+}
+
+/// What a pass reads, set from what the visible UI shows (`Sampler.setNeeds`). Each call it saves is time the
+/// sampler does not spend, which budget P3 counts.
+public struct SamplingNeeds: Sendable, Equatable {
+    /// Which coalitions' totals to read.
+    public enum Coalitions: Sendable, Equatable {
+        case none
+        case all
+        /// Only these: the coalitions behind the rows the Apps tab shows (SPEC 4.1).
+        case only(Set<UInt64>)
+
+        func contains(_ id: UInt64) -> Bool {
+            switch self {
+            case .none: false
+            case .all: true
+            case .only(let ids): ids.contains(id)
+            }
+        }
+    }
+
+    /// The process list. Without it the snapshot has no processes and no coalition totals: their process counts
+    /// come from the list. The system numbers are always read.
+    public var processes: Bool
+    /// Thread counts, an extra call per process: only while the Threads column is shown.
+    public var threadCounts: Bool
+    public var coalitions: Coalitions
+
+    public init(processes: Bool, threadCounts: Bool, coalitions: Coalitions) {
+        self.processes = processes
+        self.threadCounts = threadCounts
+        self.coalitions = coalitions
+    }
+
+    /// Everything: the default, and what budget P5 measures.
+    public static let everything = SamplingNeeds(processes: true, threadCounts: true, coalitions: .all)
+    /// Only the system numbers, for the Performance tab.
+    public static let systemOnly = SamplingNeeds(processes: false, threadCounts: false, coalitions: .none)
 }

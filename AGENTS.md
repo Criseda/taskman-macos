@@ -109,7 +109,9 @@ Name branches `ticket-<n>-<short-name>` (for example `ticket-1-scaffold`) and ad
 ## System API notes (read before touching `TaskManKit`)
 
 - **Process list:** `proc_listallpids`, then `proc_pidinfo(PROC_PIDT_SHORTBSDINFO)` for uid, ppid and name, which works for every pid.
-  For the current user's processes, add `proc_pid_rusage(RUSAGE_INFO_V4 or newer)` and the task info for threads: `PROC_PIDTASKINFO`, or `PROC_PIDTASKALLINFO` to combine it with BSD info in one call.
+  For the current user's processes, add `proc_pid_rusage(RUSAGE_INFO_V2)`, which has every field TaskMan uses (`ProcessSamplerTests` fails if one goes missing or differs from V6): from V4 on, the kernel also reads instruction and cycle counters (5.5 ms instead of 3.4 ms for 620 processes, at one pass a second).
+  Count threads with `PROC_PIDLISTTHREADS` (1.7 ms), not `PROC_PIDTASKINFO` (2.8 ms, which adds up every thread's times), and only while the Threads column is shown.
+  Static data (user, parent, name, path, coalition, responsible pid) is cached by pid, checked against the start time from `proc_pid_rusage`, and re-read a tenth at a time each pass (`ProcessSampler`).
   For **every** process of another user (about 35 %: root, `_windowserver`, …), all of these except `SHORTBSDINFO` and `proc_pidpath` fail with `EPERM` (docs/spikes.md §1). Show what's available, never crash.
 - **CPU time units:** on Apple Silicon, `ri_user_time` and `ri_system_time` are in **Mach absolute time ticks**, not nanoseconds. Convert with `mach_timebase_info`; on M-series it is 125/3 (`Util/MachTime.swift`). Getting this wrong makes CPU % roughly 40× too low.
 - **Per-process memory:** use `ri_phys_footprint`. That's what Activity Monitor's Memory column shows (A1).
