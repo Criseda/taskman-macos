@@ -54,8 +54,7 @@ taskman-macos/
 | Core unit tests | `make test` (`swift test`) | works |
 | Sampler benchmark (P5) | `swift run -c release taskman-bench --json` | works |
 | P5 at the app's 1 s rhythm (information only; P3 budgets this cost) | `make bench-1hz` | works |
-| All budgets | `make bench` (`scripts/bench.sh`, about 8 minutes) → writes `bench.json` and `bench/history/<commit>.json`, exits non-zero on any miss; `scripts/bench.sh P5 P10` runs only the budgets named | works; P1, P2, P7 pending until ticket 10 |
-| Quick budgets | `make bench-quick` (`scripts/bench.sh --quick`, about 3 minutes): the same budgets, P3 over 60 s and P1 over 20 s | works |
+| All budgets | `make bench` (`scripts/bench.sh`, about 5 minutes) → writes `bench.json` and `bench/history/<commit>.json`, exits non-zero on any miss; `scripts/bench.sh P6 P3 P4` runs only the budgets named | works; P1, P2, P7 pending until ticket 10 |
 | Lint | `make lint` (`swift format lint --strict --recursive App Sources Tests Package.swift`, settings in `.swift-format`: 4-space indent, 120 columns); `make format` fixes most findings | works |
 | Release build | `make release VERSION=x.y.z` | ticket 13 |
 
@@ -63,16 +62,16 @@ taskman-macos/
 
 ```json
 { "machine": "Mac15,6", "os": "26.x", "osBuild": "25A354", "xcode": "Xcode 26.0 Build version 17A324",
-  "commit": "abc123", "tree": "<tree hash>", "mode": "full", "time": 1766100000,
+  "commit": "abc123", "tree": "<tree hash>", "mode": "launches", "time": 1766100000,
   "results": [ { "id": "P5", "value": 3.1, "unit": "ms", "budget": 5.0, "pass": true },
                { "id": "P7", "value": 42.0, "unit": "ms", "budget": 100, "pass": true, "max": 51.3 } ],
   "pending": [ { "id": "P1", "reason": "…" } ] }
 ```
 
 - `commit` ends in `-dirty` when the tree has uncommitted changes; `tree` is then empty. Memory and zip sizes are in MiB (2^20 bytes), labelled `MiB`.
-- `mode` is `full` (`make bench`, SPEC's official numbers) or `quick` (`make bench-quick`). Each run is also kept as `bench/history/<commit>.json` (`<commit>-quick.json`; gitignored); a run of some budgets adds to the commit's file.
+- `mode` names the measurement method, `launches` since 2026-12-19; history compares only results of the same method (the earlier `full` and `quick` runs averaged `top` over 5 minutes and 60 s). Each run is also kept as `bench/history/<commit>.json` (gitignored); a run of some budgets adds to the commit's file.
 - P6 and P7 give the median as `value` and the slowest of the 5 runs as `max`. P6 also records both of its possible ends, `firstFrame` and `firstData`, each as `{median, max}`; `firstData` is null while the app renders no data.
-- P2 and P4 give the median of 5 `phys_footprint` readings, 2 s apart, as `value`, with their spread as `min` and `max`.
+- P3 and P4 give the median of their launches as `value`, with `min`, `max` and `runs` (each launch's value, in order). P2 gives the median of 5 `phys_footprint` readings, 2 s apart, with their spread as `min` and `max`.
 - `"pass": null` with `"baseline": true` and a `reason`: P3, P4 and P6 while the app renders no data (until ticket 5). Recorded, not judged; a baseline over its budget is still a miss.
 - `pending` lists budgets the app cannot be measured on yet, with the reason, and is left out when empty. Only the budgets in `ALLOWED_PENDING` (`scripts/bench.sh`: P1, P2, P7) may be pending. Any other pending budget fails the run, and so does a listed budget that gets measured, so ticket 10 must empty the list. SPEC §8: v1 cannot ship with any budget pending.
 
@@ -83,12 +82,14 @@ A measurement that ran but found no value (for example, no window appeared) is a
 1. **One ticket per PR.** Keep changes inside the ticket's area. Don't refactor unrelated code.
 2. Before opening a PR run `make lint test` and the budgets the change can affect, and say in the PR which ones and why:
    - sampler or other `TaskManKit` code: P5 (`scripts/bench.sh P5`) and `make bench-1hz`;
-   - UI: `make bench-quick`;
+   - UI: `scripts/bench.sh P6 P3 P4`;
    - packaging: P10 (`scripts/bench.sh P10`).
 
-   Paste the before/after table in the PR description. "Before" is the latest result of `main` in `bench/history/`, in the same mode, on the same machine, macOS and Xcode; the script measures `main` itself (in a worktree) only when it has no such result.
-   Run the full `make bench`, SPEC's official 5-minute numbers, only before merging tickets 5, 6, 7 and 10, and before each release; those runs are the numbers the README table uses.
+   Paste the before/after table in the PR description. "Before" is the latest result of `main` in `bench/history/`, by the same method, on the same machine, macOS and Xcode; the script measures `main` itself (in a worktree) only when it has no such result.
+   Bench the commit you merge, rebased on `main`: its result then becomes `main`'s, and the next PR needs no run of `main`.
+   Run all budgets (`make bench`) before merging tickets 5, 6, 7 and 10, and before each release; those runs are the numbers the README table uses.
 3. A PR that makes a budget fail, or makes one worse by more than 10 % of `main`'s value *and* by more than 1 % of the budget, is not mergeable, even if the feature works.
+   For P3 the limit is 0.4 percentage points worse than `main`: launches of one build spread by about 0.23 points, so a 10 % change cannot be told from noise without about 30 launches a side. When P3's median lands within 0.2 points of its budget or of this limit, the bench runs 3 more launches and judges the median of all 6 (the maintainer's approval, 2026-12-19).
    Budgets recorded as baselines on `main` are exempt; the first judged measurement becomes the reference for later PRs.
    The bench marks such a change `BLOCKS (rule 3)` in its before/after table. It also warns, without failing, about any budget above 75 % used.
 4. Never change budgets or acceptance criteria without the maintainer's explicit approval, item by item, backed by measured numbers. If one seems wrong, say so in the PR and stop.
@@ -165,8 +166,9 @@ Name branches `ticket-<n>-<short-name>` (for example `ticket-1-scaffold`) and ad
 - **P5:** `taskman-bench` runs 200 sampler passes back to back after 20 warm-up passes (SPEC §5) and reports p50/p95 using signpost intervals.
   A pass reads every process and every coalition total. `make bench-1hz` runs passes once a second, for information only; P3 budgets that cost.
   Each timed pass is a signpost interval (`samplerPass`, category `bench`), visible in Instruments. `--json` prints the result as a `bench.json` result object.
-- **P1–P4:** `scripts/bench.sh` launches the release build through Launch Services (`open`) with `TASKMAN_BENCH=1`, waits 10 s, then averages `top -l <n> -s 1 -pid <pid> -stats pid,cpu` over the budget's window (top's first two samples dropped: the first covers no interval and the second under-reports).
-  Memory (P2, P4) is the median of 5 readings of `phys_footprint` from `footprint <pid>`, 2 s apart, always taken at the same point: 310 s after launch for P4, 70 s after the window closed for P2, whether or not the CPU budget before it runs.
+- **P1–P4:** `scripts/bench.sh` launches the release build through Launch Services (`open`) with `TASKMAN_BENCH=1` and waits 10 s. CPU (P1, P3) is the CPU time the app used over 60 s divided by the time elapsed, read twice with `taskman-bench cputime <pid>` (`proc_pid_rusage`): exact, where `top`'s 1 s samples round and drift against the app's 1 s tick (12.61 % against `top`'s 12.46 % on one process over 20 s).
+  P3 and P4 come from 3 launches, after one untimed launch unless P6 ran: P3 over each launch's first 60 s, P4 right after as the median of 5 `phys_footprint` readings from `footprint <pid>`, 2 s apart; each budget's value is the median of the launches. Several launches, not a longer window: on 2026-12-19 a 60 s average moved by about 0.04–0.08 points within a run, against about 0.23 points between launches of one build, so one 5-minute launch was less certain than three 60 s ones. Memory was flat from 60 s to 300 s; growth is P9's.
+  P1, P2 and P7 run in the last launch: P2 is read 70 s after the window closed, whether or not P1 runs.
   The app marks its window non-restorable (`AppDelegate`): otherwise AppKit snapshots the window whenever the app loses focus, and the freed 8.5 MiB buffer stays in the footprint, so P4 read about 20 or 29 MiB depending on whether anything took focus during the run.
   Then it sends SIGUSR1, on which the app in bench mode closes its window, and repeats for the background numbers (P1, P2). Until ticket 10 the app quits when its window closes, so P1 and P2 are pending.
   The script checks that the PID it measures is this build's TaskMan. The app runs no sampler until ticket 5, so P3 and P4 are baselines until then.

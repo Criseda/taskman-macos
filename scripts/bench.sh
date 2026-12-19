@@ -1,19 +1,20 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
 #
-# scripts/bench.sh [--quick] [--no-main] [ID...]   (`make bench` runs it with no IDs, `make bench-quick` with --quick)
+# scripts/bench.sh [--no-main] [ID...]   (`make bench` runs it with no IDs)
 #
 # Measures the budgets of SPEC.md §5 and writes bench.json (format in AGENTS.md). With no IDs it runs every
-# automated budget, P1–P7 and P10, which takes about 8 minutes; P8 and P9 are manual (docs/checks.md).
-# --quick measures the same budgets over shorter windows (P3 over 60 s, P1 over 20 s), in about 3 minutes; its
-# numbers are compared only with other quick runs, and SPEC's official numbers (the README table) are full runs.
-# Exits non-zero if a budget is missed, or if a budget is pending that may not be (ALLOWED_PENDING below).
+# automated budget, P1–P7 and P10, in about 5 minutes; P8 and P9 are manual (docs/checks.md). P3 and P4 come
+# from 3 launches of 60 s (6 when P3 lands near a threshold): launches differ far more than a longer window
+# would fix (AGENTS.md "Benchmarks"). Exits non-zero if a budget is missed, or if a budget is pending that may
+# not be (ALLOWED_PENDING below).
 #
-# Every run is also kept as bench/history/<commit>.json (<commit>-quick.json for quick runs; gitignored). The
-# before/after table compares with the latest result of main: the newest run, in the same mode, on the same
-# machine, macOS build and Xcode, of a tree that is a commit of origin/main (a branch squash-merged without
-# changes has its main commit's tree, so its last run counts). If no such result has a budget this run
-# measures, main is measured first, in a temporary worktree (--no-main skips that, and the table has no before).
+# Every run is also kept as bench/history/<commit>.json (gitignored); a run of some budgets adds to the commit's
+# file. The before/after table compares with the latest result of main: the newest run, by this method
+# (`mode`), on the same machine, macOS build and Xcode, of a tree that is a commit of origin/main (a branch
+# squash-merged without changes has its main commit's tree, so its last run counts). If no such result has a
+# budget this run measures, main is measured first, in a temporary worktree (--no-main skips that, and the table
+# has no before).
 #
 # Run on the reference machine (SPEC.md §5), on mains power, with no other heavy apps open, and leave the
 # Mac alone while it runs: the app's window must stay visible.
@@ -32,15 +33,17 @@
 #   P10  the Release app zipped with ditto, as the release zip is made.
 #   P6   5 launches through Launch Services, after one untimed launch: from signpost `launch` to `firstData`
 #        (to `firstFrame` while the app renders no data); median, with the max alongside. Both ends are recorded.
-#   P3   window open, 10 s after launch: mean of `top -l` 1 s samples over 5 minutes (quick: 60 s). top's first
-#        two samples are dropped: the first covers no interval and the second under-reports (SamplerTests, A2).
-#   P4   window open, 310 s after launch (quick: 70 s), after P3 or as long a wait: the median of 5 readings of
-#        footprint's phys_footprint, 2 s apart, with their spread as min and max.
-#   P1   window closed (SIGUSR1 in bench mode), after 10 s: as P3 over 60 s (quick: 20 s).  P2: as P4, after P1
-#        or as long a wait. Before either, the window stays open as long as in a run of the same mode.
+#   P3   3 launches, after one untimed launch unless P6 ran: window open, 10 s after the first data, the CPU
+#        time the app used over 60 s divided by the time elapsed (`taskman-bench cputime`). The median of the
+#        launches, with min, max and each launch's value; when it lands within NEAR points of the budget or of
+#        rule 3's limit, 3 more launches and the median of all 6.
+#   P4   the same launches, at the end of each one's 60 s (or as long a wait without P3): the median of 5
+#        readings of footprint's phys_footprint, 2 s apart; the median of the launches, with min and max.
+#   P1   in the last launch, window closed (SIGUSR1 in bench mode), after 10 s: as P3 over 60 s.  P2: as P4,
+#        after P1 or as long a wait.
 #   P7   5 times: `taskman-bench post-hotkey` → signpost `windowVisible`, with the window closed before each;
 #        median, with the max alongside.
-# The single-quoted $names are jq variables, and `measure` calls top_cpu:
+# The single-quoted $names are jq variables, and `measure` calls cpu_percent:
 # shellcheck disable=SC2016,SC2329
 set -euo pipefail
 SCRIPT=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
@@ -57,6 +60,15 @@ BENCH=.build/release/taskman-bench
 RESULTS=$OUT/results.jsonl
 PENDING=$OUT/pending.jsonl
 ALL=(P5 P10 P6 P3 P4 P1 P2 P7)
+# The measurement method, recorded as `mode`: history compares only results of the same method. 5-minute `top`
+# averages ("full") and their 60 s version ("quick") were replaced on 2026-12-19 (the maintainer's approval).
+mode=launches
+LAUNCHES=3     # for P3 and P4
+MORE=3         # added when P3 lands within NEAR points of a threshold
+NEAR=0.2       # percentage points, about one launch's spread: 1.72–2.23 % for one build, 4 launches
+P3_SECONDS=60
+P1_SECONDS=60
+P3_FLOOR=0.4   # rule 3 for P3: worse than main by more than this many points (AGENTS.md)
 
 # Budgets that may be pending: the app quits when its window closes until ticket 10 adds background mode and
 # the hotkey. Any other pending budget fails the run, and so does one of these once it is measured, so ticket 10
@@ -67,15 +79,14 @@ BASELINE_REASON="the app renders no data yet (ticket 5): measured on an empty wi
 log() { printf '%s\n' "$*" >&2; }
 fail() { log "bench: $*"; exit 2; }
 
-quick=false no_main=false ids=()
+no_main=false ids=()
 for arg; do
     case $arg in
-        --quick) quick=true ;;
+        --quick) fail "--quick is gone: every run is short now (AGENTS.md \"Benchmarks\")" ;;
         --no-main) no_main=true ;;
         *) ids+=("$arg") ;;
     esac
 done
-if $quick; then mode=quick P3_SECONDS=60 P1_SECONDS=20; else mode=full P3_SECONDS=300 P1_SECONDS=60; fi
 wanted=" ${ids[*]:-${ALL[*]}} "
 for id in $wanted; do [[ " ${ALL[*]} " == *" $id "* ]] || fail "unknown budget $id (known: ${ALL[*]})"; done
 wants() { for id; do [[ $wanted == *" $id "* ]] && return 0; done; return 1; }
@@ -111,22 +122,46 @@ pending() {
     log "$1: pending: $2"
 }
 
+# spread DECIMALS < NUMBERS: {"median": m, "min": n, "max": x, "runs": [in order]}.
+spread() {
+    $JQ -sc --argjson d "$1" 'def r: . * pow(10; $d) | round / pow(10; $d);
+        (sort) as $s | ($s | length) as $n
+        | {median: (if $n % 2 == 1 then $s[($n - 1) / 2] else ($s[$n / 2 - 1] + $s[$n / 2]) / 2 end | r),
+           min: $s[0], max: $s[-1], runs: .}'
+}
 # stats < NUMBERS: {"median": m, "max": x}, to one decimal.
 stats() {
     sort -n | awk '{ v[NR] = $1 } END {
         printf "{\"median\": %.1f, \"max\": %.1f}\n", NR % 2 ? v[(NR + 1) / 2] : (v[NR / 2] + v[NR / 2 + 1]) / 2, v[NR] }'
 }
 
-# top_cpu PID SECONDS: mean %CPU (100 % = one core) over SECONDS one-second samples.
-top_cpu() {
-    top -l $(($2 + 2)) -s 1 -pid "$1" -stats pid,cpu |
-        awk -v pid="$1" '$1 == pid && ++n > 2 { sum += $2; k++ } END { if (!k) exit 1; printf "%.2f", sum / k }'
+# cpu_percent PID SECONDS: the CPU time PID used over the next SECONDS, as a percentage of the time elapsed
+# (100 % = one core): exact, where top's 1 s samples round and drift against the app's 1 s tick.
+# The tool is this checkout's taskman-bench even when main is measured: main's may predate `cputime`.
+CPUTOOL=${BENCH_CPUTOOL:-$PWD/$BENCH}
+cpu_percent() {
+    local a b
+    a=$("$CPUTOOL" cputime "$1") || return 1
+    sleep "$2"
+    b=$("$CPUTOOL" cputime "$1") || return 1
+    awk -v a="$a" -v b="$b" 'BEGIN { split(a, x, " "); split(b, y, " "); printf "%.2f", (y[1] - x[1]) / (y[2] - x[2]) * 100 }'
 }
 
 # footprint_mib PID: the kernel's phys_footprint, what Activity Monitor's Memory column shows (A1).
 footprint_mib() {
     footprint -f bytes --noCategories "$1" |
         awk '/phys_footprint:/ { printf "%.1f", $2 / 1048576; found = 1; exit } END { if (!found) exit 1 }'
+}
+# footprint_median: the median of 5 footprint_mib readings of the app, 2 s apart (logged).
+footprint_median() {
+    local i v readings=()
+    for i in 1 2 3 4 5; do
+        ((i == 1)) || sleep 2
+        v=$(footprint_mib "$app_pid") || return 1
+        readings+=("$v")
+    done
+    log "  footprint readings ${readings[*]} MiB"
+    printf '%s\n' "${readings[@]}" | sort -n | sed -n 3p
 }
 # memory ID EXTRA: records the median of 5 footprint_mib readings of the app, 2 s apart, as the value, with their
 # spread as min and max. Every reading is the same field, phys_footprint.
@@ -236,9 +271,9 @@ if [[ -z $NESTED ]] && ! $no_main; then
         worktree=$REPO/build/bench/main-worktree
         git worktree remove --force "$worktree" 2>/dev/null || rm -rf "$worktree"
         git worktree add -q --detach "$worktree" origin/main
-        main_args=()
-        $quick && main_args+=(--quick)
-        BENCH_ROOT=$worktree BENCH_HISTORY=$HISTORY BENCH_NESTED=1 "$SCRIPT" "${main_args[@]+"${main_args[@]}"}" \
+        swift build -c release --product taskman-bench >"$OUT/swift-build.log" 2>&1 ||
+            { tail -20 "$OUT/swift-build.log" >&2; fail "taskman-bench did not build"; }
+        BENCH_ROOT=$worktree BENCH_HISTORY=$HISTORY BENCH_NESTED=1 BENCH_CPUTOOL=$PWD/$BENCH "$SCRIPT" \
             "${missing[@]}" || true  # a miss on main still gives the before
         git worktree remove --force "$worktree"
         before=$(main_before)
@@ -246,7 +281,7 @@ if [[ -z $NESTED ]] && ! $no_main; then
     fi
 fi
 
-if wants P5 P7; then
+if wants P5 P7 P3 P1; then
     swift build -c release --product taskman-bench >"$OUT/swift-build.log" 2>&1 ||
         { tail -20 "$OUT/swift-build.log" >&2; fail "taskman-bench did not build"; }
 fi
@@ -310,23 +345,73 @@ fi
 
 if wants P3 P4 P1 P2 P7; then
     LOG=$OUT/app.jsonl
-    launch "$LOG"
-    sleep 10
-    # P4 is read at the same point whether or not P3 runs: P3_SECONDS + 10 s after the first frame. P1 and P2
-    # need the same time with the window open before it closes (P3, then P4's readings), so they measure the
-    # same app history in a partial run as in a run of all budgets of the same mode.
+    # The first launch after a build is slower; P6 starts with an untimed one, and without P6 so does this.
+    if ! wants P6; then
+        launch "$LOG"
+        quit
+        sleep 1
+    fi
+    rm -f "$OUT/p3.txt" "$OUT/p4.txt"
+    launches=1
+    if wants P3 P4; then launches=$LAUNCHES; fi
+    measured=true
+    n=0
+    # Each launch: 10 s to settle, then P3's 60 s (or as long a wait), then P4's readings (or as long a wait), so
+    # P4 and the background budgets see the same app history in a partial run as in a run of all budgets. The
+    # last launch stays open for P1, P2 and P7.
+    while :; do
+        n=$((n + 1))
+        launch "$LOG"
+        sleep 10
+        if wants P3; then
+            if v=$(cpu_percent "$app_pid" "$P3_SECONDS"); then
+                echo "$v" >>"$OUT/p3.txt"
+                log "  launch $n: P3 $v %"
+            else
+                measured=false
+            fi
+        elif wants P4 P1 P2; then
+            sleep "$P3_SECONDS"
+        fi
+        if $measured && wants P4; then
+            if v=$(footprint_median); then echo "$v" >>"$OUT/p4.txt"; else measured=false; fi
+        elif wants P1 P2; then
+            sleep 8  # as long as P4's readings take
+        fi
+        $measured || break
+        # Near a threshold, one more batch of launches before judging (rule 3, AGENTS.md).
+        if wants P3 && ((n == LAUNCHES && launches == LAUNCHES)); then
+            ref=$($JQ -r '.P3 | if . == null or .baseline or .pending then "" else .value end' <<<"$before")
+            median=$(spread 2 <"$OUT/p3.txt" | $JQ .median)
+            if awk -v m="$median" -v b="$(budget P3)" -v r="$ref" -v f="$P3_FLOOR" -v near="$NEAR" 'BEGIN {
+                d = m - b; if (d < 0) d = -d; if (d < near) exit 0
+                if (r != "") { d = m - (r + f); if (d < 0) d = -d; if (d < near) exit 0 }
+                exit 1 }'; then
+                launches=$((LAUNCHES + MORE))
+                log "bench: P3 $median % is within $NEAR points of a threshold: $MORE more launches"
+            fi
+        fi
+        ((n < launches)) || break
+        quit
+        sleep 1
+    done
     if wants P3; then
-        log "bench: P3, $P3_SECONDS s with the window open"
-        measure P3 top "$(judged)" top_cpu "$app_pid" "$P3_SECONDS"
-    elif wants P4 P1 P2; then
-        log "bench: $P3_SECONDS s with the window open (as during P3)"
-        sleep "$P3_SECONDS"
+        if $measured; then
+            s=$(spread 2 <"$OUT/p3.txt")
+            record P3 "$($JQ .median <<<"$s")" "$($JQ -c --argjson j "$(judged)" '{min, max, runs} + $j' <<<"$s")"
+        else
+            missed P3 "the app exited, or its CPU time could not be read, in launch $n"
+        fi
     fi
     if wants P4; then
-        memory P4 "$(judged)"
-    elif wants P1 P2; then
-        sleep 8  # as long as P4's readings take
+        if $measured; then
+            s=$(spread 1 <"$OUT/p4.txt")
+            record P4 "$($JQ .median <<<"$s")" "$($JQ -c --argjson j "$(judged)" '{min, max, runs} + $j' <<<"$s")"
+        else
+            missed P4 "the app exited, or footprint gave no value, in launch $n"
+        fi
     fi
+    rm -f "$OUT/p3.txt" "$OUT/p4.txt"
 
     if wants P1 P2 P7 && ! alive "$app_pid"; then
         app_pid=""
@@ -346,7 +431,7 @@ if wants P3 P4 P1 P2 P7; then
             # P2 likewise: P1_SECONDS + 10 s after the window closed.
             if wants P1; then
                 log "bench: P1, $P1_SECONDS s with the window closed"
-                measure P1 top '{}' top_cpu "$app_pid" "$P1_SECONDS"
+                measure P1 cputime '{}' cpu_percent "$app_pid" "$P1_SECONDS"
             elif wants P2; then
                 sleep "$P1_SECONDS"
             fi
@@ -395,7 +480,6 @@ results=$($JQ -n --arg machine "$machine" --arg os "$os" --arg ob "$os_build" --
      + (if ($pending | length) > 0 then {pending: ($pending | byid)} else {} end)')
 mkdir -p "$HISTORY"
 name=$commit
-[[ $mode == quick ]] && name+=-quick
 [[ -z $tree ]] && name+="-$(date +%Y%m%d-%H%M%S)"
 # A run of some budgets adds to the commit's earlier results, by the same method on the same machine, macOS and
 # Xcode, instead of replacing them: its budgets replace theirs, the others are kept.
@@ -424,10 +508,13 @@ log "bench: wrote bench.json and bench/history/$name.json"
 log ""
 log "before: main ($($JQ -r '[.[].commit] | unique | join(", ") | if . == "" then "none" else . end' <<<"$before"), $mode run)    after: $commit"
 # Rule 3 (AGENTS.md): a change blocks a PR only if it is worse by more than 10 % of main's value and by more than
-# 1 % of the budget. A budget recorded as a baseline on main is exempt: its first judged value becomes the
-# reference for later PRs. Separately, any budget above 75 % used is flagged, without failing the run.
-RULE3='def ref: $before[.id] | if . == null or .baseline then null else .value end;
-       def blocks: ref != null and .value != null and .value - ref > 0.10 * ref and .value - ref > 0.01 * .budget;'
+# 1 % of the budget; for P3, by more than P3_FLOOR points, the noise between launches. A budget recorded as a
+# baseline on main is exempt: its first judged value becomes the reference for later PRs. Separately, any budget
+# above 75 % used is flagged, without failing the run.
+RULE3='def ref: $before[.id] | if . == null or .baseline or .pending then null else .value end;
+       def blocks: ref != null and .value != null
+           and (if .id == "P3" then .value - ref > '"$P3_FLOOR"'
+                else .value - ref > 0.10 * ref and .value - ref > 0.01 * .budget end);'
 $JQ -r --argjson before "$before" "$RULE3"'
       def crowded: .value != null and .value > 0.75 * .budget;
       (["ID", "before", "after", "max", "change", "limit", "result", "note"] | @tsv),
