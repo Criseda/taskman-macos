@@ -35,7 +35,7 @@ per-process numbers to a privileged helper, planned for v1.1.
 ## Budgets
 
 Every release is measured against fixed budgets on a reference machine,
-for example under 1.5 % CPU with the window open and under 0.1 % in the
+for example under 2.5 % CPU with the window open and under 0.1 % in the
 background. The full list is in [SPEC.md §5](SPEC.md#5-performance-budgets);
 the v1 README will compare the results with Activity Monitor.
 
