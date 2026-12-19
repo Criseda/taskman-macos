@@ -70,7 +70,7 @@ taskman-macos/
 ```
 
 - `commit` ends in `-dirty` when the tree has uncommitted changes; `tree` is then empty. Memory and zip sizes are in MiB (2^20 bytes), labelled `MiB`.
-- `mode` is `full` (`make bench`, SPEC's official numbers) or `quick` (`make bench-quick`). Each run is also kept as `bench/history/<commit>.json` (`<commit>-quick.json`; gitignored).
+- `mode` is `full` (`make bench`, SPEC's official numbers) or `quick` (`make bench-quick`). Each run is also kept as `bench/history/<commit>.json` (`<commit>-quick.json`; gitignored); a run of some budgets adds to the commit's file.
 - P6 and P7 give the median as `value` and the slowest of the 5 runs as `max`. P6 also records both of its possible ends, `firstFrame` and `firstData`, each as `{median, max}`; `firstData` is null while the app renders no data.
 - P2 and P4 give the median of 5 `phys_footprint` readings, 2 s apart, as `value`, with their spread as `min` and `max`.
 - `"pass": null` with `"baseline": true` and a `reason`: P3, P4 and P6 while the app renders no data (until ticket 5). Recorded, not judged; a baseline over its budget is still a miss.

@@ -216,8 +216,12 @@ main_before() {
                    and (.tree // "") != "")
             | . as $e | ($trees | index($e.tree)) as $i | select($i != null) | . + {pos: $i})
         | sort_by(.pos, -.time)
-        | reduce .[] as $e ({}; reduce $e.results[] as $r (.;
-            if has($r.id) or $r.value == null then . else .[$r.id] = ($r + {commit: $e.commit}) end))' "${files[@]}"
+        | reduce .[] as $e ({};
+            reduce $e.results[] as $r (.;
+                if has($r.id) or $r.value == null then . else .[$r.id] = ($r + {commit: $e.commit}) end)
+            # A budget pending on main has no before, and measuring main again would not give one.
+            | reduce ($e.pending // [])[] as $p (.;
+                if has($p.id) then . else .[$p.id] = {id: $p.id, pending: true, commit: $e.commit} end))' "${files[@]}"
 }
 before='{}'
 if [[ -z $NESTED ]] && ! $no_main; then
@@ -392,6 +396,21 @@ mkdir -p "$HISTORY"
 name=$commit
 [[ $mode == quick ]] && name+=-quick
 [[ -z $tree ]] && name+="-$(date +%Y%m%d-%H%M%S)"
+# A run of some budgets adds to the commit's earlier results on the same machine, macOS and Xcode instead of
+# replacing them: its budgets replace theirs, the others are kept.
+if [[ -f $HISTORY/$name.json ]]; then
+    results=$($JQ -n --argjson new "$results" --slurpfile old "$HISTORY/$name.json" '
+        $old[0] as $o
+        | if [$o.machine, $o.osBuild, $o.xcode, $o.tree] != [$new.machine, $new.osBuild, $new.xcode, $new.tree]
+          then $new
+          else ([$new.results[].id] + [$new.pending[]?.id]) as $ids
+            | def byid: sort_by(.id | ltrimstr("P") | tonumber);
+              def keep: map(select(.id as $i | $ids | index($i) | not));
+              ((($o.results // []) | keep) + $new.results | byid) as $r
+            | ((($o.pending // []) | keep) + ($new.pending // []) | byid) as $p
+            | $new + {results: $r} + (if ($p | length) > 0 then {pending: $p} else {} end)
+          end')
+fi
 echo "$results" >"$HISTORY/$name.json"
 if [[ -n $NESTED ]]; then
     log "bench: main's results kept as bench/history/$name.json"
