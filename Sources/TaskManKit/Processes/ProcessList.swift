@@ -232,7 +232,7 @@ public enum ProcessFormat {
         case .name: return p.name
         case .pid: return String(p.pid)
         case .user: return userName(p.uid)
-        case .cpu: return p.rates.map { String(format: "%.1f", $0.cpuPercent) } ?? ""
+        case .cpu: return p.rates.map { fixed($0.cpuPercent, decimals: 1) } ?? ""
         case .memory: return memory(p.usage!.footprintBytes)
         case .threads: return p.usage!.threadCount.map(String.init) ?? ""
         case .diskRead: return p.rates.map { rate($0.diskReadBytesPerSecond) } ?? ""
@@ -243,18 +243,32 @@ public enum ProcessFormat {
     /// Memory as Activity Monitor writes it: units of 1,024, labelled KB, MB, GB.
     public static func memory(_ bytes: UInt64) -> String {
         let b = Double(bytes)
-        if b < 1024 * 1024 { return String(format: "%.0f KB", b / 1024) }
-        if b < 1024 * 1024 * 1024 { return String(format: "%.1f MB", b / 1_048_576) }
-        return String(format: "%.2f GB", b / 1_073_741_824)
+        if b < 1024 * 1024 { return fixed(b / 1024, decimals: 0) + " KB" }
+        if b < 1024 * 1024 * 1024 { return fixed(b / 1_048_576, decimals: 1) + " MB" }
+        return fixed(b / 1_073_741_824, decimals: 2) + " GB"
     }
 
     /// A disk rate in units of 1,000, as Activity Monitor's Disk tab writes them.
     public static func rate(_ bytesPerSecond: Double) -> String {
         if bytesPerSecond < 1 { return "0 B/s" }
-        if bytesPerSecond < 1_000 { return String(format: "%.0f B/s", bytesPerSecond) }
-        if bytesPerSecond < 1_000_000 { return String(format: "%.1f KB/s", bytesPerSecond / 1e3) }
-        if bytesPerSecond < 1_000_000_000 { return String(format: "%.1f MB/s", bytesPerSecond / 1e6) }
-        return String(format: "%.2f GB/s", bytesPerSecond / 1e9)
+        if bytesPerSecond < 1_000 { return fixed(bytesPerSecond, decimals: 0) + " B/s" }
+        if bytesPerSecond < 1_000_000 { return fixed(bytesPerSecond / 1e3, decimals: 1) + " KB/s" }
+        if bytesPerSecond < 1_000_000_000 { return fixed(bytesPerSecond / 1e6, decimals: 1) + " MB/s" }
+        return fixed(bytesPerSecond / 1e9, decimals: 2) + " GB/s"
+    }
+
+    /// A non-negative number with `decimals` (0–2) digits after the point, as `String(format: "%.Nf")` writes it.
+    /// Written by hand: `String(format:)` parses its format on every call, and a tick formats a few hundred numbers.
+    /// Within a hair of a half, where the binary value decides the rounding, it asks `String(format:)`.
+    static func fixed(_ value: Double, decimals: Int) -> String {
+        let scale = decimals == 2 ? 100 : decimals == 1 ? 10 : 1
+        let scaled = max(value, 0) * Double(scale)
+        if abs(scaled - scaled.rounded(.down) - 0.5) < 1e-6 { return String(format: "%.\(decimals)f", max(value, 0)) }
+        let n = Int(scaled.rounded())
+        guard scale > 1 else { return String(n) }
+        let fraction = String(n % scale)
+        let padding = fraction.count < decimals ? String(repeating: "0", count: decimals - fraction.count) : ""
+        return "\(n / scale).\(padding)\(fraction)"
     }
 }
 

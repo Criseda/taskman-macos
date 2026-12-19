@@ -307,22 +307,14 @@ final class ProcessCell: NSTableCellView {
     private weak var coordinator: ProcessTableCoordinator?
 
     private static let indent: CGFloat = 16
-    private static let font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
-    private static let digits = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
-    private static func style(_ alignment: NSTextAlignment) -> NSParagraphStyle {
-        let style = NSMutableParagraphStyle()
-        style.alignment = alignment
-        style.lineBreakMode = .byTruncatingTail
-        return style
-    }
-    private static let left = style(.left)
-    private static let right = style(.right)
 
     init(column: ProcessColumn, coordinator: ProcessTableCoordinator) {
         self.coordinator = coordinator
         numeric = column.isNumeric
         super.init(frame: .zero)
         identifier = NSUserInterfaceItemIdentifier(column.rawValue)
+        // Drawn again only when asked (a new text, a new selection state, a new width), not when AppKit moves it.
+        layerContentsRedrawPolicy = .onSetNeedsDisplay
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
@@ -331,21 +323,35 @@ final class ProcessCell: NSTableCellView {
         didSet { if backgroundStyle != oldValue { needsDisplay = true } }
     }
 
+    override func setFrameSize(_ newSize: NSSize) {
+        // Truncation and right alignment depend on the width.
+        if newSize.width != frame.width { needsDisplay = true }
+        super.setFrameSize(newSize)
+    }
+
     override func draw(_ dirtyRect: NSRect) {
-        guard !text.isEmpty else { return }
-        let color: NSColor = backgroundStyle == .emphasized ? .alternateSelectedControlTextColor : .labelColor
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: numeric ? Self.digits : Self.font,
-            .foregroundColor: color,
-            .paragraphStyle: numeric ? Self.right : Self.left,
-        ]
-        let font = numeric ? Self.digits : Self.font
+        guard !text.isEmpty, let context = NSGraphicsContext.current?.cgContext else { return }
+        let lines = numeric ? TextLines.digits : TextLines.plain
+        var (line, width) = lines.line(text)
+        let available = max(0, bounds.width - textX - 2)
+        if width > available {
+            line = CTLineCreateTruncatedLine(line, Double(available), .end, lines.ellipsis) ?? line
+            width = available
+        }
+        let font = lines.font
         let height = ceil(font.ascender - font.descender)
-        let rect = NSRect(
-            x: textX, y: ((bounds.height - height) / 2).rounded(), width: max(0, bounds.width - textX - 2),
-            height: height)
-        (text as NSString).draw(
-            with: rect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: attributes)
+        let top = ((bounds.height - height) / 2).rounded()
+        // The text takes its colour from the context (kCTForegroundColorFromContextAttributeName).
+        (backgroundStyle == .emphasized ? NSColor.alternateSelectedControlTextColor : NSColor.labelColor).setFill()
+        let x = numeric ? bounds.width - 2 - width : textX
+        if isFlipped {
+            context.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
+            context.textPosition = CGPoint(x: x, y: top + font.ascender)
+        } else {
+            context.textMatrix = .identity
+            context.textPosition = CGPoint(x: x, y: bounds.height - top - font.ascender)
+        }
+        CTLineDraw(line, context)
     }
 
     override func layout() {
@@ -395,4 +401,40 @@ final class ProcessCell: NSTableCellView {
     }
 
     @objc private func toggle() { coordinator?.toggle(pid) }
+}
+
+/// Laid-out text by string, so a cell drawing a string seen before draws the line already laid out: CPU % and
+/// memory values come back often, and laying text out was most of a cell's drawing time. The cache holds at most
+/// `capacity` lines and starts over when full, so it cannot grow without bound.
+@MainActor
+private final class TextLines {
+    static let plain = TextLines(font: .systemFont(ofSize: NSFont.systemFontSize))
+    static let digits = TextLines(font: .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular))
+    static let capacity = 4096
+
+    let font: NSFont
+    let ellipsis: CTLine
+    private var lines: [String: (line: CTLine, width: CGFloat)] = [:]
+
+    private init(font: NSFont) {
+        self.font = font
+        ellipsis = CTLineCreateWithAttributedString(Self.attributed("…", font: font))
+    }
+
+    private static func attributed(_ string: String, font: NSFont) -> NSAttributedString {
+        NSAttributedString(
+            string: string,
+            attributes: [
+                .font: font, NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String): true,
+            ])
+    }
+
+    func line(_ string: String) -> (line: CTLine, width: CGFloat) {
+        if let cached = lines[string] { return cached }
+        if lines.count >= Self.capacity { lines.removeAll(keepingCapacity: true) }
+        let line = CTLineCreateWithAttributedString(Self.attributed(string, font: font))
+        let entry = (line, CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)))
+        lines[string] = entry
+        return entry
+    }
 }

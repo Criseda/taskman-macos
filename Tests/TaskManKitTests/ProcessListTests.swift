@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import Darwin
+import Foundation
 import Testing
 
 @testable import TaskManKit
@@ -160,6 +161,13 @@ struct ProcessListTests {
 
     @Test("memory and rates are written as Activity Monitor writes them")
     func units() {
+        // The hand-written formatter writes what String(format:) writes.
+        for i in 0..<20_000 {
+            let v = Double(i) * 0.0137 + 0.0001
+            for d in 0...2 {
+                #expect(ProcessFormat.fixed(v, decimals: d) == String(format: "%.\(d)f", v), "\(v), \(d) decimals")
+            }
+        }
         #expect(ProcessFormat.memory(512 * 1024) == "512 KB")
         #expect(ProcessFormat.memory(150 * 1_048_576) == "150.0 MB")
         #expect(ProcessFormat.memory(3 * 1_073_741_824 / 2) == "1.50 GB")
