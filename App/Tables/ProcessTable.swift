@@ -13,6 +13,8 @@ struct ProcessTable: NSViewRepresentable {
     let snapshot: Snapshot?
     let mode: ProcessListMode
     let query: String
+    /// Called with whether the Threads column is shown: thread counts cost the sampler a call per process.
+    let threadsShown: (Bool) -> Void
 
     func makeCoordinator() -> ProcessTableCoordinator { ProcessTableCoordinator() }
 
@@ -39,8 +41,14 @@ struct ProcessTable: NSViewRepresentable {
         }
         table.dataSource = context.coordinator
         table.delegate = context.coordinator
+        // Right-click the header to show or hide columns (all but Name); the autosave keeps the choice.
+        let menu = NSMenu()
+        menu.delegate = context.coordinator
+        table.headerView?.menu = menu
         context.coordinator.table = table
+        context.coordinator.threadsShown = threadsShown
         context.coordinator.adoptSort(from: table)
+        context.coordinator.reportThreadsShown()
 
         let scroll = NSScrollView()
         scroll.documentView = table
@@ -70,8 +78,10 @@ extension ProcessColumn {
 }
 
 @MainActor
-final class ProcessTableCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate {
+final class ProcessTableCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate {
     weak var table: NSTableView?
+    var threadsShown: (Bool) -> Void = { _ in }
+    private let stability = SortStability()
     private var snapshot: Snapshot?
     private var mode = ProcessListMode.flat
     private var query = ""
@@ -100,6 +110,10 @@ final class ProcessTableCoordinator: NSObject, NSTableViewDataSource, NSTableVie
     /// Rebuilds the rows from the current snapshot and applies the difference to the table.
     private func refresh() {
         guard let table, let snapshot else { return }
+        // Cells change in place, without Core Animation's implicit fades.
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
         let previous = byPID
         var byPID: [pid_t: ProcessSample] = [:]
         byPID.reserveCapacity(snapshot.processes.count)
@@ -110,16 +124,20 @@ final class ProcessTableCoordinator: NSObject, NSTableViewDataSource, NSTableVie
 
         let listing = ProcessListing(
             processes: snapshot.processes, mode: mode, sort: sort, query: query, userName: userName,
-            bundleID: query.isEmpty ? { _ in nil } : bundleIDs.id)
+            bundleID: query.isEmpty ? { _ in nil } : bundleIDs.id, stability: stability)
         let old = rows
         rows = listing.rows(collapsed: mode == .tree ? collapsed : [])
+        let reloaded = applyOrder(from: old.map(\.pid), to: rows.map(\.pid))
 
-        if rows.count != old.count { table.noteNumberOfRowsChanged() }
+        // Rows keep their views as they move, so only rows whose own numbers changed are drawn again.
+        var oldRow: [pid_t: ProcessRow] = [:]
+        oldRow.reserveCapacity(old.count)
+        for r in old { oldRow[r.pid] = r }
         let visible = table.rows(in: table.visibleRect)
         var changed = IndexSet()
-        for row in visible.lowerBound..<min(visible.upperBound, rows.count) {
+        for row in visible.lowerBound..<min(visible.upperBound, rows.count) where !reloaded {
             let now = rows[row]
-            if row < old.count, old[row] == now, let p = byPID[now.pid], let then = previous[now.pid],
+            if oldRow[now.pid] == now, let p = byPID[now.pid], let then = previous[now.pid],
                 then.usage == p.usage, then.rates == p.rates, then.name == p.name
             {
                 continue
@@ -145,6 +163,50 @@ final class ProcessTableCoordinator: NSObject, NSTableViewDataSource, NSTableVie
         }
     }
 
+    /// Brings the table from the `old` order of pids to the `new` one by moving, inserting and removing rows, so
+    /// rows that only change places keep their views and are not drawn again: when one process passed others,
+    /// rewriting the rows in place redrew every row it passed. Returns true if it reloaded the whole table
+    /// instead, after a change of sort, mode or search, where nearly every row moves.
+    private func applyOrder(from old: [pid_t], to new: [pid_t]) -> Bool {
+        guard let table, old != new else { return false }
+        let maxMoves = 200
+        if old.isEmpty {
+            table.reloadData()
+            return true
+        }
+        let kept = Set(new)
+        var current = old
+        NSAnimationContext.beginGrouping()
+        NSAnimationContext.current.duration = 0
+        defer { NSAnimationContext.endGrouping() }
+        table.beginUpdates()
+        var gone = IndexSet()
+        for (i, pid) in current.enumerated() where !kept.contains(pid) { gone.insert(i) }
+        if !gone.isEmpty {
+            table.removeRows(at: gone, withAnimation: [])
+            current = current.enumerated().filter { !gone.contains($0.offset) }.map(\.element)
+        }
+        var moves = 0
+        for i in new.indices {
+            if i < current.count && current[i] == new[i] { continue }
+            moves += 1
+            if moves > maxMoves {
+                table.endUpdates()
+                table.reloadData()
+                return true
+            }
+            if i < current.count, let j = current[(i + 1)...].firstIndex(of: new[i]) {
+                table.moveRow(at: j, to: i)
+                current.insert(current.remove(at: j), at: i)
+            } else {
+                table.insertRows(at: [i], withAnimation: [])
+                current.insert(new[i], at: i)
+            }
+        }
+        table.endUpdates()
+        return false
+    }
+
     private func applySelection() {
         guard let table else { return }
         var indexes = IndexSet()
@@ -160,6 +222,30 @@ final class ProcessTableCoordinator: NSObject, NSTableViewDataSource, NSTableVie
     fileprivate func toggle(_ pid: pid_t) {
         if collapsed.remove(pid) == nil { collapsed.insert(pid) }
         refresh()
+    }
+
+    // MARK: Columns
+
+    func reportThreadsShown() {
+        let column = table?.tableColumn(withIdentifier: NSUserInterfaceItemIdentifier(ProcessColumn.threads.rawValue))
+        threadsShown(column.map { !$0.isHidden } ?? false)
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        for column in table?.tableColumns ?? [] where column.identifier.rawValue != ProcessColumn.name.rawValue {
+            let item = NSMenuItem(title: column.title, action: #selector(toggleColumn(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = column
+            item.state = column.isHidden ? .off : .on
+            menu.addItem(item)
+        }
+    }
+
+    @objc private func toggleColumn(_ item: NSMenuItem) {
+        guard let column = item.representedObject as? NSTableColumn else { return }
+        column.isHidden.toggle()
+        if column.identifier.rawValue == ProcessColumn.threads.rawValue { reportThreadsShown() }
     }
 
     // MARK: Data source and delegate

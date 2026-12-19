@@ -20,7 +20,7 @@ struct ProcessesView: View {
                 .padding(8)
                 .frame(maxWidth: .infinity, alignment: .trailing)
             Divider()
-            ProcessTable(snapshot: model.snapshot, mode: mode, query: query)
+            ProcessTable(snapshot: model.snapshot, mode: mode, query: query, threadsShown: model.setThreadCounts)
         }
     }
 }

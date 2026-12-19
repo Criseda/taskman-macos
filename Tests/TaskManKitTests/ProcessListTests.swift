@@ -129,6 +129,35 @@ struct ProcessListTests {
         #expect(order(.memory, ascending: false) == [100, 101, 200, 201, 300, 0, 1, 400])
     }
 
+    @Test("with stability, rows hold their places while CPU % moves by less than the hysteresis step")
+    func sortHysteresis() {
+        let stability = SortStability()
+        func order(_ cpu: [pid_t: Double]) -> [pid_t] {
+            let processes = cpu.keys.sorted().map { Self.process($0, "p\($0)", cpu: cpu[$0]) }
+            return ProcessListing(processes: processes, mode: .flat, sort: .cpuDescending, stability: stability).roots
+        }
+        #expect(order([10: 5.0, 11: 4.8, 12: 0.0, 13: 0.0]) == [10, 11, 12, 13])
+        // 11 passes 10 by less than 10 % of 5: no move. Idle processes stay in place.
+        #expect(order([10: 4.9, 11: 5.2, 12: 0.2, 13: 0.0]) == [10, 11, 12, 13])
+        // 11 is now well above 10's shown 5.0: it moves up.
+        #expect(order([10: 4.9, 11: 9.0, 12: 0.2, 13: 0.4]) == [11, 10, 12, 13])
+        // 13 crosses the 0.5-point floor: it moves above 12.
+        #expect(order([10: 4.9, 11: 9.0, 12: 0.2, 13: 0.7]) == [11, 10, 13, 12])
+    }
+
+    @Test("stability starts afresh when the sort changes, and keeps other users' missing numbers last")
+    func sortHysteresisReset() {
+        let stability = SortStability()
+        let processes = [
+            Self.process(10, "a", cpu: 1.0), Self.process(11, "b", cpu: 1.2), Self.process(12, "root-daemon", uid: 0),
+        ]
+        let down = ProcessListing(processes: processes, mode: .flat, sort: .cpuDescending, stability: stability)
+        #expect(down.roots == [11, 10, 12])
+        let up = ProcessListing(
+            processes: processes, mode: .flat, sort: ProcessSort(column: .cpu, ascending: true), stability: stability)
+        #expect(up.roots == [12, 10, 11])
+    }
+
     @Test("memory and rates are written as Activity Monitor writes them")
     func units() {
         #expect(ProcessFormat.memory(512 * 1024) == "512 KB")

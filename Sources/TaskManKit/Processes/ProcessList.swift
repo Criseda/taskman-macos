@@ -56,10 +56,12 @@ public struct ProcessListing: Sendable, Equatable {
     /// - query: matched against the name, the PID and the bundle ID, ignoring case (SPEC 4.2). In tree mode the
     ///   ancestors of each match stay, so every match can be reached.
     /// - bundleID: the bundle ID of a process, or nil; asked only while there is a query.
+    /// - stability: kept from one snapshot to the next, it holds rows in place while their numbers barely move.
     public init(
         processes: [ProcessSample], mode: ProcessListMode, sort: ProcessSort, query: String = "",
         userName: (uid_t) -> String = UserNames.shared.name,
-        bundleID: (ProcessSample) -> String? = { _ in nil }
+        bundleID: (ProcessSample) -> String? = { _ in nil },
+        stability: SortStability? = nil
     ) {
         let query = query.trimmingCharacters(in: .whitespaces)
         // Parent by pid: only the tree and a search need it.
@@ -84,7 +86,8 @@ public struct ProcessListing: Sendable, Equatable {
 
         // One sort for both modes: appending children in this order keeps every sibling list sorted.
         let ordered = Self.sorted(
-            shown.map { set in processes.filter { set.contains($0.pid) } } ?? processes, by: sort, userName: userName)
+            shown.map { set in processes.filter { set.contains($0.pid) } } ?? processes, by: sort, userName: userName,
+            stability: stability)
         switch mode {
         case .flat:
             roots = ordered
@@ -112,7 +115,13 @@ public struct ProcessListing: Sendable, Equatable {
     /// The pids in `sort`'s order. Each key is computed once, then plain tuples are sorted: comparing through
     /// closures and lookups took 1.6 ms for 1,000 processes. Missing numbers (other users' processes) count as
     /// lowest, and ties fall back to the pid, so rows with equal values keep their places from tick to tick.
-    static func sorted(_ processes: [ProcessSample], by sort: ProcessSort, userName: (uid_t) -> String) -> [pid_t] {
+    static func sorted(
+        _ processes: [ProcessSample], by sort: ProcessSort, userName: (uid_t) -> String,
+        stability: SortStability? = nil
+    ) -> [pid_t] {
+        if let stability, let key = Self.number(sort.column) {
+            return stability.sorted(processes, by: sort, key: key)
+        }
         func keyed<K: Comparable>(_ key: (ProcessSample) -> K) -> [pid_t] {
             var pairs = processes.map { (key($0), $0.pid) }
             let ascending = sort.ascending
@@ -130,12 +139,82 @@ public struct ProcessListing: Sendable, Equatable {
                 names[p.uid] = name
                 return name
             }
-        case .cpu: return keyed { $0.usage == nil ? -1 : $0.rates?.cpuPercent ?? 0 }
-        case .memory: return keyed { $0.usage.map { Double($0.footprintBytes) } ?? -1 }
-        case .threads: return keyed { $0.usage?.threadCount.map(Double.init) ?? -1 }
-        case .diskRead: return keyed { $0.usage == nil ? -1 : $0.rates?.diskReadBytesPerSecond ?? 0 }
-        case .diskWrite: return keyed { $0.usage == nil ? -1 : $0.rates?.diskWriteBytesPerSecond ?? 0 }
+        case .cpu, .memory, .threads, .diskRead, .diskWrite: return keyed(Self.number(sort.column)!)
         }
+    }
+
+    /// The sort key of a numeric column. Missing numbers (other users' processes) are -1, below every real one.
+    static func number(_ column: ProcessColumn) -> ((ProcessSample) -> Double)? {
+        switch column {
+        case .name, .pid, .user: nil
+        case .cpu: { $0.usage == nil ? -1 : $0.rates?.cpuPercent ?? 0 }
+        case .memory: { $0.usage.map { Double($0.footprintBytes) } ?? -1 }
+        case .threads: { $0.usage?.threadCount.map(Double.init) ?? -1 }
+        case .diskRead: { $0.usage == nil ? -1 : $0.rates?.diskReadBytesPerSecond ?? 0 }
+        case .diskWrite: { $0.usage == nil ? -1 : $0.rates?.diskWriteBytesPerSecond ?? 0 }
+        }
+    }
+}
+
+/// Holds rows in place while their numbers barely move, so a list sorted by CPU % does not reshuffle every
+/// second: each process sorts by a shown key that follows its number only once the two differ by more than a
+/// small step (hysteresis), and processes with equal shown keys keep their previous order. Rows then move only
+/// when a number really changed, and an unchanged order costs the table no work.
+///
+/// Used by one table from one thread; changing the sort starts it afresh.
+public final class SortStability {
+    private var sort: ProcessSort?
+    private var shown: [pid_t: Double] = [:]
+    private var rank: [pid_t: Int] = [:]
+
+    public init() {}
+
+    /// How far a number may move before its row does: 10 % of it, and at least a floor per column (0.5 CPU
+    /// points, 1 MB, one thread, 4 KB/s).
+    static func step(_ column: ProcessColumn, at value: Double) -> Double {
+        let floor: Double =
+            switch column {
+            case .cpu: 0.5
+            case .memory: 1_000_000
+            case .threads: 1
+            case .diskRead, .diskWrite: 4_000
+            case .name, .pid, .user: 0
+            }
+        return max(floor, abs(value) * 0.1)
+    }
+
+    func sorted(_ processes: [ProcessSample], by sort: ProcessSort, key: (ProcessSample) -> Double) -> [pid_t] {
+        if sort != self.sort {
+            self.sort = sort
+            shown.removeAll()
+            rank.removeAll()
+        }
+        var next: [pid_t: Double] = [:]
+        next.reserveCapacity(processes.count)
+        var entries: [(key: Double, rank: Int, pid: pid_t)] = []
+        entries.reserveCapacity(processes.count)
+        for p in processes {
+            let value = key(p)
+            var k = value
+            // A missing number (-1) never blends with a real one.
+            if let old = shown[p.pid], (old < 0) == (value < 0), abs(value - old) <= Self.step(sort.column, at: old) {
+                k = old
+            }
+            next[p.pid] = k
+            entries.append((k, rank[p.pid] ?? Int.max, p.pid))
+        }
+        let ascending = sort.ascending
+        entries.sort { a, b in
+            if a.key != b.key { return ascending ? a.key < b.key : a.key > b.key }
+            if a.rank != b.rank { return a.rank < b.rank }
+            return a.pid < b.pid
+        }
+        shown = next
+        var newRank: [pid_t: Int] = [:]
+        newRank.reserveCapacity(entries.count)
+        for (i, e) in entries.enumerated() { newRank[e.pid] = i }
+        rank = newRank
+        return entries.map(\.pid)
     }
 }
 
