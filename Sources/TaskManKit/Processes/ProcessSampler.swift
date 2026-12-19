@@ -173,25 +173,36 @@ public final class ProcessSampler {
         return n > 0 ? String(decoding: buffer.prefix(Int(n)), as: UTF8.self) : nil
     }
 
+    /// Version 2 is the newest with nothing TaskMan does not use. From version 4 the kernel also reads the
+    /// process's instruction and cycle counters: 5.5 ms instead of 3.4 ms for 620 processes, at one pass a second.
     private func readUsage(_ pid: pid_t, threadCounts: Bool) -> ProcessUsage? {
-        var ru = rusage_info_v6()
+        var ru = rusage_info_v2()
         let r = withUnsafeMutablePointer(to: &ru) {
-            $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V6, $0) }
+            $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V2, $0) }
         }
         guard r == 0 else { return nil }
-        var threads: Int32?
-        if threadCounts {
-            var ti = proc_taskinfo()
-            if proc_pidinfo(pid, PROC_PIDTASKINFO, 0, &ti, Int32(MemoryLayout<proc_taskinfo>.size)) > 0 {
-                threads = ti.pti_threadnum
-            }
-        }
         return ProcessUsage(
             cpuTimeNanos: MachTime.nanos(fromTicks: ru.ri_user_time + ru.ri_system_time),
             footprintBytes: ru.ri_phys_footprint,
             diskBytesRead: ru.ri_diskio_bytesread,
             diskBytesWritten: ru.ri_diskio_byteswritten,
-            threadCount: threads,
+            threadCount: threadCounts ? threadCount(pid) : nil,
             startTime: ru.ri_proc_start_abstime)
+    }
+
+    private var threadIDs = [UInt64](repeating: 0, count: 1024)
+
+    /// Counts the thread ids the kernel lists: 1.7 ms for 620 processes, against 2.8 ms for `PROC_PIDTASKINFO`,
+    /// which also adds up every thread's times. A process with more threads than the buffer holds is counted
+    /// with `PROC_PIDTASKINFO`.
+    private func threadCount(_ pid: pid_t) -> Int32? {
+        let bytes = threadIDs.withUnsafeMutableBytes {
+            proc_pidinfo(pid, PROC_PIDLISTTHREADS, 0, $0.baseAddress, Int32($0.count))
+        }
+        let count = Int(bytes) / MemoryLayout<UInt64>.size
+        if bytes > 0 && count < threadIDs.count { return Int32(count) }
+        var ti = proc_taskinfo()
+        return proc_pidinfo(pid, PROC_PIDTASKINFO, 0, &ti, Int32(MemoryLayout<proc_taskinfo>.size)) > 0
+            ? ti.pti_threadnum : nil
     }
 }
