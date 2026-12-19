@@ -65,6 +65,33 @@ struct ProcessSamplerTests {
         #expect(delta < 5_000_000_000)
     }
 
+    /// The sampler reads `RUSAGE_INFO_V2` (AGENTS.md "System API notes"). This fails, to compile or to pass, if a
+    /// field it uses is missing from V2 or reports something other than the newest version does.
+    @Test("rusage V2 has every field the sampler uses, with the values V6 reports")
+    func rusageV2Fields() throws {
+        func read<T>(_ flavor: Int32, _ value: T) -> T? {
+            var info = value
+            let r = withUnsafeMutablePointer(to: &info) {
+                $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(getpid(), flavor, $0) }
+            }
+            return r == 0 ? info : nil
+        }
+        let v2 = try #require(read(RUSAGE_INFO_V2, rusage_info_v2()))
+        let v6 = try #require(read(RUSAGE_INFO_V6, rusage_info_v6()))
+        // The fields `ProcessSampler.readUsage` uses. V6 is read second, so counters may only have grown.
+        let cpu2 = v2.ri_user_time + v2.ri_system_time, cpu6 = v6.ri_user_time + v6.ri_system_time
+        #expect(cpu2 > 0)
+        #expect(cpu6 >= cpu2 && MachTime.nanos(fromTicks: cpu6 - cpu2) < 50_000_000, "\(cpu2) vs \(cpu6)")
+        #expect(v2.ri_phys_footprint > 1_000_000)
+        let footprintGap =
+            max(v2.ri_phys_footprint, v6.ri_phys_footprint) - min(v2.ri_phys_footprint, v6.ri_phys_footprint)
+        #expect(footprintGap < 4 << 20, "\(v2.ri_phys_footprint) vs \(v6.ri_phys_footprint)")
+        #expect(v6.ri_diskio_bytesread >= v2.ri_diskio_bytesread)
+        #expect(v6.ri_diskio_byteswritten >= v2.ri_diskio_byteswritten)
+        #expect(v2.ri_proc_start_abstime > 0)
+        #expect(v2.ri_proc_start_abstime == v6.ri_proc_start_abstime)
+    }
+
     @Test("thread counts are read only when asked for")
     func threadCountsOnRequest() throws {
         let sampler = ProcessSampler()

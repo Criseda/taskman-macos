@@ -109,7 +109,7 @@ Name branches `ticket-<n>-<short-name>` (for example `ticket-1-scaffold`) and ad
 ## System API notes (read before touching `TaskManKit`)
 
 - **Process list:** `proc_listallpids`, then `proc_pidinfo(PROC_PIDT_SHORTBSDINFO)` for uid, ppid and name, which works for every pid.
-  For the current user's processes, add `proc_pid_rusage(RUSAGE_INFO_V2)`, which has every field TaskMan uses: from V4 on, the kernel also reads instruction and cycle counters (5.5 ms instead of 3.4 ms for 620 processes, at one pass a second).
+  For the current user's processes, add `proc_pid_rusage(RUSAGE_INFO_V2)`, which has every field TaskMan uses (`ProcessSamplerTests` fails if one goes missing or differs from V6): from V4 on, the kernel also reads instruction and cycle counters (5.5 ms instead of 3.4 ms for 620 processes, at one pass a second).
   Count threads with `PROC_PIDLISTTHREADS` (1.7 ms), not `PROC_PIDTASKINFO` (2.8 ms, which adds up every thread's times), and only while the Threads column is shown.
   Static data (user, parent, name, path, coalition, responsible pid) is cached by pid, checked against the start time from `proc_pid_rusage`, and re-read a tenth at a time each pass (`ProcessSampler`).
   For **every** process of another user (about 35 %: root, `_windowserver`, …), all of these except `SHORTBSDINFO` and `proc_pidpath` fail with `EPERM` (docs/spikes.md §1). Show what's available, never crash.
