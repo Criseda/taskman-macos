@@ -98,7 +98,7 @@ P5 is measured on back-to-back passes (warm caches); the cost of the app's real 
 |---|---|---|---|
 | P1 | Background (window closed, hotkey on): CPU | < 0.1 % average over 60 s | `top -l` on the TaskMan PID |
 | P2 | Background: memory footprint | < 30 MB | `footprint` |
-| P3 | Window open, 1 s sampling: CPU | < 1.5 % average over 5 min | `top -l` |
+| P3 | Window open, 1 s sampling: CPU | < 2.5 % average over 5 min | `top -l` |
 | P4 | Window open: memory footprint | < 80 MB | `footprint` |
 | P5 | One sampler pass (all processes + system) | < 5 ms p95 | `taskman-bench` (signposts) |
 | P6 | Launch to first data rendered | < 300 ms | signpost `launch` → `firstRender` |
@@ -106,6 +106,8 @@ P5 is measured on back-to-back passes (warm caches); the cost of the app's real 
 | P8 | Scrolling 1,000 rows during live updates | no frame > 16 ms | Instruments, Hitches template (manual) |
 | P9 | Memory growth over 24 h with the window open | < 2 MB | `footprint` at start and end (manual soak) |
 | P10 | Release zip size | < 10 MB | CI artifact size |
+
+P3 was 1.5 % until ticket 5, when the maintainer raised it to 2.5 %: on the reference machine, Activity Monitor updating every 1 s used 4.5 % CPU, and 8.4 % counting `sysmond`, the daemon that gathers its data (two 5-minute runs with the same `top` method, quiet machine).
 
 ## 6. Accuracy budgets
 
