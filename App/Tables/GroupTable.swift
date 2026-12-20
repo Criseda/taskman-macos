@@ -23,12 +23,10 @@ struct GroupTable: NSViewRepresentable {
     func makeNSView(context: Context) -> NSScrollView {
         let coordinator = context.coordinator
         let table = TaskOutlineView()
-        table.headerView = TallHeaderView(frame: NSRect(x: 0, y: 0, width: 0, height: TotalHeaderCell.height))
         for column in GroupColumn.allCases {
             let tableColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(column.rawValue))
-            let header = TotalHeaderCell(textCell: column.title)
-            header.alignment = column.isNumeric ? .right : .left
-            tableColumn.headerCell = header
+            tableColumn.title = column.title
+            tableColumn.headerCell.alignment = column.isNumeric ? .right : .left
             tableColumn.width = column.width
             tableColumn.minWidth = 50
             tableColumn.sortDescriptorPrototype = NSSortDescriptor(key: column.rawValue, ascending: !column.isNumeric)
@@ -110,6 +108,7 @@ final class GroupTableCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineV
     private var syncing = false
     private var byPID: [pid_t: ProcessSample] = [:]
     private var format = GroupFormat(cores: 1, totalMemoryBytes: nil, totalDiskBytesPerSecond: nil)
+    /// The machine's total shown in each heat column's header.
     private var headerTotals: [GroupColumn: String] = [:]
     /// Groups the user expanded, by leader pid.
     private var expanded = Set<pid_t>()
@@ -316,15 +315,16 @@ final class GroupTableCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineV
     }
 
     private func updateHeaders(_ snapshot: Snapshot) {
-        guard let table, let header = table.headerView as? TallHeaderView else { return }
-        for (index, tableColumn) in table.tableColumns.enumerated() {
+        guard let table else { return }
+        for tableColumn in table.tableColumns {
             guard let column = GroupColumn(rawValue: tableColumn.identifier.rawValue), column.hasHeat else { continue }
             let total = GroupFormat.headerTotal(column, system: snapshot.system, rates: snapshot.systemRates)
-            guard header.totals[tableColumn.identifier] != total else { continue }
-            header.totals[tableColumn.identifier] = total
-            // VoiceOver reads the header as "CPU, 12 %", the title then the total shown above it.
-            tableColumn.headerCell.setAccessibilityLabel(total.map { "\(tableColumn.title), \($0)" })
-            header.setNeedsDisplay(header.headerRect(ofColumn: index))
+            guard headerTotals[column] != total else { continue }
+            headerTotals[column] = total
+            tableColumn.headerCell.attributedStringValue = HeaderTitle.make(column.title, total: total)
+            // VoiceOver reads the header as "CPU, 12 %", the title then the total.
+            tableColumn.headerCell.setAccessibilityLabel(total.map { "\(column.title), \($0)" })
+            table.headerView?.needsDisplay = true
         }
     }
 
@@ -588,133 +588,31 @@ private struct SendableImage: @unchecked Sendable {
     init(_ image: NSImage) { self.image = image }
 }
 
-/// A header tall enough for two lines, holding each column's total (SPEC 4.0), drawn as one block as in Windows:
-/// dividers the full height between columns, a line along the bottom, the totals lined up with the numbers below.
-///
-/// The header view draws AppKit's backing as usual. The cells draw nothing: their dividers and bottom edge are laid
-/// out for a one-line header, so in this taller one the line ran through the titles and the dividers were short
-/// marks (2026-12-20). `TotalsOverlay`, a transparent view on top that lets clicks through, draws the columns.
-final class TallHeaderView: NSTableHeaderView {
-    /// The machine's total above each column that has one, by column identifier.
-    var totals: [NSUserInterfaceItemIdentifier: String] = [:]
-    private let overlay = TotalsOverlay()
-
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        overlay.frame = bounds
-        overlay.autoresizingMask = [.width, .height]
-        addSubview(overlay)
-    }
-
-    required init?(coder: NSCoder) { fatalError("not used") }
-
-    override func setFrameSize(_ newSize: NSSize) {
-        super.setFrameSize(NSSize(width: newSize.width, height: TotalHeaderCell.height))
-    }
-
-    // An opaque layer of the list's own colour under AppKit's translucent header backing: the header looks as
-    // AppKit draws it, and rows scrolled under it are hidden rather than showing through, as in Windows.
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        updateUnderlay()
-    }
-
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        updateUnderlay()
-    }
-
-    private func updateUnderlay() {
-        wantsLayer = true
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            layer?.backgroundColor = (tableView?.backgroundColor ?? .controlBackgroundColor).cgColor
-        }
-    }
-
-    // AppKit redraws the header when columns are sorted, resized or moved; the overlay follows.
-    override func setNeedsDisplay(_ invalidRect: NSRect) {
-        super.setNeedsDisplay(invalidRect)
-        overlay.setNeedsDisplay(invalidRect)
-    }
-
-    override var needsDisplay: Bool {
-        didSet { if needsDisplay { overlay.needsDisplay = true } }
-    }
-}
-
-/// Draws `TallHeaderView`'s columns over the header AppKit draws (whose cells draw nothing).
-private final class TotalsOverlay: NSView {
-    override var isFlipped: Bool { true }
-
-    /// Clicks reach the header below: sorting, resizing and moving columns.
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-    override func draw(_ dirtyRect: NSRect) {
-        guard let header = superview as? TallHeaderView, let table = header.tableView else { return }
-        let sort = table.sortDescriptors.first
-        for (index, column) in table.tableColumns.enumerated() {
-            let rect = header.headerRect(ofColumn: index)
-            guard rect.intersects(dirtyRect) else { continue }
-            // On the gap between the rows' cells (the table's intercell spacing), so it meets the tinted columns.
-            NSColor.separatorColor.setFill()
-            NSRect(x: rect.maxX - 1, y: 0, width: 1, height: bounds.height).fill()
-            guard let cell = column.headerCell as? TotalHeaderCell else { continue }
-            let ascending = sort?.key == column.identifier.rawValue ? sort?.ascending : nil
-            cell.draw(in: rect, total: header.totals[column.identifier], sortedAscending: ascending, view: self)
-        }
-        NSColor.separatorColor.setFill()
-        NSRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1).fill()
-    }
-}
-
-/// A column header with the machine's total above the column's name, as in Windows (SPEC 4.0).
-///
-/// The cell stores nothing of its own: AppKit copies header cells byte for byte, which does not retain a Swift
-/// property, and reading a String kept in the cell then crashed (2026-12-20). `TallHeaderView` passes the total in.
-final class TotalHeaderCell: NSTableHeaderCell {
-    static let height: CGFloat = 40
-
-    private static let totalFont = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .semibold)
-    private static let titleFont = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
-
-    /// The total on the first line and the title on the second, inset as the rows' text is, so a right-aligned
-    /// total ends where the numbers below it end. The sort indicator goes at the end of the title line.
-    func draw(in rect: NSRect, total: String?, sortedAscending: Bool?, view: NSView) {
+/// A heat column's title with the machine's total after it, in AppKit's standard header (SPEC 4.0): "CPU  23%".
+/// The total is in the header's own font, semibold and in the primary text colour, and ends where the numbers below
+/// it end, so it reads as Windows' total at the top of the column. The title keeps the header's secondary colour.
+enum HeaderTitle {
+    static func make(_ title: String, total: String?) -> NSAttributedString {
+        let size = NSFont.smallSystemFontSize
+        // Styled text overrides the cell's alignment, so it carries the column's own: heat columns are numeric.
         let style = NSMutableParagraphStyle()
-        style.alignment = alignment
+        style.alignment = .right
         style.lineBreakMode = .byTruncatingTail
-        // The rows' cells end 1 pt before the column does (the intercell spacing) and inset their text 4 pt.
-        let inner = NSRect(
-            x: rect.minX + TableCell.inset, y: 0, width: rect.width - 1 - 2 * TableCell.inset,
-            height: rect.height - 1)
-        let totalHeight = ceil(Self.totalFont.ascender - Self.totalFont.descender)
-        let titleHeight = ceil(Self.titleFont.ascender - Self.titleFont.descender)
-        let top = ((inner.height - totalHeight - titleHeight) / 2).rounded()
-        if let total {
-            (total as NSString).draw(
-                in: NSRect(x: inner.minX, y: top, width: inner.width, height: totalHeight),
-                withAttributes: [.font: Self.totalFont, .foregroundColor: NSColor.labelColor, .paragraphStyle: style])
-        }
-        var titleLine = NSRect(x: inner.minX, y: top + totalHeight, width: inner.width, height: titleHeight)
-        if let sortedAscending {
-            let indicator = sortIndicatorRect(forBounds: titleLine)
-            drawSortIndicator(withFrame: titleLine, in: view, ascending: sortedAscending, priority: 0)
-            titleLine.size.width = max(0, indicator.minX - 3 - titleLine.minX)
-        }
-        (stringValue as NSString).draw(
-            in: titleLine,
-            withAttributes: [
-                .font: Self.titleFont, .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: style,
+        let text = NSMutableAttributedString(
+            string: title,
+            attributes: [
+                .font: NSFont.systemFont(ofSize: size), .foregroundColor: NSColor.secondaryLabelColor,
+                .paragraphStyle: style,
             ])
-    }
-
-    /// In the header the overlay draws the column, so the cell draws nothing there. A column being dragged shows its
-    /// title.
-    override func draw(withFrame cellFrame: NSRect, in controlView: NSView) {
-        guard !(controlView is TallHeaderView) else { return }
-        draw(
-            in: NSRect(x: cellFrame.minX, y: 0, width: cellFrame.width, height: Self.height), total: nil,
-            sortedAscending: nil, view: controlView)
+        guard let total else { return text }
+        text.append(
+            NSAttributedString(
+                string: "  " + total,
+                attributes: [
+                    .font: NSFont.monospacedDigitSystemFont(ofSize: size, weight: .semibold),
+                    .foregroundColor: NSColor.labelColor, .paragraphStyle: style,
+                ]))
+        return text
     }
 }
 
