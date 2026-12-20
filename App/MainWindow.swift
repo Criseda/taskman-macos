@@ -15,6 +15,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
     private let model: LiveModel
     private let splitViewController = NSSplitViewController()
     private weak var searchField: NSSearchField?
+    private weak var searchToolbarItem: NSSearchToolbarItem?
 
     private static let searchItem = NSToolbarItem.Identifier("search")
 
@@ -101,6 +102,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
         field.action = #selector(searched(_:))
         field.stringValue = windowModel.query
         searchField = field
+        searchToolbarItem = item
         return item
     }
 
@@ -116,8 +118,9 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
     }
 
     /// Edit → Find (⌘F).
+    /// ⌘F. The standard item's own way in: in a narrow window, where the toolbar shows the search as a button,
+    /// it opens the field first.
     func focusSearch() {
-        guard let searchField else { return }
-        window?.makeFirstResponder(searchField)
+        searchToolbarItem?.beginSearchInteraction()
     }
 }

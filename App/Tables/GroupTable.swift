@@ -77,6 +77,15 @@ struct GroupTable: NSViewRepresentable {
 }
 
 extension GroupColumn {
+    /// The widest total the header can show (`GroupFormat.headerTotal`): the column is never narrower.
+    fileprivate var widestTotal: String? {
+        switch self {
+        case .name: nil
+        case .cpu, .memory: "100%"
+        case .disk: "8888.8 MB/s"
+        }
+    }
+
     fileprivate var width: CGFloat {
         switch self {
         case .name: 300
@@ -252,10 +261,13 @@ final class GroupTableCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineV
     }
 
     /// Moves, inserts and removes rows within each section and each expanded group, as the Details table does
-    /// for its rows (`ProcessTableCoordinator.applyOrder`). Returns whether the outline was reloaded instead.
+    /// for its rows (`ProcessTableCoordinator.applyOrder`). Returns whether the outline was reloaded instead: at
+    /// the first rows, and when a row changes parent (an app gains a Dock icon and moves to Apps, a process moves
+    /// to another group). Within one batch of updates its item would be inserted under the new parent while still
+    /// under the old one, and an outline holds each item in one place only.
     private func applyTree(from old: [GroupRowID?: [GroupRowID]]) -> Bool {
         guard let table else { return false }
-        guard !(old[nil] ?? []).isEmpty else {
+        guard !(old[nil] ?? []).isEmpty, !Self.changesParent(from: old, to: tree) else {
             table.reloadData()
             return true
         }
@@ -272,6 +284,22 @@ final class GroupTableCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineV
             apply(before, after, in: item)
         }
         table.endUpdates()
+        return false
+    }
+
+    /// True when a row in both trees has a different parent in each.
+    private static func changesParent(
+        from old: [GroupRowID?: [GroupRowID]], to new: [GroupRowID?: [GroupRowID]]
+    ) -> Bool {
+        var parentOf: [GroupRowID: GroupRowID?] = [:]
+        for (parent, children) in old {
+            for child in children { parentOf[child] = parent }
+        }
+        for (parent, children) in new {
+            for child in children {
+                if let before = parentOf[child], before != parent { return true }
+            }
+        }
         return false
     }
 
@@ -330,7 +358,7 @@ final class GroupTableCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineV
     func updateTitles() {
         guard let table else { return }
         HeaderTitle.apply(to: table) { key in
-            GroupColumn(rawValue: key).map { ($0.title, self.headerTotals[$0]) }
+            GroupColumn(rawValue: key).map { ($0.title, self.headerTotals[$0], $0.widestTotal) }
         }
     }
 
@@ -564,17 +592,17 @@ final class GroupTableCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineV
 /// the primary text colour, and ends where the numbers below it end, so it reads as Windows' total at the top of the
 /// column. VoiceOver reads it as "CPU, 23%".
 @MainActor enum HeaderTitle {
-    /// Sets every column's title; `title` gives a column's title and total by its identifier.
-    static func apply(to table: NSTableView, title: (String) -> (String, String?)?) {
+    /// Sets every column's title; `title` gives a column's title, its total, and the widest total it can show.
+    static func apply(to table: NSTableView, title: (String) -> (String, String?, String?)?) {
         let sorted = table.sortDescriptors.first?.key
         for tableColumn in table.tableColumns {
             let key = tableColumn.identifier.rawValue
-            guard let (name, total) = title(key) else { continue }
+            guard let (name, total, widest) = title(key) else { continue }
             let cell = tableColumn.headerCell
             cell.attributedStringValue = make(name, total: total, sorted: key == sorted, alignment: cell.alignment)
             cell.setAccessibilityLabel(total.map { "\(name), \($0)" } ?? name)
-            // Wide enough for the title in bold with the sort arrow, so sorting never cuts it short.
-            let bold = make(name, total: nil, sorted: true, alignment: cell.alignment).size().width
+            // Wide enough for the title in bold, its widest total and the sort arrow, so neither is ever cut short.
+            let bold = make(name, total: widest, sorted: true, alignment: cell.alignment).size().width
             tableColumn.minWidth = max(tableColumn.minWidth, ceil(bold) + sortArrowRoom)
         }
         table.headerView?.needsDisplay = true

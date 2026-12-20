@@ -52,7 +52,7 @@ struct ProcessTable: NSViewRepresentable {
         let menu = NSMenu()
         menu.delegate = context.coordinator
         table.headerView?.menu = menu
-        HeaderTitle.apply(to: table) { key in ProcessColumn(rawValue: key).map { ($0.title, nil) } }
+        HeaderTitle.apply(to: table) { key in ProcessColumn(rawValue: key).map { ($0.title, nil, nil) } }
         // Right-click a row: Show in Finder (SPEC 4.0), and from ticket 8 the End task commands.
         let rowMenu = NSMenu()
         rowMenu.delegate = context.coordinator
@@ -82,7 +82,8 @@ struct ProcessTable: NSViewRepresentable {
         context.coordinator.update(snapshot: snapshot, mode: mode, query: query)
         if let select {
             switch context.coordinator.reveal(select) {
-            case .shown: DispatchQueue.main.async { [selected] in selected() }
+            // An exited process ends the request as a shown one does.
+            case .shown, .gone: DispatchQueue.main.async { [selected] in selected() }
             case .hiddenBySearch: DispatchQueue.main.async { [hiddenBySearch] in hiddenBySearch() }
             case .notYet: break
             }
@@ -263,18 +264,22 @@ final class ProcessTableCoordinator: NSObject, NSTableViewDataSource, NSTableVie
         return true
     }
 
-    enum Reveal { case shown, hiddenBySearch, notYet }
+    enum Reveal { case shown, hiddenBySearch, notYet, gone }
 
     /// Selects `pid` and scrolls to it, clearing the selection elsewhere. In tree mode its collapsed ancestors are
-    /// expanded first.
+    /// expanded first. A process missing from a list that has processes has exited: the request ends there, so a
+    /// later process given the same pid is never selected in its place.
     func reveal(_ pid: pid_t) -> Reveal {
-        guard let table, byPID[pid] != nil else { return .notYet }
+        guard let table else { return .notYet }
+        guard byPID[pid] != nil else { return byPID.isEmpty ? .notYet : .gone }
         if mode == .tree {
+            // Parent pids are cached, so a stale one can lead round in a circle: each pid is visited once.
+            var visited: Set<pid_t> = [pid]
             var parent = byPID[pid]?.ppid
             var opened = false
-            while let up = parent, up != pid, let p = byPID[up] {
+            while let up = parent, visited.insert(up).inserted, let p = byPID[up] {
                 if collapsed.remove(up) != nil { opened = true }
-                parent = p.ppid == up ? nil : p.ppid
+                parent = p.ppid
             }
             if opened { refresh() }
         }
@@ -328,7 +333,7 @@ final class ProcessTableCoordinator: NSObject, NSTableViewDataSource, NSTableVie
 
     func tableView(_ tableView: NSTableView, sortDescriptorsDidChange oldDescriptors: [NSSortDescriptor]) {
         adoptSort(from: tableView)
-        HeaderTitle.apply(to: tableView) { key in ProcessColumn(rawValue: key).map { ($0.title, nil) } }
+        HeaderTitle.apply(to: tableView) { key in ProcessColumn(rawValue: key).map { ($0.title, nil, nil) } }
         refresh()
     }
 

@@ -159,6 +159,7 @@ public struct GroupListing: Sendable {
         var rows: [GroupRow] = []
         rows.reserveCapacity(shown.count + 3)
         var counts: [GroupSection: Int] = [:]
+        var opened = Set<pid_t>()
         for section in GroupSection.allCases {
             let inSection = shown.filter { $0.section == section }
             guard !inSection.isEmpty else { continue }
@@ -173,12 +174,14 @@ public struct GroupListing: Sendable {
                 let open = group.members.count > 1 && (expanded.contains(leader) || shownMembers[leader] != nil)
                 rows.append(GroupRow(id: .group(leader), hasChildren: group.members.count > 1, expanded: open))
                 guard open else { continue }
+                opened.insert(leader)
                 let memberOrder = Self.sorted(
                     members.compactMap { pid in byPID[pid].map { (pid, $0.name, GroupValues(process: $0)) } },
-                    by: sort, order: stability?.members, cores: stability?.cores ?? 1)
+                    by: sort, order: stability?.members(leader), cores: stability?.cores ?? 1)
                 for pid in memberOrder { rows.append(GroupRow(id: .member(pid))) }
             }
         }
+        stability?.keepMembers(of: opened)
         self.rows = rows
         self.groupValues = values
         self.groups = groups
@@ -193,7 +196,9 @@ public struct GroupListing: Sendable {
 
     /// Each group's numbers. A group shows its resource coalition's totals (SPEC 4.1), which count members of other
     /// users and tasks that have exited, when that coalition is the group's alone: every live process in it
-    /// belongs to this group. Otherwise (an app started from a terminal shares the terminal's coalition, or
+    /// belongs to this group. Members outside that coalition (a helper the app is responsible for that runs in a
+    /// coalition of its own) add their own numbers to the totals, so the group row is never less than its member
+    /// rows add up to. Otherwise (an app started from a terminal shares the terminal's coalition, or
     /// coalition totals are off) it shows the sum of its members' own numbers. So a single process of another
     /// user shows its coalition's totals only while it is alone in it, re-checked every snapshot, and "—"
     /// otherwise.
@@ -216,9 +221,19 @@ public struct GroupListing: Sendable {
         values.reserveCapacity(groups.count)
         for group in groups {
             if let id = group.coalitionID, let totals = snapshot.coalitions[id], owner[id] == .some(group.leader) {
+                var cpu = totals.rates?.cpuPercent
+                var memory = totals.usage.footprintBytes
+                var disk = totals.rates.map { $0.diskReadBytesPerSecond + $0.diskWriteBytesPerSecond }
+                for pid in group.members {
+                    guard let p = byPID[pid], p.coalitionID != id, let usage = p.usage else { continue }
+                    memory += usage.footprintBytes
+                    if let r = p.rates {
+                        cpu = cpu.map { $0 + r.cpuPercent }
+                        disk = disk.map { $0 + r.diskReadBytesPerSecond + r.diskWriteBytesPerSecond }
+                    }
+                }
                 values[group.leader] = GroupValues(
-                    cpuPercent: totals.rates?.cpuPercent, footprintBytes: totals.usage.footprintBytes,
-                    diskBytesPerSecond: totals.rates.map { $0.diskReadBytesPerSecond + $0.diskWriteBytesPerSecond },
+                    cpuPercent: cpu, footprintBytes: memory, diskBytesPerSecond: disk,
                     processCount: group.members.count, available: true)
                 continue
             }
@@ -267,7 +282,8 @@ public struct GroupListing: Sendable {
 /// their numbers barely move. Kept by one table from one snapshot to the next.
 public final class GroupStability {
     private var bySection: [GroupSection: StableOrder<pid_t>] = [:]
-    let members = StableOrder<pid_t>()
+    /// Each open group's members, by leader: one order per group, as each keeps its own history.
+    private var byGroup: [pid_t: StableOrder<pid_t>] = [:]
     let cores: Double
 
     /// - cores: the logical cores CPU is shown over, so the CPU step is half a point as shown (`SortStability`).
@@ -280,6 +296,18 @@ public final class GroupStability {
         let order = StableOrder<pid_t>()
         bySection[section] = order
         return order
+    }
+
+    func members(_ leader: pid_t) -> StableOrder<pid_t> {
+        if let order = byGroup[leader] { return order }
+        let order = StableOrder<pid_t>()
+        byGroup[leader] = order
+        return order
+    }
+
+    /// Forgets the member orders of groups that are no longer open.
+    func keepMembers(of open: Set<pid_t>) {
+        byGroup = byGroup.filter { open.contains($0.key) }
     }
 
     /// 10 % of the value, and at least half a point of CPU as shown, 1 MB or 4 KB/s.

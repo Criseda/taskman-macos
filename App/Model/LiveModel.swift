@@ -32,6 +32,9 @@ final class LiveModel {
     /// they run off the main actor, so none waits for the main thread.
     @ObservationIgnored private var samplerUpdate: Task<Void, Never>?
     @ObservationIgnored private var appsObservation: NSKeyValueObservation?
+    /// Reads of the running apps started, and the newest one published.
+    @ObservationIgnored private var appReads = 0
+    @ObservationIgnored private var appsPublished = 0
 
     init(page: Page) {
         let speed =
@@ -55,11 +58,22 @@ final class LiveModel {
     var snapshot: Snapshot? { published ?? latest.value.withLock { $0 } }
 
     /// Reads only what `page` shows; on the Details page, thread counts only while the Threads column is shown.
+    ///
+    /// A page that lists processes, shown after one that reads none (Performance), would otherwise wait for the
+    /// next tick for its rows, up to 4 s at Low, and while Paused never get them. So the snapshot without processes
+    /// is dropped and sampling starts again with a pass right away; Paused stops again after the first snapshot
+    /// with rates, as at launch.
     func show(_ page: Page, threadCounts: Bool) {
         let needs = page.needs(threadCounts: threadCounts)
         guard needs != self.needs else { return }
+        let gainsProcesses = needs.processes && !self.needs.processes
         self.needs = needs
         configureSampler { await $0.setNeeds(needs) }
+        guard gainsProcesses else { return }
+        published = nil
+        latest.value.withLock { $0 = nil }
+        stop()
+        update()
     }
 
     func setSpeed(_ speed: UpdateSpeed) {
@@ -137,6 +151,8 @@ final class LiveModel {
     /// thread) and publishes them if they changed: those with a Dock icon for grouping, and every registered
     /// app's bundle for the icons.
     private func readApps() {
+        appReads += 1
+        let read = appReads
         Task.detached(priority: .userInitiated) { [weak self] in
             let running = NSWorkspace.shared.runningApplications
             let apps = running.filter { $0.activationPolicy == .regular }.map {
@@ -149,9 +165,11 @@ final class LiveModel {
                 if let path = app.bundleURL?.path { bundles[app.processIdentifier] = path }
             }
             await MainActor.run {
+                // Reads can finish out of order: an older one never replaces a newer one's list.
+                guard let self, read > self.appsPublished else { return }
+                self.appsPublished = read
                 ProcessIcons.shared.appBundles = bundles
-                guard let self, self.apps != apps else { return }
-                self.apps = apps
+                if self.apps != apps { self.apps = apps }
             }
         }
     }

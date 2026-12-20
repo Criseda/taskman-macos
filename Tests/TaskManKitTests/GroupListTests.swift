@@ -81,10 +81,11 @@ struct GroupListTests {
     @Test("a group shows its coalition's totals only while the coalition is the group's alone")
     func coalitionTotals() throws {
         let values = Self.listing().groupValues
-        // Safari's coalition holds only Safari's processes: its totals, 40 % of a core and 512 MB.
+        // Safari's coalition holds only Safari's processes: its totals, 40 % of a core and 512 MB, plus the
+        // helper it is responsible for, which runs in another coalition (0.1 %, 1 MB).
         let safari = try #require(values[100])
-        #expect(safari.cpuPercent.map { abs($0 - 40) < 1e-9 } == true)
-        #expect(safari.footprintBytes == 512 << 20)
+        #expect(safari.cpuPercent.map { abs($0 - 40.1) < 1e-9 } == true)
+        #expect(safari.footprintBytes == 513 << 20)
         #expect(safari.processCount == 3, "Safari, its WebContent and the helper it is responsible for")
         // Ghostty and MyApp share coalition 30: each shows the sum of its own members (root `login` has none).
         let ghostty = try #require(values[300])
@@ -194,5 +195,21 @@ struct GroupListTests {
         #expect(GroupFormat.headerTotal(.disk, system: system, rates: rates) == "1.5 MB/s")
         #expect(GroupFormat.headerTotal(.cpu, system: system, rates: nil) == nil)
         #expect(GroupFormat.headerTotal(.name, system: system, rates: rates) == nil)
+    }
+
+    @Test("each open group keeps its own member order, forgotten when it closes")
+    func memberOrderPerGroup() {
+        let stability = GroupStability()
+        _ = GroupListing(
+            grouping: Grouping(processes: Self.snapshot().processes, apps: Self.apps), snapshot: Self.snapshot(),
+            sort: .cpuDescending, query: "", expanded: [100, 300], stability: stability)
+        let safari = stability.members(100)
+        let ghostty = stability.members(300)
+        #expect(safari !== ghostty, "two open groups, two orders")
+        _ = GroupListing(
+            grouping: Grouping(processes: Self.snapshot().processes, apps: Self.apps), snapshot: Self.snapshot(),
+            sort: .cpuDescending, query: "", expanded: [100], stability: stability)
+        #expect(stability.members(100) === safari, "Safari stayed open: its order is kept")
+        #expect(stability.members(300) !== ghostty, "Ghostty closed: its order was dropped")
     }
 }
