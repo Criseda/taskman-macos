@@ -6,7 +6,7 @@ DERIVED_DATA := build/DerivedData
 APP := $(DERIVED_DATA)/Build/Products/$(CONFIGURATION)/TaskMan.app
 LINT_PATHS := App Sources Tests Package.swift
 
-.PHONY: build run test lint format bench bench-quick bench-1hz clean
+.PHONY: build run test lint format bench bench-1hz clean
 
 ## The app, ad-hoc signed (CONFIGURATION=Debug for a debug build).
 build:
@@ -26,14 +26,10 @@ lint:
 format:
 	$(SWIFT) format --in-place --recursive --parallel $(LINT_PATHS)
 
-## Every automated budget (P1–P7, P10): writes bench.json and fails on a miss; about 8 minutes.
-## `scripts/bench.sh P5 P10` runs only the budgets named.
+## Every automated budget (P1–P7, P10): writes bench.json and fails on a miss; about 5 minutes.
+## `scripts/bench.sh P6 P3 P4` runs only the budgets named.
 bench:
 	scripts/bench.sh
-
-## The same budgets over shorter windows (P3 over 60 s), about 3 minutes; compared only with other quick runs.
-bench-quick:
-	scripts/bench.sh --quick
 
 ## Information only: one pass a second, the app's real rhythm (its CPU cost is budgeted by P3).
 bench-1hz:

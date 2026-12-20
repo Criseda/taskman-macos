@@ -33,6 +33,11 @@
 //       Posts Ctrl+Shift+Esc as a keyboard event and prints {"signpost":"hotkey","t":<ns>}: the post time on the
 //       clock of the app's signposts (`BenchClock`), the start of P7. Posting needs Accessibility permission for
 //       the terminal; without it, exits 2 and posts nothing.
+//
+//   taskman-bench cputime <pid>
+//       Prints "<cpu-ns> <clock-ns>": the CPU time the process has used (user + system, from proc_pid_rusage) and
+//       the time on `BenchClock`. Two readings give P1 and P3: CPU used over time elapsed, exactly, where top's
+//       1 s samples round and drift against the app's 1 s tick. Exits 1 if the process is gone.
 import ApplicationServices
 import Foundation
 import TaskManKit
@@ -147,6 +152,27 @@ if args.first == "system" {
             format: "Network          %.1f KB/s received, %.1f KB/s sent (%@)",
             rates.networkReceivedBytesPerSecond / 1024, rates.networkSentBytesPerSecond / 1024,
             snapshot.system.interfaces.keys.sorted().joined(separator: ", ")))
+    exit(0)
+}
+
+if args.first == "cputime" {
+    guard args.count == 2, let pid = pid_t(args[1]) else {
+        FileHandle.standardError.write(Data("usage: taskman-bench cputime <pid>\n".utf8))
+        exit(1)
+    }
+    var usage = rusage_info_v2()
+    let status = withUnsafeMutablePointer(to: &usage) {
+        $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V2, $0) }
+    }
+    guard status == 0 else { exit(1) }
+    var timebase = mach_timebase_info_data_t()
+    mach_timebase_info(&timebase)
+    // Mach ticks on Apple Silicon (AGENTS.md "CPU time units").
+    let ticks = usage.ri_user_time + usage.ri_system_time
+    let cpu =
+        ticks / UInt64(timebase.denom) * UInt64(timebase.numer)
+        + ticks % UInt64(timebase.denom) * UInt64(timebase.numer) / UInt64(timebase.denom)
+    print("\(cpu) \(BenchClock.now())")
     exit(0)
 }
 
