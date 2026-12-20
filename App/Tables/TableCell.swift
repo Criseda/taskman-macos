@@ -1,0 +1,192 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import AppKit
+import TaskManKit
+
+/// One cell of the Details and Processes tables: one line of text, numbers right-aligned in monospaced digits.
+/// A name cell can be indented with a disclosure button (tree rows, groups) and carry an icon; a number cell can
+/// be tinted by load (the Processes page's heat map, SPEC 4.0).
+///
+/// The cell draws its text itself, without an `NSTextField`: a screenful is about 250 cells, and with text fields
+/// filling the first one added about 45 ms to the window's first frame (budget P6). Cells are updated in place
+/// every tick, so an update only redraws a cell whose text, tint or icon changed.
+final class TableCell: NSTableCellView {
+    /// The row's key (a pid), passed to `onToggle` when the disclosure button is clicked.
+    var key: Int32 = 0
+    var onToggle: ((Int32) -> Void)?
+
+    private var text = ""
+    private var heat = 0
+    private var bold = false
+    private var icon: NSImage?
+    private var reserveIcon = false
+    private var disclosure: NSButton?
+    private var textX: CGFloat = TableCell.inset
+    private let numeric: Bool
+
+    static let inset: CGFloat = 4
+    static let indent: CGFloat = 16
+    private static let iconSize: CGFloat = 16
+    private static let font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
+    private static let boldFont = NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: .semibold)
+    private static let digits = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+    private static func style(_ alignment: NSTextAlignment) -> NSParagraphStyle {
+        let style = NSMutableParagraphStyle()
+        style.alignment = alignment
+        style.lineBreakMode = .byTruncatingTail
+        return style
+    }
+    private static let left = style(.left)
+    private static let right = style(.right)
+    /// The heat map's tints, by level (`Heat.level`): the system accent colour, stronger for higher loads.
+    private static let heatAlpha: [CGFloat] = [0, 0.10, 0.18, 0.28, 0.40, 0.55]
+
+    init(identifier: String, numeric: Bool) {
+        self.numeric = numeric
+        super.init(frame: .zero)
+        self.identifier = NSUserInterfaceItemIdentifier(identifier)
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override var backgroundStyle: NSView.BackgroundStyle {
+        didSet { if backgroundStyle != oldValue { needsDisplay = true } }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let selected = backgroundStyle == .emphasized
+        if heat > 0 && !selected {
+            NSColor.controlAccentColor.withAlphaComponent(Self.heatAlpha[min(heat, Heat.levels)]).setFill()
+            bounds.fill()
+        }
+        if let icon {
+            let y = ((bounds.height - Self.iconSize) / 2).rounded()
+            icon.draw(in: NSRect(x: textX, y: y, width: Self.iconSize, height: Self.iconSize))
+        }
+        guard !text.isEmpty else { return }
+        let font = numeric ? Self.digits : bold ? Self.boldFont : Self.font
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: selected ? NSColor.alternateSelectedControlTextColor : NSColor.labelColor,
+            .paragraphStyle: numeric ? Self.right : Self.left,
+        ]
+        let x = textX + (icon == nil && !reserveIcon ? 0 : Self.iconSize + 6)
+        let height = ceil(font.ascender - font.descender)
+        let rect = NSRect(
+            x: x, y: ((bounds.height - height) / 2).rounded(), width: max(0, bounds.width - x - Self.inset),
+            height: height)
+        (text as NSString).draw(
+            with: rect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: attributes)
+    }
+
+    override func layout() {
+        super.layout()
+        if let disclosure {
+            disclosure.frame.origin = CGPoint(
+                x: textX - Self.indent, y: ((bounds.height - disclosure.frame.height) / 2).rounded())
+        }
+    }
+
+    /// The text, with the admin-helper tooltip on "—" (SPEC 4.2).
+    func show(_ text: String, bold: Bool = false) {
+        guard self.text != text || self.bold != bold else { return }
+        self.text = text
+        self.bold = bold
+        needsDisplay = true
+        let help = text == ProcessFormat.unavailable ? ProcessFormat.unavailableHelp : nil
+        if toolTip != help { toolTip = help }
+    }
+
+    /// The heat-map tint, 0 for none.
+    func showHeat(_ level: Int) {
+        guard heat != level else { return }
+        heat = level
+        needsDisplay = true
+    }
+
+    /// An icon before the text; with `reserve`, rows without one keep its space, so names line up.
+    func showIcon(_ icon: NSImage?, reserve: Bool = false) {
+        guard self.icon !== icon || reserveIcon != reserve else { return }
+        self.icon = icon
+        reserveIcon = reserve
+        needsDisplay = true
+    }
+
+    /// Indents the text by `depth` levels; with `disclosable`, leaves room for a disclosure button, shown when
+    /// the row `hasChildren`.
+    func showTree(disclosable: Bool, depth: Int, hasChildren: Bool, expanded: Bool) {
+        let x = disclosable ? Self.inset + CGFloat(depth + 1) * Self.indent : Self.inset
+        if x != textX {
+            textX = x
+            needsLayout = true
+            needsDisplay = true
+        }
+        guard disclosable else {
+            disclosure?.isHidden = true
+            return
+        }
+        let button = disclosure ?? makeDisclosure()
+        button.isHidden = !hasChildren
+        button.state = expanded ? .on : .off
+    }
+
+    private func makeDisclosure() -> NSButton {
+        let button = NSButton(frame: NSRect(x: 0, y: 0, width: 13, height: 13))
+        button.bezelStyle = .disclosure
+        button.setButtonType(.pushOnPushOff)
+        button.title = ""
+        button.target = self
+        button.action = #selector(toggle)
+        addSubview(button)
+        disclosure = button
+        needsLayout = true
+        return button
+    }
+
+    @objc private func toggle() { onToggle?(key) }
+}
+
+/// The table both pages use: ← and → collapse and expand the selected row, and ← on a child row selects its parent
+/// (SPEC 4.0), as in Windows' and Finder's lists.
+final class TaskTableView: NSTableView {
+    /// Called with true for →, false for ←, and the row; returns whether it handled the key.
+    var onArrow: ((_ expand: Bool, _ row: Int) -> Bool)?
+
+    override func keyDown(with event: NSEvent) {
+        let row = selectedRow
+        if row >= 0, selectedRowIndexes.count == 1, let onArrow,
+            event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty
+        {
+            switch event.specialKey {
+            case .leftArrow?: if onArrow(false, row) { return }
+            case .rightArrow?: if onArrow(true, row) { return }
+            default: break
+            }
+        }
+        super.keyDown(with: event)
+    }
+
+    /// The list, not the search field, has the keyboard focus when the window opens, as in Windows; set before
+    /// the window is shown, this also spares the search field's editor at launch (about 6 ms of budget P6).
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let window, window.initialFirstResponder == nil { window.initialFirstResponder = self }
+    }
+
+    /// A right click on a row outside the selection selects that row first, so the menu acts on what it shows.
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let row = self.row(at: convert(event.locationInWindow, from: nil))
+        if row >= 0 && !selectedRowIndexes.contains(row) {
+            selectRowIndexes([row], byExtendingSelection: false)
+        }
+        return super.menu(for: event)
+    }
+}
+
+/// Gives a page's table the keyboard focus once it is in the window, so arrows, typing a name and Delete act on
+/// the list, as in Windows, rather than the search field taking the first keys.
+@MainActor func focusWhenShown(_ table: NSTableView) {
+    DispatchQueue.main.async { [weak table] in
+        guard let table, let window = table.window else { return }
+        window.makeFirstResponder(table)
+    }
+}

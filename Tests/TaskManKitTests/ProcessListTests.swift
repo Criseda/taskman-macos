@@ -4,7 +4,7 @@ import Testing
 
 @testable import TaskManKit
 
-@Suite("Processes tab rows")
+@Suite("Details page rows")
 struct ProcessListTests {
     static let me: uid_t = 501
 
@@ -41,25 +41,32 @@ struct ProcessListTests {
     func unavailable() {
         let root = Self.process(400, "WindowServer", uid: 88)
         for column in ProcessColumn.allCases {
-            let text = ProcessFormat.text(column, of: root, userName: Self.names)
+            let text = ProcessFormat.text(column, of: root, userName: Self.names, cores: 1)
             #expect((text == "—") == column.needsOwnProcess, "\(column)")
         }
-        #expect(ProcessFormat.text(.user, of: root, userName: Self.names) == "_88")
-        #expect(ProcessFormat.text(.name, of: root, userName: Self.names) == "WindowServer")
+        #expect(ProcessFormat.text(.user, of: root, userName: Self.names, cores: 1) == "_88")
+        #expect(ProcessFormat.text(.name, of: root, userName: Self.names, cores: 1) == "WindowServer")
         #expect(ProcessFormat.unavailableHelp == "Needs admin helper (v1.1)")
         let mine = Self.process(201, "yes", cpu: 99.04, memory: 3_355_443, threads: 1)
         #expect(
-            ProcessColumn.allCases.map { ProcessFormat.text($0, of: mine, userName: Self.names) } == [
+            ProcessColumn.allCases.map { ProcessFormat.text($0, of: mine, userName: Self.names, cores: 1) } == [
                 "yes", "201", "alice", "99.0", "3.2 MB", "1", "2.5 KB/s", "0 B/s",
             ])
+    }
+
+    @Test("CPU % is a share of the whole machine: the per-core figure over the logical cores")
+    func cpuShare() {
+        let busy = Self.process(201, "yes", cpu: 99.0)
+        #expect(ProcessFormat.text(.cpu, of: busy, userName: Self.names, cores: 11) == "9.0")
+        #expect(ProcessFormat.text(.cpu, of: busy, userName: Self.names, cores: 1) == "99.0")
     }
 
     @Test("a process's first snapshot has no rates yet: blank CPU % and disk, not —")
     func firstSnapshot() {
         let p = Self.process(5, "new")
-        #expect(ProcessFormat.text(.cpu, of: p, userName: Self.names) == "")
-        #expect(ProcessFormat.text(.diskRead, of: p, userName: Self.names) == "")
-        #expect(ProcessFormat.text(.memory, of: p, userName: Self.names) == "1.0 MB")
+        #expect(ProcessFormat.text(.cpu, of: p, userName: Self.names, cores: 1) == "")
+        #expect(ProcessFormat.text(.diskRead, of: p, userName: Self.names, cores: 1) == "")
+        #expect(ProcessFormat.text(.memory, of: p, userName: Self.names, cores: 1) == "1.0 MB")
     }
 
     @Test(
@@ -143,6 +150,20 @@ struct ProcessListTests {
         #expect(order([10: 4.9, 11: 9.0, 12: 0.2, 13: 0.4]) == [11, 10, 12, 13])
         // 13 crosses the 0.5-point floor: it moves above 12.
         #expect(order([10: 4.9, 11: 9.0, 12: 0.2, 13: 0.7]) == [11, 10, 13, 12])
+    }
+
+    @Test("the CPU step is half a point as shown: on 10 cores, per-core moves under 5 points hold rows in place")
+    func sortHysteresisShownUnits() {
+        let stability = SortStability(cores: 10)
+        func order(_ cpu: [pid_t: Double]) -> [pid_t] {
+            let processes = cpu.keys.sorted().map { Self.process($0, "p\($0)", cpu: cpu[$0]) }
+            return ProcessListing(processes: processes, mode: .flat, sort: .cpuDescending, stability: stability).roots
+        }
+        #expect(order([10: 2.0, 11: 0.0]) == [10, 11])
+        // 0.0 → 4.0 per core is 0.4 shown points: no move.
+        #expect(order([10: 2.0, 11: 4.0]) == [10, 11])
+        // 6 per core is 0.6 shown points above 11's shown 0: it moves up.
+        #expect(order([10: 2.0, 11: 6.0]) == [11, 10])
     }
 
     @Test("stability starts afresh when the sort changes, and keeps other users' missing numbers last")

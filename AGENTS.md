@@ -19,7 +19,7 @@ taskman-macos/
 │   ├── TaskManApp.swift        # SwiftUI App lifecycle with @NSApplicationDelegateAdaptor
 │   ├── AppDelegate.swift       # window control, hotkey handling, activation policy
 │   ├── BenchMode.swift         # TASKMAN_BENCH=1: signposts for scripts/bench.sh
-│   ├── Views/                  # SwiftUI views: Processes, Performance, Startup apps, Details, Settings
+│   ├── Views/                  # SwiftUI views: the window (MainView), menus, search field; later pages and Settings
 │   ├── Tables/                 # NSTableView wrappers (NSViewRepresentable)
 │   ├── Graphs/                 # Canvas-based graphs and sparklines
 │   ├── Hotkey/                 # Carbon RegisterEventHotKey wrapper
@@ -113,6 +113,7 @@ Name branches `ticket-<n>-<short-name>` (for example `ticket-1-scaffold`) and ad
 - `TaskManKit` must not import SwiftUI or AppKit (Foundation, Darwin and IOKit only), so it stays testable and benchmarkable on its own.
 - Ending a task never blocks the UI. Show errors inline.
 - **App shell (decision D3):** SwiftUI `App` lifecycle, with an `@NSApplicationDelegateAdaptor` delegate that owns window control, the hotkey and the activation policy. Tables are `NSTableView` through `NSViewRepresentable`.
+  The window has no toolbar and no `NavigationSplitView` (`MainView`): its content extends under a transparent title bar and draws the search field there itself, beside a SwiftUI `List` sidebar. Measured for P6 on 2026-12-20: a `NavigationSplitView` added 55–80 ms, an AppKit toolbar about 40 ms (an empty one about 17 ms), the `List` nothing; a 960×640 window instead of 900×600 about 14 ms. Put commands for a page (ticket 8's End task) in the page's header row, not in a toolbar.
   Moving to an AppKit `NSWindow` shell needs the maintainer's approval, backed by measured P6/P7 misses or a concrete window-reuse problem in this hybrid.
 - **Other users' processes (decision D1):** they get identity (name, PID, user, path, coalition) but no per-process numbers. The Details page shows "—" (SPEC 4.2).
   Coalition totals appear only on Processes-page rows where SPEC 4.1 allows them. Each tick, check that a single-process row's coalition still has exactly that one process.
@@ -216,4 +217,5 @@ Publisher reads code signatures with the Security framework, which `TaskManKit` 
 - **Ticket 3:** done. Each `Snapshot` carries a `SystemSample` (per-core ticks with P/E kinds, memory breakdown and pressure, physical disk and network counters) and `SystemRates` from the second snapshot on. A3, A4 and A5 pass; P5 includes the system read.
 - **Ticket 4:** done. `Grouping` places each process under its app (responsible pid, then coalition, then bundle path) or in "Background processes" or "macOS" by coalition; fixtures for Safari, Google Chrome, VS Code and Discord pass. Not yet used by the sampler or the app: ticket 6 wires it in.
 - **Ticket 5:** done. The Processes tab, which becomes the Details page in ticket 6 (SPEC 4.0): an `NSTableView` over `ProcessListing` (`Sources/TaskManKit/Processes/ProcessList.swift`), flat or as a tree (View menu), with search above the table. Sampling starts at launch and stops while the window cannot be seen. Each tick re-sorts in about 0.2 ms and redraws only the visible cells whose text changed. P3, P4 and P6 are judged from here on.
+- **Ticket 6:** done. The window follows SPEC 4.0: sidebar pages (Performance and Startup apps are placeholders until tickets 7 and 9), the search in the title bar, ⌘1–⌘4 and Ctrl+Tab, Update Speed, Always on Top, type-select, ←/→ and a row menu. The Processes page groups processes with `Grouping` and `GroupListing` (`Sources/TaskManKit/Grouping/GroupList.swift`): coalition totals for a group whose coalition is its alone, the heat map in the accent colour, the machine's totals in the headers. CPU is a share of the whole machine on both pages. The running apps are read off the main thread (`LiveModel`), and grouping runs again only when the processes or the apps change. P3 is measured on the Processes page, which reads coalition totals but no thread counts.
 - **Ticket 12:** done. `make bench` writes `bench.json`. P5 and P10 are judged (CI checks P10). P3, P4 and P6 are baselines until ticket 5. P1, P2 and P7 are scripted but pending until ticket 10, which runs them for the first time and empties `ALLOWED_PENDING`.

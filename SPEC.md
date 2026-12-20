@@ -54,7 +54,8 @@ The window follows Windows 11's Task Manager, whose sidebar, toolbar search and 
 
 ### 4.1 Processes page (default view)
 - Lists running apps with their helper and XPC processes grouped underneath, expandable. (T, M)
-- Columns: Name, CPU %, Memory, Disk (read+write/s), Processes (count). Sortable by any column. Preventing sleep (§4.2) can be shown from the header's menu; a group row says Yes when any member does. (M)
+- CPU, on this page and the Details page, is a share of the whole machine, as in Windows: one fully busy core of 11 shows about 9 %, and the rows add up to the total in the header (the maintainer's decision, 2026-12-20). (T)
+- Columns: Name, CPU, Memory, Disk (read+write/s), Processes (count). Sortable by any column. Preventing sleep (§4.2) can be shown from the header's menu; a group row says Yes when any member does. (M)
 - Memory and Disk show values or percentages of the machine's total (right-click → Resource Values, as in Windows). (T for the percentages, M for the menu)
 - Go to Details in a row's menu opens the Details page with that row's process selected and scrolled into view (an app row: its main process). (M)
 - Grouping uses `responsibility_get_pid_responsible_for_pid`, then the process's resource coalition, then bundle path. (T)
@@ -146,7 +147,7 @@ P3 was 1.5 % until ticket 5, when the maintainer raised it to 2.5 %: on the refe
 | ID | Metric | Budget |
 |---|---|---|
 | A1 | Per-process memory vs Activity Monitor's Memory column (`ri_phys_footprint`), for processes owned by the current user | within 1 % |
-| A2 | Per-process CPU % vs `top` over the same interval, for processes owned by the current user | within ±2 percentage points |
+| A2 | Per-process CPU % vs `top` over the same interval, for processes owned by the current user, on `top`'s scale (100 % per core: TaskMan's share of the machine times the number of logical cores) | within ±2 percentage points |
 | A3 | Total CPU % vs `top` | within ±2 percentage points |
 | A4 | P/E core count vs `sysctl hw.perflevel0.logicalcpu` / `hw.perflevel1.logicalcpu` | exact |
 | A5 | Physical memory total vs `sysctl hw.memsize` | exact |

@@ -4,9 +4,10 @@ import Darwin
 /// Owns all sampling (processes, coalitions, the system), off the main thread. Produces one immutable `Snapshot` per tick, only while
 /// someone is iterating `snapshots()`: when the window closes and the UI stops iterating, nothing runs.
 public actor Sampler {
-    public let interval: Duration
+    /// Time between snapshots: View → Update Speed (SPEC 4.0). A change applies from the next tick.
+    public private(set) var interval: Duration
     /// What the visible UI shows; the sampler reads nothing else.
-    public private(set) var needs = SamplingNeeds.everything
+    public private(set) var needs: SamplingNeeds
     /// Whether the last pass read processes. After a pass without them, the next one starts their cache afresh.
     private var processesRead = false
     private let processSampler = ProcessSampler()
@@ -19,12 +20,19 @@ public actor Sampler {
     /// True while the tick loop runs. For tests.
     private(set) var isSampling = false
 
-    public init(interval: Duration = .seconds(1)) {
+    /// - needs: what the first passes read, so a caller need not wait for `setNeeds` before the first snapshot.
+    public init(interval: Duration = .seconds(1), needs: SamplingNeeds = .everything) {
         self.interval = interval
+        self.needs = needs
     }
 
     /// Whether coalition totals passed the startup layout check. When false, `Snapshot.coalitions` is empty.
     public var coalitionTotalsAvailable: Bool { coalitionReader.isAvailable }
+
+    /// Sets the time between snapshots, from the next tick on.
+    public func setInterval(_ interval: Duration) {
+        self.interval = interval
+    }
 
     /// Sets what the next passes read. The UI calls this when the visible tab or its columns change.
     public func setNeeds(_ needs: SamplingNeeds) {
@@ -113,7 +121,7 @@ public struct SamplingNeeds: Sendable, Equatable {
     public enum Coalitions: Sendable, Equatable {
         case none
         case all
-        /// Only these: the coalitions behind the rows the Apps tab shows (SPEC 4.1).
+        /// Only these coalitions' totals.
         case only(Set<UInt64>)
 
         func contains(_ id: UInt64) -> Bool {
@@ -140,6 +148,6 @@ public struct SamplingNeeds: Sendable, Equatable {
 
     /// Everything: the default, and what budget P5 measures.
     public static let everything = SamplingNeeds(processes: true, threadCounts: true, coalitions: .all)
-    /// Only the system numbers, for the Performance tab.
+    /// Only the system numbers, for the Performance page.
     public static let systemOnly = SamplingNeeds(processes: false, threadCounts: false, coalitions: .none)
 }

@@ -8,20 +8,23 @@ import SwiftUI
 struct TaskManApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var model: LiveModel
+    @State private var window: WindowModel
 
     init() {
+        let window = WindowModel()
         // Sampling starts before the window exists, so its first frame can show data (budget P6).
-        let model = LiveModel()
-        model.start()
+        let model = LiveModel(page: window.page)
+        model.setVisible(true)
         _model = State(initialValue: model)
+        _window = State(initialValue: window)
     }
 
     var body: some Scene {
         Window("TaskMan", id: MainWindow.id) {
-            MainView(model: model)
+            MainView(model: model, window: window)
         }
         .defaultSize(width: 900, height: 600)
-        .commands { ViewCommands() }
+        .commands { AppCommands(window: window, model: model) }
     }
 }
 

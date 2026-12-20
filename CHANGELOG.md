@@ -7,6 +7,14 @@ Nothing released yet. Work towards v1.0.0 follows the tickets in
 
 ### Added
 
+- A window laid out like Windows 11's Task Manager: pages in a sidebar (Processes, Performance, Startup apps,
+  Details), the search in the middle of the title bar, ⌘1–⌘4 and Ctrl+Tab between pages, ⌃⌘S to hide the sidebar.
+- Processes page: apps with their helpers grouped underneath, then background processes and macOS, with CPU,
+  memory, disk and process count. Busy cells are tinted in your accent colour, and the column headers show the
+  Mac's totals. Right-click for Go to Details, Show in Finder and Resource Values (values or percentages).
+- CPU is shown as a share of the whole Mac, as in Windows: one busy core of 11 reads about 9 %.
+- View → Update Speed (High, Normal, Low, Paused) and Window → Always on Top, both kept after a relaunch.
+- Type a name to jump to it in a list; ← and → collapse and expand groups.
 - Process list (the Details page from ticket 6): every process with Name, PID, User, CPU %, Memory, Threads and disk read and write rates, updated
   every second and sortable by any column. Other users' processes show "—" where their numbers need the admin
   helper (v1.1).

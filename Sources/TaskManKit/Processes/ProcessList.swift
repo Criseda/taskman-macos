@@ -2,7 +2,7 @@
 import Darwin
 import Foundation
 
-/// The Processes tab's columns (SPEC 4.2).
+/// The Details page's columns (SPEC 4.2).
 public enum ProcessColumn: String, CaseIterable, Sendable {
     case name, pid, user, cpu, memory, threads, diskRead, diskWrite
 
@@ -45,7 +45,7 @@ public enum ProcessListMode: String, Sendable, CaseIterable {
     case flat, tree
 }
 
-/// The rows of the Processes tab for one snapshot: filtered, sorted and, in tree mode, nested by parent pid.
+/// The rows of the Details page for one snapshot: filtered, sorted and, in tree mode, nested by parent pid.
 public struct ProcessListing: Sendable, Equatable {
     /// Top-level rows, in display order. In flat mode, every row.
     public var roots: [pid_t]
@@ -163,58 +163,79 @@ public struct ProcessListing: Sendable, Equatable {
 ///
 /// Used by one table from one thread; changing the sort starts it afresh.
 public final class SortStability {
-    private var sort: ProcessSort?
-    private var shown: [pid_t: Double] = [:]
-    private var rank: [pid_t: Int] = [:]
+    private let order = StableOrder<pid_t>()
+    private let cores: Double
 
-    public init() {}
+    /// - cores: the logical cores CPU % is shown over (SPEC 4.2), so the CPU step is half a point as shown.
+    public init(cores: Int = 1) {
+        self.cores = Double(max(1, cores))
+    }
 
-    /// How far a number may move before its row does: 10 % of it, and at least a floor per column (0.5 CPU
-    /// points, 1 MB, one thread, 4 KB/s).
-    static func step(_ column: ProcessColumn, at value: Double) -> Double {
+    /// How far a number may move before its row does: 10 % of it, and at least a floor per column (half a point
+    /// of CPU as shown, 1 MB, one thread, 4 KB/s). CPU is shown as a share of the machine but sorted per core,
+    /// so its floor is 0.5 × `cores` per-core points: a smaller step moved rows for changes the shown number,
+    /// with its one decimal, did not show.
+    static func step(_ column: ProcessColumn, at value: Double, cores: Double = 1) -> Double {
         let floor: Double =
             switch column {
-            case .cpu: 0.5
+            case .cpu: 0.5 * cores
             case .memory: 1_000_000
             case .threads: 1
             case .diskRead, .diskWrite: 4_000
             case .name, .pid, .user: 0
             }
-        return max(floor, abs(value) * 0.1)
+        return StableOrder<pid_t>.step(floor: floor, at: value)
     }
 
     func sorted(_ processes: [ProcessSample], by sort: ProcessSort, key: (ProcessSample) -> Double) -> [pid_t] {
-        if sort != self.sort {
-            self.sort = sort
+        order.sorted(
+            processes.map { ($0.pid, key($0)) }, sortKey: "\(sort.column.rawValue) \(sort.ascending)",
+            ascending: sort.ascending, step: { [cores] in Self.step(sort.column, at: $0, cores: cores) }, tieBreak: <)
+    }
+}
+
+/// The hysteresis behind `SortStability`, for rows of any kind: each row sorts by a shown key that follows its
+/// number only once the two differ by more than `step`, and rows with equal shown keys keep their previous order.
+final class StableOrder<ID: Hashable> {
+    private var sortKey: String?
+    private var shown: [ID: Double] = [:]
+    private var rank: [ID: Int] = [:]
+
+    /// 10 % of the value, and at least `floor`.
+    static func step(floor: Double, at value: Double) -> Double { max(floor, abs(value) * 0.1) }
+
+    /// The ids by value. Negative values are missing numbers, which never blend with real ones. A new `sortKey`
+    /// (another column or direction) starts afresh; ties after the previous order fall back to `tieBreak`.
+    func sorted(
+        _ entries: [(id: ID, value: Double)], sortKey: String, ascending: Bool, step: (Double) -> Double,
+        tieBreak: (ID, ID) -> Bool = { _, _ in false }
+    ) -> [ID] {
+        if sortKey != self.sortKey {
+            self.sortKey = sortKey
             shown.removeAll()
             rank.removeAll()
         }
-        var next: [pid_t: Double] = [:]
-        next.reserveCapacity(processes.count)
-        var entries: [(key: Double, rank: Int, pid: pid_t)] = []
-        entries.reserveCapacity(processes.count)
-        for p in processes {
-            let value = key(p)
+        var next: [ID: Double] = [:]
+        next.reserveCapacity(entries.count)
+        var keyed: [(key: Double, rank: Int, id: ID)] = []
+        keyed.reserveCapacity(entries.count)
+        for (id, value) in entries {
             var k = value
-            // A missing number (-1) never blends with a real one.
-            if let old = shown[p.pid], (old < 0) == (value < 0), abs(value - old) <= Self.step(sort.column, at: old) {
-                k = old
-            }
-            next[p.pid] = k
-            entries.append((k, rank[p.pid] ?? Int.max, p.pid))
+            if let old = shown[id], (old < 0) == (value < 0), abs(value - old) <= step(old) { k = old }
+            next[id] = k
+            keyed.append((k, rank[id] ?? Int.max, id))
         }
-        let ascending = sort.ascending
-        entries.sort { a, b in
+        keyed.sort { a, b in
             if a.key != b.key { return ascending ? a.key < b.key : a.key > b.key }
             if a.rank != b.rank { return a.rank < b.rank }
-            return a.pid < b.pid
+            return tieBreak(a.id, b.id)
         }
         shown = next
-        var newRank: [pid_t: Int] = [:]
-        newRank.reserveCapacity(entries.count)
-        for (i, e) in entries.enumerated() { newRank[e.pid] = i }
+        var newRank: [ID: Int] = [:]
+        newRank.reserveCapacity(keyed.count)
+        for (i, e) in keyed.enumerated() { newRank[e.id] = i }
         rank = newRank
-        return entries.map(\.pid)
+        return keyed.map(\.id)
     }
 }
 
@@ -226,13 +247,16 @@ public enum ProcessFormat {
     public static let unavailableHelp = "Needs admin helper (v1.1)"
 
     /// The cell text. CPU % and disk rates are blank on a process's first snapshot, before there is an interval.
-    public static func text(_ column: ProcessColumn, of p: ProcessSample, userName: (uid_t) -> String) -> String {
+    /// CPU % is a share of the whole machine, as in Windows (SPEC 4.2): the per-core figure over `cores`.
+    public static func text(
+        _ column: ProcessColumn, of p: ProcessSample, userName: (uid_t) -> String, cores: Int
+    ) -> String {
         if column.needsOwnProcess && p.usage == nil { return unavailable }
         switch column {
         case .name: return p.name
         case .pid: return String(p.pid)
         case .user: return userName(p.uid)
-        case .cpu: return p.rates.map { String(format: "%.1f", $0.cpuPercent) } ?? ""
+        case .cpu: return p.rates.map { String(format: "%.1f", $0.cpuPercent / Double(max(1, cores))) } ?? ""
         case .memory: return memory(p.usage!.footprintBytes)
         case .threads: return p.usage!.threadCount.map(String.init) ?? ""
         case .diskRead: return p.rates.map { rate($0.diskReadBytesPerSecond) } ?? ""
@@ -327,7 +351,7 @@ extension ProcessListing {
 
 /// The table updates that turn one order of rows into another: rows to remove, then moves and inserts, in order.
 /// Rows that only change places keep their views (and are not drawn again) when the table moves them.
-public struct RowMoves: Equatable {
+public struct RowMoves<ID: Hashable>: Equatable {
     public enum Step: Equatable {
         case move(from: Int, to: Int)
         case insert(at: Int)
@@ -340,7 +364,7 @@ public struct RowMoves: Equatable {
 
     /// Nil if the change takes more than `limit` moves and inserts, or there were no rows: reloading the table is
     /// cheaper then.
-    public init?(from old: [pid_t], to new: [pid_t], limit: Int) {
+    public init?(from old: [ID], to new: [ID], limit: Int) {
         guard !old.isEmpty else { return nil }
         let kept = Set(new)
         var removed = IndexSet()
@@ -363,7 +387,7 @@ public struct RowMoves: Equatable {
     }
 
     /// `old` with the steps applied, as the table applies them; `new` stands in for inserted rows.
-    public func apply(to old: [pid_t], inserting new: [pid_t]) -> [pid_t] {
+    public func apply(to old: [ID], inserting new: [ID]) -> [ID] {
         var rows = old.enumerated().filter { !removed.contains($0.offset) }.map(\.element)
         for step in moves {
             switch step {
