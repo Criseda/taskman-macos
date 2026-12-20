@@ -6,8 +6,10 @@ import TaskManKit
 /// The Processes page's table (SPEC 4.1): apps with their helpers, then background processes and macOS, each
 /// group expandable, with CPU, Memory and Disk tinted by load and the machine's totals in their headers (SPEC 4.0).
 ///
-/// Like the Details table it is updated by row, never reloaded whole on a tick, and keeps its selection and scroll
-/// position. Grouping runs again only when the processes or the apps change.
+/// An `NSOutlineView`, as in Finder's and Activity Monitor's lists: the system draws the disclosure triangles and
+/// handles ←, →, ⌥-click and VoiceOver's levels. Like the Details table it is updated by row, never reloaded whole
+/// on a tick (rows move within their section or group), and keeps its selection and scroll position. Grouping runs
+/// again only when the processes or the apps change.
 struct GroupTable: NSViewRepresentable {
     let snapshot: Snapshot?
     /// Nil until the first read of the running apps: until then nothing is shown, rather than every app's
@@ -20,7 +22,7 @@ struct GroupTable: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSScrollView {
         let coordinator = context.coordinator
-        let table = TaskTableView()
+        let table = TaskOutlineView()
         table.headerView = TallHeaderView(frame: NSRect(x: 0, y: 0, width: 0, height: TotalHeaderCell.height))
         for column in GroupColumn.allCases {
             let tableColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(column.rawValue))
@@ -32,6 +34,9 @@ struct GroupTable: NSViewRepresentable {
             tableColumn.sortDescriptorPrototype = NSSortDescriptor(key: column.rawValue, ascending: !column.isNumeric)
             table.addTableColumn(tableColumn)
         }
+        table.outlineTableColumn = table.tableColumns.first
+        table.indentationPerLevel = TableCell.indent
+        table.autoresizesOutlineColumn = false
         table.style = .fullWidth
         // Tinted cells meet with a hairline between columns, as in Windows; no stripes under the tint.
         table.intercellSpacing = NSSize(width: 1, height: 0)
@@ -50,7 +55,6 @@ struct GroupTable: NSViewRepresentable {
         table.delegate = coordinator
         table.target = coordinator
         table.doubleAction = #selector(GroupTableCoordinator.doubleClicked(_:))
-        table.onArrow = { [weak coordinator] expand, row in coordinator?.arrow(expand: expand, row: row) ?? false }
         let rowMenu = NSMenu()
         rowMenu.delegate = coordinator
         table.menu = rowMenu
@@ -83,8 +87,8 @@ extension GroupColumn {
 }
 
 @MainActor
-final class GroupTableCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate {
-    weak var table: NSTableView?
+final class GroupTableCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate, NSMenuDelegate {
+    weak var table: NSOutlineView?
     var goToDetails: (pid_t) -> Void = { _ in }
 
     private var snapshot: Snapshot?
@@ -97,6 +101,13 @@ final class GroupTableCoordinator: NSObject, NSTableViewDataSource, NSTableViewD
     private var groupedApps: [RunningApp] = []
     private var listing: GroupListing?
     private var rows: [GroupRow] = []
+    /// The rows as a tree: sections at the top (key nil), their groups, and the members of expanded groups.
+    private var tree: [GroupRowID?: [GroupRowID]] = [nil: []]
+    private var rowByID: [GroupRowID: GroupRow] = [:]
+    /// The outline's items, one per row id, kept while the row exists: the outline knows rows by object.
+    private var items: [GroupRowID: RowItem] = [:]
+    /// While the outline is made to match the listing's expanded groups, not the user's clicks.
+    private var syncing = false
     private var byPID: [pid_t: ProcessSample] = [:]
     private var format = GroupFormat(cores: 1, totalMemoryBytes: nil, totalDiskBytesPerSecond: nil)
     private var headerTotals: [GroupColumn: String] = [:]
@@ -157,11 +168,26 @@ final class GroupTableCoordinator: NSObject, NSTableViewDataSource, NSTableViewD
             grouping: grouping!, snapshot: snapshot, sort: sort, query: query, expanded: expanded,
             bundleID: query.isEmpty ? { _ in nil } : bundleIDs.id, stability: stability)
         self.listing = listing
-        let old = rows
+        let oldTree = tree
+        let oldRowByID = rowByID
         rows = listing.rows
-        selected = selected.filter { id in rows.contains { $0.id == id } }
+        tree = Self.tree(of: rows)
+        var rowByID: [GroupRowID: GroupRow] = [:]
+        rowByID.reserveCapacity(rows.count)
+        for row in rows { rowByID[row.id] = row }
+        self.rowByID = rowByID
+        items = items.filter { rowByID[$0.key] != nil }
+        selected = selected.filter { rowByID[$0] != nil }
         applyingSelection = true
-        let reloaded = applyOrder(from: old.map(\.id), to: rows.map(\.id))
+        let reloaded = applyTree(from: oldTree)
+        if !reloaded, let table {
+            // The outline asks once whether a row can expand: ask again for a group that gained or lost its
+            // second process.
+            for (id, row) in rowByID where oldRowByID[id].map({ $0.hasChildren != row.hasChildren }) == true {
+                if let item = items[id] { table.reloadItem(item) }
+            }
+        }
+        syncExpansion()
         applyingSelection = false
         if !reloaded { redrawAvailableRows() }
         updateHeaders(snapshot)
@@ -178,26 +204,58 @@ final class GroupTableCoordinator: NSObject, NSTableViewDataSource, NSTableViewD
     private func redrawAvailableRows() {
         guard let table else { return }
         let columns = table.tableColumns.map { GroupColumn(rawValue: $0.identifier.rawValue) }
-        table.enumerateAvailableRowViews { _, row in
-            guard row >= 0, row < self.rows.count else { return }
-            if case .section = self.rows[row].id {
-                if let cell = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? TableCell {
+        table.enumerateAvailableRowViews { _, index in
+            guard let id = (table.item(atRow: index) as? RowItem)?.id, let row = self.rowByID[id] else { return }
+            if case .section = id {
+                if let cell = table.view(atColumn: 0, row: index, makeIfNecessary: false) as? TableCell {
                     self.configureSection(cell, row: row)
                 }
                 return
             }
-            for (index, column) in columns.enumerated() {
-                guard let column, let cell = table.view(atColumn: index, row: row, makeIfNecessary: false) as? TableCell
+            for (column, kind) in columns.enumerated() {
+                guard let kind,
+                    let cell = table.view(atColumn: column, row: index, makeIfNecessary: false) as? TableCell
                 else { continue }
-                self.configure(cell, column: column, row: row)
+                self.configure(cell, column: kind, row: row)
             }
         }
     }
 
-    /// The Details table's way of moving rows (`ProcessTableCoordinator.applyOrder`), by row id.
-    private func applyOrder(from old: [GroupRowID], to new: [GroupRowID]) -> Bool {
-        guard let table, old != new else { return false }
-        guard let steps = RowMoves(from: old, to: new, limit: 200) else {
+    /// The flat rows as a tree: each section's groups follow it, each group's members follow the group.
+    private static func tree(of rows: [GroupRow]) -> [GroupRowID?: [GroupRowID]] {
+        var tree: [GroupRowID?: [GroupRowID]] = [nil: []]
+        var section: GroupRowID?
+        var group: GroupRowID?
+        for row in rows {
+            switch row.id {
+            case .section:
+                tree[nil, default: []].append(row.id)
+                tree[row.id] = []
+                section = row.id
+                group = nil
+            case .group:
+                tree[section, default: []].append(row.id)
+                tree[row.id] = []
+                group = row.id
+            case .member:
+                if let group { tree[group, default: []].append(row.id) }
+            }
+        }
+        return tree
+    }
+
+    private func item(_ id: GroupRowID) -> RowItem {
+        if let item = items[id] { return item }
+        let item = RowItem(id)
+        items[id] = item
+        return item
+    }
+
+    /// Moves, inserts and removes rows within each section and each expanded group, as the Details table does
+    /// for its rows (`ProcessTableCoordinator.applyOrder`). Returns whether the outline was reloaded instead.
+    private func applyTree(from old: [GroupRowID?: [GroupRowID]]) -> Bool {
+        guard let table else { return false }
+        guard !(old[nil] ?? []).isEmpty else {
             table.reloadData()
             return true
         }
@@ -205,15 +263,56 @@ final class GroupTableCoordinator: NSObject, NSTableViewDataSource, NSTableViewD
         NSAnimationContext.current.duration = 0
         defer { NSAnimationContext.endGrouping() }
         table.beginUpdates()
-        if !steps.removed.isEmpty { table.removeRows(at: steps.removed, withAnimation: []) }
-        for step in steps.moves {
-            switch step {
-            case .move(let from, let to): table.moveRow(at: from, to: to)
-            case .insert(let at): table.insertRows(at: [at], withAnimation: [])
-            }
+        apply(old[nil] ?? [], tree[nil] ?? [], in: nil)
+        for parent in tree.keys {
+            // Sections are always open; a group's children are the outline's business only while it is open.
+            guard let parent, let before = old[parent], let after = tree[parent], before != after,
+                let item = items[parent], table.isItemExpanded(item)
+            else { continue }
+            apply(before, after, in: item)
         }
         table.endUpdates()
         return false
+    }
+
+    private func apply(_ old: [GroupRowID], _ new: [GroupRowID], in parent: RowItem?) {
+        guard let table, old != new else { return }
+        guard !old.isEmpty else {
+            table.insertItems(at: IndexSet(new.indices), inParent: parent, withAnimation: [])
+            return
+        }
+        guard let steps = RowMoves(from: old, to: new, limit: 200) else {
+            table.reloadItem(parent, reloadChildren: true)
+            return
+        }
+        if !steps.removed.isEmpty { table.removeItems(at: steps.removed, inParent: parent, withAnimation: []) }
+        for step in steps.moves {
+            switch step {
+            case .move(let from, let to): table.moveItem(at: from, inParent: parent, to: to, inParent: parent)
+            case .insert(let at): table.insertItems(at: [at], inParent: parent, withAnimation: [])
+            }
+        }
+    }
+
+    /// Opens every section, and opens or closes each group as the listing has it: the user's choice, or a search
+    /// that matched some of a group's members.
+    private func syncExpansion() {
+        guard let table else { return }
+        syncing = true
+        defer { syncing = false }
+        for id in tree[nil] ?? [] where !table.isItemExpanded(item(id)) {
+            table.expandItem(item(id))
+        }
+        for row in rows {
+            guard case .group = row.id, let item = items[row.id] else { continue }
+            let open = table.isItemExpanded(item)
+            if row.expanded && !open {
+                table.reloadItem(item, reloadChildren: true)
+                table.expandItem(item)
+            } else if !row.expanded && open {
+                table.collapseItem(item)
+            }
+        }
     }
 
     private func updateHeaders(_ snapshot: Snapshot) {
@@ -223,6 +322,8 @@ final class GroupTableCoordinator: NSObject, NSTableViewDataSource, NSTableViewD
             let total = GroupFormat.headerTotal(column, system: snapshot.system, rates: snapshot.systemRates)
             guard header.totals[tableColumn.identifier] != total else { continue }
             header.totals[tableColumn.identifier] = total
+            // VoiceOver reads the header as "CPU, 12 %", the title then the total shown above it.
+            tableColumn.headerCell.setAccessibilityLabel(total.map { "\(tableColumn.title), \($0)" })
             header.setNeedsDisplay(header.headerRect(ofColumn: index))
         }
     }
@@ -230,8 +331,9 @@ final class GroupTableCoordinator: NSObject, NSTableViewDataSource, NSTableViewD
     private func applySelection() {
         guard let table else { return }
         var indexes = IndexSet()
-        if !selected.isEmpty {
-            for (i, row) in rows.enumerated() where selected.contains(row.id) { indexes.insert(i) }
+        for id in selected {
+            let index = table.row(forItem: items[id])
+            if index >= 0 { indexes.insert(index) }
         }
         guard indexes != table.selectedRowIndexes else { return }
         applyingSelection = true
@@ -241,35 +343,37 @@ final class GroupTableCoordinator: NSObject, NSTableViewDataSource, NSTableViewD
 
     // MARK: Expanding
 
+    /// Opens or closes a group; the outline's notifications update the rows.
     fileprivate func toggle(_ leader: pid_t) {
-        if expanded.remove(leader) == nil { expanded.insert(leader) }
+        guard let table, let item = items[.group(leader)] else { return }
+        if table.isItemExpanded(item) { table.collapseItem(item) } else { table.expandItem(item) }
+    }
+
+    func outlineViewItemDidExpand(_ notification: Notification) {
+        guard !syncing, case .group(let leader)? = (notification.userInfo?["NSObject"] as? RowItem)?.id else { return }
+        expanded.insert(leader)
         refresh()
     }
 
-    /// → expands a group, ← collapses it; ← on a process inside a group selects the group (SPEC 4.0).
-    func arrow(expand: Bool, row: Int) -> Bool {
-        guard row < rows.count else { return false }
-        switch rows[row].id {
-        case .group(let leader):
-            guard rows[row].hasChildren, rows[row].expanded != expand else { return false }
-            toggle(leader)
-            return true
-        case .member:
-            guard !expand,
-                let parent = rows[..<row].lastIndex(where: { if case .group = $0.id { true } else { false } })
-            else { return false }
-            table?.selectRowIndexes([parent], byExtendingSelection: false)
-            table?.scrollRowToVisible(parent)
-            return true
-        case .section:
-            return false
-        }
+    func outlineViewItemDidCollapse(_ notification: Notification) {
+        guard !syncing, let item = notification.userInfo?["NSObject"] as? RowItem, case .group(let leader) = item.id
+        else { return }
+        expanded.remove(leader)
+        refresh()
+        // The outline keeps a closed item's children; it forgets them here, as the rows no longer have them.
+        table?.reloadItem(item, reloadChildren: true)
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, shouldCollapseItem item: Any) -> Bool {
+        guard case .section = (item as? RowItem)?.id else { return true }
+        return false
     }
 
     /// Double-clicking a group expands or collapses it, as in Windows.
-    @objc func doubleClicked(_ sender: NSTableView) {
-        let row = sender.clickedRow
-        guard row >= 0, row < rows.count, case .group(let leader) = rows[row].id, rows[row].hasChildren else { return }
+    @objc func doubleClicked(_ sender: NSOutlineView) {
+        guard case .group(let leader)? = (sender.item(atRow: sender.clickedRow) as? RowItem)?.id,
+            rowByID[.group(leader)]?.hasChildren == true
+        else { return }
         toggle(leader)
     }
 
@@ -326,7 +430,7 @@ final class GroupTableCoordinator: NSObject, NSTableViewDataSource, NSTableViewD
 
     private func selectedIDs() -> [GroupRowID] {
         guard let table else { return [] }
-        return table.selectedRowIndexes.compactMap { $0 < rows.count ? rows[$0].id : nil }
+        return table.selectedRowIndexes.compactMap { (table.item(atRow: $0) as? RowItem)?.id }
     }
 
     private var iconRedrawPending = false
@@ -350,19 +454,31 @@ final class GroupTableCoordinator: NSObject, NSTableViewDataSource, NSTableViewD
 
     // MARK: Data source and delegate
 
-    func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
+    func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
+        tree[(item as? RowItem)?.id]?.count ?? 0
+    }
 
-    func tableView(_ tableView: NSTableView, isGroupRow row: Int) -> Bool {
-        guard row < rows.count, case .section = rows[row].id else { return false }
+    func outlineView(_ outlineView: NSOutlineView, child index: Int, ofItem item: Any?) -> Any {
+        self.item(tree[(item as? RowItem)?.id]![index])
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, isItemExpandable item: Any) -> Bool {
+        guard let id = (item as? RowItem)?.id else { return false }
+        if case .section = id { return true }
+        return rowByID[id]?.hasChildren ?? false
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, isGroupItem item: Any) -> Bool {
+        guard case .section = (item as? RowItem)?.id else { return false }
         return true
     }
 
-    func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool {
-        !self.tableView(tableView, isGroupRow: row)
+    func outlineView(_ outlineView: NSOutlineView, shouldSelectItem item: Any) -> Bool {
+        !self.outlineView(outlineView, isGroupItem: item)
     }
 
-    func tableView(_ tableView: NSTableView, sortDescriptorsDidChange oldDescriptors: [NSSortDescriptor]) {
-        adoptSort(from: tableView)
+    func outlineView(_ outlineView: NSOutlineView, sortDescriptorsDidChange oldDescriptors: [NSSortDescriptor]) {
+        adoptSort(from: outlineView)
         refresh()
     }
 
@@ -373,52 +489,48 @@ final class GroupTableCoordinator: NSObject, NSTableViewDataSource, NSTableViewD
         sort = GroupSort(column: column, ascending: descriptor.ascending)
     }
 
-    func tableViewSelectionDidChange(_ notification: Notification) {
+    func outlineViewSelectionDidChange(_ notification: Notification) {
         guard !applyingSelection, let table else { return }
-        selected = Set(table.selectedRowIndexes.compactMap { $0 < rows.count ? rows[$0].id : nil })
+        selected = Set(table.selectedRowIndexes.compactMap { (table.item(atRow: $0) as? RowItem)?.id })
     }
 
-    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        guard row < rows.count else { return nil }
-        if case .section = rows[row].id {
+    func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
+        guard let id = (item as? RowItem)?.id, let row = rowByID[id] else { return nil }
+        if case .section = id {
             let cell =
-                tableView.makeView(withIdentifier: Self.sectionID, owner: nil) as? TableCell
+                outlineView.makeView(withIdentifier: Self.sectionID, owner: nil) as? TableCell
                 ?? TableCell(identifier: Self.sectionID.rawValue, numeric: false)
             configureSection(cell, row: row)
             return cell
         }
         guard let tableColumn, let column = GroupColumn(rawValue: tableColumn.identifier.rawValue) else { return nil }
         let cell =
-            tableView.makeView(withIdentifier: tableColumn.identifier, owner: nil) as? TableCell ?? makeCell(column)
+            outlineView.makeView(withIdentifier: tableColumn.identifier, owner: nil) as? TableCell
+            ?? TableCell(identifier: column.rawValue, numeric: column.isNumeric)
         configure(cell, column: column, row: row)
         return cell
     }
 
     private static let sectionID = NSUserInterfaceItemIdentifier("section")
 
-    private func makeCell(_ column: GroupColumn) -> TableCell {
-        let cell = TableCell(identifier: column.rawValue, numeric: column.isNumeric)
-        cell.onToggle = { [weak self] leader in self?.toggle(leader) }
-        return cell
-    }
-
-    func tableView(_ tableView: NSTableView, typeSelectStringFor tableColumn: NSTableColumn?, row: Int) -> String? {
-        guard row < rows.count else { return nil }
-        switch rows[row].id {
+    func outlineView(_ outlineView: NSOutlineView, typeSelectStringFor tableColumn: NSTableColumn?, item: Any)
+        -> String?
+    {
+        guard let id = (item as? RowItem)?.id else { return nil }
+        switch id {
         case .group(let leader): return listing?.groups[leader]?.name
         case .member(let pid): return byPID[pid]?.name
         case .section: return nil
         }
     }
 
-    private func configureSection(_ cell: TableCell, row: Int) {
-        guard case .section(let section) = rows[row].id else { return }
+    private func configureSection(_ cell: TableCell, row: GroupRow) {
+        guard case .section(let section) = row.id else { return }
         cell.show("\(section.title) (\(listing?.sectionCounts[section] ?? 0))", bold: true)
     }
 
-    private func configure(_ cell: TableCell, column: GroupColumn, row: Int) {
-        guard row < rows.count, let listing else { return }
-        let r = rows[row]
+    private func configure(_ cell: TableCell, column: GroupColumn, row r: GroupRow) {
+        guard let listing else { return }
         let values: GroupValues
         let name: String
         switch r.id {
@@ -428,8 +540,6 @@ final class GroupTableCoordinator: NSObject, NSTableViewDataSource, NSTableViewD
             values = v
             name = GroupFormat.name(group.name, count: v.processCount)
             if column == .name {
-                cell.key = leader
-                cell.showTree(disclosable: true, depth: 0, hasChildren: r.hasChildren, expanded: r.expanded)
                 cell.showIcon(
                     group.app.flatMap { icons.icon(for: $0, then: { [weak self] in self?.iconsLoaded() }) },
                     reserve: group.section == .apps)
@@ -439,8 +549,6 @@ final class GroupTableCoordinator: NSObject, NSTableViewDataSource, NSTableViewD
             values = GroupValues(process: p)
             name = p.name
             if column == .name {
-                cell.key = pid
-                cell.showTree(disclosable: true, depth: 1, hasChildren: false, expanded: false)
                 cell.showIcon(nil)
             }
         }
@@ -529,5 +637,46 @@ final class TotalHeaderCell: NSTableHeaderCell {
         let index = header.column(at: NSPoint(x: cellFrame.midX, y: cellFrame.midY))
         guard index >= 0, index < table.tableColumns.count else { return nil }
         return header.totals[table.tableColumns[index].identifier]
+    }
+}
+
+/// A row of the outline: the outline holds rows by object, so each id keeps one while its row exists.
+final class RowItem: NSObject {
+    let id: GroupRowID
+    init(_ id: GroupRowID) { self.id = id }
+}
+
+/// The Processes page's outline. Section headings sit at the left edge without a triangle, and groups take the
+/// first level, so an app's name lines up with its heading, as in Windows. Right-clicking and the keyboard focus
+/// behave as in the Details table (`TaskTableView`).
+final class TaskOutlineView: NSOutlineView {
+    override func frameOfOutlineCell(atRow row: Int) -> NSRect {
+        guard level(forRow: row) > 0 else { return .zero }
+        var frame = super.frameOfOutlineCell(atRow: row)
+        frame.origin.x -= indentationPerLevel
+        return frame
+    }
+
+    override func frameOfCell(atColumn column: Int, row: Int) -> NSRect {
+        var frame = super.frameOfCell(atColumn: column, row: row)
+        if column == 0, level(forRow: row) > 0 {
+            frame.origin.x -= indentationPerLevel
+            frame.size.width += indentationPerLevel
+        }
+        return frame
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let window, window.initialFirstResponder == nil { window.initialFirstResponder = self }
+    }
+
+    /// A right click on a row outside the selection selects that row first, so the menu acts on what it shows.
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let row = self.row(at: convert(event.locationInWindow, from: nil))
+        if row >= 0 && !selectedRowIndexes.contains(row) {
+            selectRowIndexes([row], byExtendingSelection: false)
+        }
+        return super.menu(for: event)
     }
 }

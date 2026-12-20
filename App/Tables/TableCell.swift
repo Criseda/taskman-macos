@@ -8,7 +8,8 @@ import TaskManKit
 ///
 /// The cell draws its text itself, without an `NSTextField`: a screenful is about 250 cells, and with text fields
 /// filling the first one added about 45 ms to the window's first frame (budget P6). Cells are updated in place
-/// every tick, so an update only redraws a cell whose text, tint or icon changed.
+/// every tick, so an update only redraws a cell whose text, tint or icon changed. For VoiceOver the text is a
+/// static text element, as a text field's would be, made only when an assistive app asks for it.
 final class TableCell: NSTableCellView {
     /// The row's key (a pid), passed to `onToggle` when the disclosure button is clicked.
     var key: Int32 = 0
@@ -63,19 +64,50 @@ final class TableCell: NSTableCellView {
             icon.draw(in: NSRect(x: textX, y: y, width: Self.iconSize, height: Self.iconSize))
         }
         guard !text.isEmpty else { return }
-        let font = numeric ? Self.digits : bold ? Self.boldFont : Self.font
+        let font = font
         let attributes: [NSAttributedString.Key: Any] = [
             .font: font,
             .foregroundColor: selected ? NSColor.alternateSelectedControlTextColor : NSColor.labelColor,
             .paragraphStyle: numeric ? Self.right : Self.left,
         ]
+        (text as NSString).draw(
+            with: textRect(font), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
+            attributes: attributes)
+    }
+
+    private var font: NSFont { numeric ? Self.digits : bold ? Self.boldFont : Self.font }
+
+    private func textRect(_ font: NSFont) -> NSRect {
         let x = textX + (icon == nil && !reserveIcon ? 0 : Self.iconSize + 6)
         let height = ceil(font.ascender - font.descender)
-        let rect = NSRect(
+        return NSRect(
             x: x, y: ((bounds.height - height) / 2).rounded(), width: max(0, bounds.width - x - Self.inset),
             height: height)
-        (text as NSString).draw(
-            with: rect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: attributes)
+    }
+
+    // MARK: Accessibility
+
+    private var textElement: NSAccessibilityElement?
+
+    /// The disclosure button, then the text, as in a standard outline row.
+    override func accessibilityChildren() -> [Any]? {
+        var children: [Any] = []
+        if let disclosure, !disclosure.isHidden {
+            children.append(NSAccessibility.unignoredDescendant(of: disclosure) ?? disclosure)
+        }
+        if !text.isEmpty {
+            let element = textElement ?? NSAccessibilityElement()
+            if textElement == nil {
+                element.setAccessibilityRole(.staticText)
+                element.setAccessibilityParent(self)
+                textElement = element
+            }
+            element.setAccessibilityValue(text)
+            element.setAccessibilityHelp(toolTip)
+            element.setAccessibilityFrameInParentSpace(textRect(font))
+            children.append(element)
+        }
+        return children
     }
 
     override func layout() {

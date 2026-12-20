@@ -78,14 +78,16 @@ The window is marked non-restorable, which keeps AppKit's focus-loss snapshot ou
 
 `make run`, then:
 
-1. The window opens on Processes. The sidebar lists Processes, Performance, Startup apps and Details, in that order; the search field is in the middle of the title bar, level with the window's buttons. The list, not the search field, has the keyboard focus.
+1. The window opens on Processes. The sidebar lists Processes, Performance, Startup apps and Details, in that order; the search field is in the middle of the toolbar, level with the window's buttons. The window opens at 960×640 the first time. The list, not the search field, has the keyboard focus.
 2. ⌘1 to ⌘4 show each page; Ctrl+Tab goes to the next page and Ctrl+Shift+Tab to the previous one, wrapping around.
-3. The ☰ button at the top of the sidebar collapses it to the pages' icons (each name as a tooltip) and expands it again; it stays in the same place either way. ⌃⌘S and View → Collapse Sidebar do the same; quit and relaunch: the choice is kept.
+3. The toolbar's sidebar button hides the sidebar and shows it again; it stays beside the window's buttons either way, as in Notes. ⌃⌘S and View → Hide Sidebar do the same; quit and relaunch: the choice is kept. Narrow the window: the search field shrinks, then becomes a magnifier button that opens it.
 4. Drag the window by the empty part of the title bar: it moves.
 5. On either list, type the first letters of a name: the first row that starts with them is selected. On the Processes page, → expands the selected group, ← collapses it, and ← on a process inside a group selects the group. On the Details page in tree mode the same keys work on parents.
 6. Right-click a row outside the selection: that row is selected and its menu opens. Show in Finder reveals the app (Processes page) or the executable. Select several rows with ⌘-click: Show in Finder reveals them all.
 7. View → Update Speed: High updates twice a second, Low every 4 seconds, Paused stops the numbers changing; quit and relaunch: the choice is kept. Back on Normal, the numbers change every second again.
 8. Window → Always on Top: the window stays above other apps' windows; quit and relaunch: still on.
+9. File → Close (⌘W) closes the window and quits (until ticket 10). The menus carry check marks for the current page, Update Speed, Show Processes as Tree (Details only) and Always on Top.
+10. VoiceOver (⌘F5): on the Processes page it reads the headers with their totals ("CPU, 12 %"), a group as "Safari (14)" with its level and whether it is expanded, and each cell's value; on the Details page each cell. Turn VoiceOver off with ⌘F5.
 
 ### Processes page (§4.1)
 
@@ -94,7 +96,7 @@ The window is marked non-restorable, which keeps AppKit's focus-loss snapshot ou
 1. Three sections in order, each headed with its count: Apps (with their icons), Background processes, macOS. A group's name ends with its process count, as in Windows: "Safari (14)"; a single process has none. Rows are sorted by CPU, highest first, and hold their places while their numbers barely move. Columns keep their widths when the window grows; the spare room stays empty on the right, as in Windows.
 2. CPU, Memory and Disk cells are tinted in the system accent colour, stronger for higher values; change the accent colour in System Settings → Appearance and the tint follows. Selected rows are not tinted. Text stays readable in light and dark mode.
 3. Above the CPU, Memory and Disk headers, the machine's totals: CPU about the same as Activity Monitor's System + User, Memory used % as Activity Monitor's Memory Used over Physical Memory, and disk MB/s.
-4. Each app's row expands (disclosure button, double-click, or →) to its processes: Safari to its WebContent and other helpers. Groups of one process have no disclosure button.
+4. Each app's row expands (disclosure triangle, double-click, or →; ⌥-click also works) to its processes: Safari to its WebContent and other helpers. Groups of one process have no disclosure button.
 5. Right-click → Go to Details on Safari: the Details page opens with Safari's process selected and scrolled into view. With a search that hides it, the search is cleared first.
 6. Right-click → Resource Values → Memory → Percents: Memory shows percentages of the Mac's memory; Disk likewise. The choice is kept after a relaunch.
 7. Type "safari" in the search field: only Safari's group remains, with all its processes. Type "webkit": Safari's group, expanded to the matching processes only.

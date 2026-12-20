@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import AppKit
+import SwiftUI
+
+/// The main window (SPEC 4.0), built in AppKit as a standard Mac window such as Notes': a sidebar of pages in a
+/// split view, and a toolbar with the sidebar button, the page's title and the search field, centred where
+/// Windows 11 has it. The sidebar and the pages are SwiftUI views.
+///
+/// AppKit rather than SwiftUI's `NavigationSplitView` and `.searchable` for budget P6 (maintainer's approval,
+/// 2026-12-20): measured on mains power, the SwiftUI window reached its first frame in 417 ms, against 320 ms for
+/// the same pages without a sidebar split view or toolbar.
+@MainActor
+final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearchFieldDelegate {
+    private let windowModel: WindowModel
+    private let model: LiveModel
+    private let splitViewController = NSSplitViewController()
+    private weak var searchField: NSSearchField?
+
+    private static let searchItem = NSToolbarItem.Identifier("search")
+
+    init(windowModel: WindowModel, model: LiveModel) {
+        self.windowModel = windowModel
+        self.model = model
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 960, height: 640),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            backing: .buffered, defer: true)
+        window.minSize = NSSize(width: 720, height: 420)
+        window.toolbarStyle = .unified
+        // See `AppDelegate`: a restorable window keeps a snapshot of its pixels in memory (budget P4).
+        window.isRestorable = false
+        window.isReleasedWhenClosed = false
+        super.init(window: window)
+
+        let sidebar = NSSplitViewItem(
+            sidebarWithViewController: NSHostingController(rootView: SidebarView(window: windowModel)))
+        sidebar.minimumThickness = 160
+        sidebar.maximumThickness = 260
+        sidebar.canCollapse = true
+        let page = NSSplitViewItem(
+            viewController: NSHostingController(rootView: PageView(model: model, window: windowModel)))
+        splitViewController.addSplitViewItem(sidebar)
+        splitViewController.addSplitViewItem(page)
+        // Keeps the sidebar's width and whether it is shown after a relaunch.
+        splitViewController.splitView.autosaveName = "main"
+        window.contentViewController = splitViewController
+        window.setContentSize(NSSize(width: 960, height: 640))
+
+        let toolbar = NSToolbar(identifier: "main")
+        toolbar.delegate = self
+        toolbar.displayMode = .iconOnly
+        toolbar.allowsUserCustomization = false
+        toolbar.centeredItemIdentifiers = [Self.searchItem]
+        window.toolbar = toolbar
+
+        window.setFrameAutosaveName("main")
+        if !window.setFrameUsingName("main") { window.center() }
+        follow()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    /// Keeps the title, the search text and the window level in step with the model.
+    private func follow() {
+        withObservationTracking {
+            window?.title = windowModel.page.title
+            if let searchField, searchField.stringValue != windowModel.query {
+                searchField.stringValue = windowModel.query
+            }
+            let level: NSWindow.Level = windowModel.alwaysOnTop ? .floating : .normal
+            if window?.level != level { window?.level = level }
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.follow() }
+        }
+    }
+
+    // MARK: Toolbar
+
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        [.toggleSidebar, .sidebarTrackingSeparator, .flexibleSpace, Self.searchItem, .flexibleSpace]
+    }
+
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        toolbarDefaultItemIdentifiers(toolbar)
+    }
+
+    func toolbar(
+        _ toolbar: NSToolbar, itemForItemIdentifier identifier: NSToolbarItem.Identifier,
+        willBeInsertedIntoToolbar flag: Bool
+    ) -> NSToolbarItem? {
+        guard identifier == Self.searchItem else { return nil }
+        let item = NSSearchToolbarItem(itemIdentifier: identifier)
+        item.preferredWidthForSearchField = 360
+        let field = item.searchField
+        field.placeholderString = "Type a name, PID or bundle ID to search"
+        field.sendsSearchStringImmediately = true
+        field.delegate = self
+        // The clear button and Escape change the text without a text-change notification; they send the action.
+        field.target = self
+        field.action = #selector(searched(_:))
+        field.stringValue = windowModel.query
+        searchField = field
+        return item
+    }
+
+    // MARK: Search
+
+    func controlTextDidChange(_ notification: Notification) {
+        guard let field = notification.object as? NSSearchField else { return }
+        searched(field)
+    }
+
+    @objc private func searched(_ field: NSSearchField) {
+        if windowModel.query != field.stringValue { windowModel.query = field.stringValue }
+    }
+
+    /// Edit → Find (⌘F).
+    func focusSearch() {
+        guard let searchField else { return }
+        window?.makeFirstResponder(searchField)
+    }
+}

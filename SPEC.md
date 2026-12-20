@@ -42,10 +42,11 @@ Each criterion must be covered by an automated test (T) or a scripted manual che
 
 ### 4.0 Window and keys: familiar to Windows Task Manager users
 The window follows Windows 11's Task Manager, whose sidebar, toolbar search and command bar map onto a Mac window's sidebar and toolbar. A Windows habit should do the same thing here; the Mac way works too.
-- Pages in a sidebar, in Windows 11's order: Processes, Performance, Startup apps, Details. The ☰ button at the top of the sidebar collapses it to the pages' icons and back, as in Windows 11 (also View → Collapse Sidebar, ⌃⌘S). TaskMan opens on Processes. (M)
+- Pages in a sidebar, in Windows 11's order: Processes, Performance, Startup apps, Details. The sidebar hides and shows with the toolbar's sidebar button, as in Notes and Finder (also View → Hide Sidebar, ⌃⌘S). TaskMan opens on Processes. (M)
 - Ctrl+Tab and Ctrl+Shift+Tab go to the next and previous page; ⌘1 to ⌘4 go to a page. (M)
 - One search field in the toolbar filters the page's list as you type; ⌘F focuses it and Escape clears it. (M)
 - In lists, typing a name selects the first row that starts with it, ←/→ collapse and expand a group, and the right mouse button opens the row's menu. (M)
+- Every list, header and control can be read and used with VoiceOver: each cell's text, each header with its total, and the Processes page's groups as an outline with levels. (M)
 - Heat map on the Processes page: each CPU, Memory and Disk cell is tinted by its share of the machine's total, in one hue, the system accent colour, stronger for higher values; the text stays readable in light and dark mode. Each of these column headers shows the machine's total above its name (for example "23 %" over "CPU"). The Details page has no tint, as in Windows. (T for the share-to-tint steps, M for the look)
 - A row's menu has Show in Finder (Windows' "Open file location") besides the actions of §4.5. (M)
 - Several rows can be selected at once; the row's menu and §4.5's actions then apply to all of them. (M)
