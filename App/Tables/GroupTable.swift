@@ -588,7 +588,11 @@ private struct SendableImage: @unchecked Sendable {
     init(_ image: NSImage) { self.image = image }
 }
 
-/// A header tall enough for two lines, holding each column's total (SPEC 4.0).
+/// A header tall enough for two lines, holding each column's total (SPEC 4.0), drawn as one block as in Windows:
+/// dividers the full height between columns, a line along the bottom, the totals lined up with the numbers below.
+///
+/// It draws itself rather than through `NSTableHeaderView`, which lays out its dividers and bottom line for its own
+/// height: in a taller header the line ran through the middle and the dividers were short marks (2026-12-20).
 final class TallHeaderView: NSTableHeaderView {
     /// The machine's total above each column that has one, by column identifier.
     var totals: [NSUserInterfaceItemIdentifier: String] = [:]
@@ -596,47 +600,71 @@ final class TallHeaderView: NSTableHeaderView {
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(NSSize(width: newSize.width, height: TotalHeaderCell.height))
     }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let table = tableView else { return }
+        let sort = table.sortDescriptors.first
+        NSColor.separatorColor.setFill()
+        for (index, column) in table.tableColumns.enumerated() {
+            let rect = headerRect(ofColumn: index)
+            guard rect.intersects(dirtyRect) else { continue }
+            // On the gap between the rows' cells (the table's intercell spacing), so it meets the tinted columns.
+            NSRect(x: rect.maxX - 1, y: 0, width: 1, height: bounds.height).fill()
+            guard let cell = column.headerCell as? TotalHeaderCell else { continue }
+            let ascending = sort?.key == column.identifier.rawValue ? sort?.ascending : nil
+            cell.draw(in: rect, total: totals[column.identifier], sortedAscending: ascending, view: self)
+            NSColor.separatorColor.setFill()
+        }
+        NSRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1).fill()
+    }
 }
 
 /// A column header with the machine's total above the column's name, as in Windows (SPEC 4.0).
 ///
-/// The cell stores nothing of its own: AppKit copies header cells byte for byte (to draw the header beyond the last
-/// column, for one), which does not retain a Swift property, and reading a String kept in the cell then crashed
-/// (2026-12-20). The total comes from the header view, by the column under the cell; beyond the last column there
-/// is none.
+/// The cell stores nothing of its own: AppKit copies header cells byte for byte, which does not retain a Swift
+/// property, and reading a String kept in the cell then crashed (2026-12-20). `TallHeaderView` passes the total in.
 final class TotalHeaderCell: NSTableHeaderCell {
-    static let height: CGFloat = 38
+    static let height: CGFloat = 40
 
     private static let totalFont = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .semibold)
     private static let titleFont = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
 
-    override func drawInterior(withFrame cellFrame: NSRect, in controlView: NSView) {
+    /// The total on the first line and the title on the second, inset as the rows' text is, so a right-aligned
+    /// total ends where the numbers below it end. The sort indicator goes at the end of the title line.
+    func draw(in rect: NSRect, total: String?, sortedAscending: Bool?, view: NSView) {
         let style = NSMutableParagraphStyle()
         style.alignment = alignment
         style.lineBreakMode = .byTruncatingTail
-        // AppKit passes a one-line strip in the middle; the two lines use the header's whole height, with room for
-        // the sort indicator on the right.
-        let full = NSRect(x: cellFrame.minX, y: 0, width: cellFrame.width, height: controlView.bounds.height)
-        let frame = full.insetBy(dx: 5, dy: 4).divided(atDistance: 12, from: .maxXEdge).remainder
-        let half = frame.height / 2
-        if let total = Self.total(at: cellFrame, in: controlView) {
+        // The rows' cells end 1 pt before the column does (the intercell spacing) and inset their text 4 pt.
+        let inner = NSRect(
+            x: rect.minX + TableCell.inset, y: 0, width: rect.width - 1 - 2 * TableCell.inset,
+            height: rect.height - 1)
+        let totalHeight = ceil(Self.totalFont.ascender - Self.totalFont.descender)
+        let titleHeight = ceil(Self.titleFont.ascender - Self.titleFont.descender)
+        let top = ((inner.height - totalHeight - titleHeight) / 2).rounded()
+        if let total {
             (total as NSString).draw(
-                in: NSRect(x: frame.minX, y: frame.minY, width: frame.width, height: half),
+                in: NSRect(x: inner.minX, y: top, width: inner.width, height: totalHeight),
                 withAttributes: [.font: Self.totalFont, .foregroundColor: NSColor.labelColor, .paragraphStyle: style])
         }
+        var titleLine = NSRect(x: inner.minX, y: top + totalHeight, width: inner.width, height: titleHeight)
+        if let sortedAscending {
+            let indicator = sortIndicatorRect(forBounds: titleLine)
+            drawSortIndicator(withFrame: titleLine, in: view, ascending: sortedAscending, priority: 0)
+            titleLine.size.width = max(0, indicator.minX - 3 - titleLine.minX)
+        }
         (stringValue as NSString).draw(
-            in: NSRect(x: frame.minX, y: frame.minY + half + 1, width: frame.width, height: half),
+            in: titleLine,
             withAttributes: [
                 .font: Self.titleFont, .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: style,
             ])
     }
 
-    /// The total of the column this cell is drawn for, if it has one.
-    private static func total(at cellFrame: NSRect, in controlView: NSView) -> String? {
-        guard let header = controlView as? TallHeaderView, let table = header.tableView else { return nil }
-        let index = header.column(at: NSPoint(x: cellFrame.midX, y: cellFrame.midY))
-        guard index >= 0, index < table.tableColumns.count else { return nil }
-        return header.totals[table.tableColumns[index].identifier]
+    /// When AppKit draws the cell itself (the image of a column being dragged), the title alone.
+    override func drawInterior(withFrame cellFrame: NSRect, in controlView: NSView) {
+        draw(
+            in: NSRect(x: cellFrame.minX, y: 0, width: cellFrame.width, height: Self.height), total: nil,
+            sortedAscending: nil, view: controlView)
     }
 }
 
