@@ -20,7 +20,7 @@ enum BenchMode {
     /// Whether the window shows sampled data and calls `dataRendered()`. While false, the script records P3, P4
     /// and P6 as baselines and does not wait for `firstData`. Ticket 5 sets it to true with its first call to
     /// `dataRendered()`.
-    static let rendersData = false
+    static let rendersData = true
 
     private static let signposter = OSSignposter(subsystem: "io.github.criseda.taskman", category: "bench")
     private static var closeSignal: DispatchSourceSignal?

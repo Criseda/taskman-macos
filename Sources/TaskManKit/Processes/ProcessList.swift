@@ -1,0 +1,376 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import Darwin
+import Foundation
+
+/// The Processes tab's columns (SPEC 4.2).
+public enum ProcessColumn: String, CaseIterable, Sendable {
+    case name, pid, user, cpu, memory, threads, diskRead, diskWrite
+
+    public var title: String {
+        switch self {
+        case .name: "Name"
+        case .pid: "PID"
+        case .user: "User"
+        case .cpu: "CPU %"
+        case .memory: "Memory"
+        case .threads: "Threads"
+        case .diskRead: "Disk read/s"
+        case .diskWrite: "Disk write/s"
+        }
+    }
+
+    /// Numbers are right-aligned and sort largest first by default.
+    public var isNumeric: Bool { self != .name && self != .user }
+
+    /// Columns macOS gives only for the current user's processes: "—" for other users' (SPEC 4.2, decision D1).
+    public var needsOwnProcess: Bool { [.cpu, .memory, .threads, .diskRead, .diskWrite].contains(self) }
+}
+
+/// A column and a direction.
+public struct ProcessSort: Sendable, Equatable {
+    public var column: ProcessColumn
+    public var ascending: Bool
+
+    public init(column: ProcessColumn, ascending: Bool) {
+        self.column = column
+        self.ascending = ascending
+    }
+
+    /// Activity Monitor's default: busiest first.
+    public static let cpuDescending = ProcessSort(column: .cpu, ascending: false)
+}
+
+/// Flat list, or tree by parent pid (SPEC 4.2).
+public enum ProcessListMode: String, Sendable, CaseIterable {
+    case flat, tree
+}
+
+/// The rows of the Processes tab for one snapshot: filtered, sorted and, in tree mode, nested by parent pid.
+public struct ProcessListing: Sendable, Equatable {
+    /// Top-level rows, in display order. In flat mode, every row.
+    public var roots: [pid_t]
+    /// Children by parent pid, in display order. Empty in flat mode.
+    public var children: [pid_t: [pid_t]]
+
+    /// Builds the listing.
+    /// - query: matched against the name, the PID and the bundle ID, ignoring case (SPEC 4.2). In tree mode the
+    ///   ancestors of each match stay, so every match can be reached.
+    /// - bundleID: the bundle ID of a process, or nil; asked only while there is a query.
+    /// - stability: kept from one snapshot to the next, it holds rows in place while their numbers barely move.
+    public init(
+        processes: [ProcessSample], mode: ProcessListMode, sort: ProcessSort, query: String = "",
+        userName: (uid_t) -> String = UserNames.shared.name,
+        bundleID: (ProcessSample) -> String? = { _ in nil },
+        stability: SortStability? = nil
+    ) {
+        let query = query.trimmingCharacters(in: .whitespaces)
+        // Parent by pid: only the tree and a search need it.
+        var parentOf: [pid_t: pid_t] = [:]
+        if mode == .tree || !query.isEmpty {
+            parentOf.reserveCapacity(processes.count)
+            for p in processes { parentOf[p.pid] = p.ppid }
+        }
+
+        var shown: Set<pid_t>?  // nil: every process
+        if !query.isEmpty {
+            var matches = Set<pid_t>()
+            for p in processes where Self.matches(p, query: query, bundleID: bundleID) {
+                matches.insert(p.pid)
+                guard mode == .tree else { continue }
+                // Stops at a row already shown, which also ends the chain at kernel_task, its own parent.
+                var parent = p.ppid
+                while let up = parentOf[parent], matches.insert(parent).inserted { parent = up }
+            }
+            shown = matches
+        }
+
+        // One sort for both modes: appending children in this order keeps every sibling list sorted.
+        let ordered = Self.sorted(
+            shown.map { set in processes.filter { set.contains($0.pid) } } ?? processes, by: sort, userName: userName,
+            stability: stability)
+        switch mode {
+        case .flat:
+            roots = ordered
+            children = [:]
+        case .tree:
+            var top: [pid_t] = []
+            var kids: [pid_t: [pid_t]] = [:]
+            for pid in ordered {
+                let parent = parentOf[pid]!
+                let parentShown = parentOf[parent] != nil && (shown?.contains(parent) ?? true)
+                if parent != pid && parentShown { kids[parent, default: []].append(pid) } else { top.append(pid) }
+            }
+            roots = top
+            children = kids
+        }
+    }
+
+    /// True when the process's name, PID or bundle ID contains `query`, ignoring case.
+    public static func matches(_ p: ProcessSample, query: String, bundleID: (ProcessSample) -> String?) -> Bool {
+        if query.isEmpty { return true }
+        if p.name.localizedStandardContains(query) || String(p.pid).contains(query) { return true }
+        return bundleID(p)?.localizedStandardContains(query) ?? false
+    }
+
+    /// The pids in `sort`'s order. Each key is computed once, then plain tuples are sorted: comparing through
+    /// closures and lookups took 1.6 ms for 1,000 processes. Missing numbers (other users' processes) count as
+    /// lowest, and ties fall back to the pid, so rows with equal values keep their places from tick to tick.
+    static func sorted(
+        _ processes: [ProcessSample], by sort: ProcessSort, userName: (uid_t) -> String,
+        stability: SortStability? = nil
+    ) -> [pid_t] {
+        if let stability, let key = Self.number(sort.column) {
+            return stability.sorted(processes, by: sort, key: key)
+        }
+        func keyed<K: Comparable>(_ key: (ProcessSample) -> K) -> [pid_t] {
+            var pairs = processes.map { (key($0), $0.pid) }
+            let ascending = sort.ascending
+            pairs.sort { a, b in a.0 == b.0 ? a.1 < b.1 : (ascending ? a.0 < b.0 : a.0 > b.0) }
+            return pairs.map(\.1)
+        }
+        switch sort.column {
+        case .name: return keyed { $0.name.lowercased() }
+        case .pid: return keyed(\.pid)
+        case .user:
+            var names: [uid_t: String] = [:]
+            return keyed { p in
+                if let name = names[p.uid] { return name }
+                let name = userName(p.uid).lowercased()
+                names[p.uid] = name
+                return name
+            }
+        case .cpu, .memory, .threads, .diskRead, .diskWrite: return keyed(Self.number(sort.column)!)
+        }
+    }
+
+    /// The sort key of a numeric column. Missing numbers (other users' processes) are -1, below every real one.
+    static func number(_ column: ProcessColumn) -> ((ProcessSample) -> Double)? {
+        switch column {
+        case .name, .pid, .user: nil
+        case .cpu: { $0.usage == nil ? -1 : $0.rates?.cpuPercent ?? 0 }
+        case .memory: { $0.usage.map { Double($0.footprintBytes) } ?? -1 }
+        case .threads: { $0.usage?.threadCount.map(Double.init) ?? -1 }
+        case .diskRead: { $0.usage == nil ? -1 : $0.rates?.diskReadBytesPerSecond ?? 0 }
+        case .diskWrite: { $0.usage == nil ? -1 : $0.rates?.diskWriteBytesPerSecond ?? 0 }
+        }
+    }
+}
+
+/// Holds rows in place while their numbers barely move, so a list sorted by CPU % does not reshuffle every
+/// second: each process sorts by a shown key that follows its number only once the two differ by more than a
+/// small step (hysteresis), and processes with equal shown keys keep their previous order. Rows then move only
+/// when a number really changed, and an unchanged order costs the table no work.
+///
+/// Used by one table from one thread; changing the sort starts it afresh.
+public final class SortStability {
+    private var sort: ProcessSort?
+    private var shown: [pid_t: Double] = [:]
+    private var rank: [pid_t: Int] = [:]
+
+    public init() {}
+
+    /// How far a number may move before its row does: 10 % of it, and at least a floor per column (0.5 CPU
+    /// points, 1 MB, one thread, 4 KB/s).
+    static func step(_ column: ProcessColumn, at value: Double) -> Double {
+        let floor: Double =
+            switch column {
+            case .cpu: 0.5
+            case .memory: 1_000_000
+            case .threads: 1
+            case .diskRead, .diskWrite: 4_000
+            case .name, .pid, .user: 0
+            }
+        return max(floor, abs(value) * 0.1)
+    }
+
+    func sorted(_ processes: [ProcessSample], by sort: ProcessSort, key: (ProcessSample) -> Double) -> [pid_t] {
+        if sort != self.sort {
+            self.sort = sort
+            shown.removeAll()
+            rank.removeAll()
+        }
+        var next: [pid_t: Double] = [:]
+        next.reserveCapacity(processes.count)
+        var entries: [(key: Double, rank: Int, pid: pid_t)] = []
+        entries.reserveCapacity(processes.count)
+        for p in processes {
+            let value = key(p)
+            var k = value
+            // A missing number (-1) never blends with a real one.
+            if let old = shown[p.pid], (old < 0) == (value < 0), abs(value - old) <= Self.step(sort.column, at: old) {
+                k = old
+            }
+            next[p.pid] = k
+            entries.append((k, rank[p.pid] ?? Int.max, p.pid))
+        }
+        let ascending = sort.ascending
+        entries.sort { a, b in
+            if a.key != b.key { return ascending ? a.key < b.key : a.key > b.key }
+            if a.rank != b.rank { return a.rank < b.rank }
+            return a.pid < b.pid
+        }
+        shown = next
+        var newRank: [pid_t: Int] = [:]
+        newRank.reserveCapacity(entries.count)
+        for (i, e) in entries.enumerated() { newRank[e.pid] = i }
+        rank = newRank
+        return entries.map(\.pid)
+    }
+}
+
+/// The text each cell shows.
+public enum ProcessFormat {
+    /// Shown for numbers macOS gives only to a privileged helper (SPEC 4.2).
+    public static let unavailable = "—"
+    /// The tooltip on `unavailable` (SPEC 4.2).
+    public static let unavailableHelp = "Needs admin helper (v1.1)"
+
+    /// The cell text. CPU % and disk rates are blank on a process's first snapshot, before there is an interval.
+    public static func text(_ column: ProcessColumn, of p: ProcessSample, userName: (uid_t) -> String) -> String {
+        if column.needsOwnProcess && p.usage == nil { return unavailable }
+        switch column {
+        case .name: return p.name
+        case .pid: return String(p.pid)
+        case .user: return userName(p.uid)
+        case .cpu: return p.rates.map { String(format: "%.1f", $0.cpuPercent) } ?? ""
+        case .memory: return memory(p.usage!.footprintBytes)
+        case .threads: return p.usage!.threadCount.map(String.init) ?? ""
+        case .diskRead: return p.rates.map { rate($0.diskReadBytesPerSecond) } ?? ""
+        case .diskWrite: return p.rates.map { rate($0.diskWriteBytesPerSecond) } ?? ""
+        }
+    }
+
+    /// Memory as Activity Monitor writes it: units of 1,024, labelled KB, MB, GB.
+    public static func memory(_ bytes: UInt64) -> String {
+        let b = Double(bytes)
+        if b < 1024 * 1024 { return String(format: "%.0f KB", b / 1024) }
+        if b < 1024 * 1024 * 1024 { return String(format: "%.1f MB", b / 1_048_576) }
+        return String(format: "%.2f GB", b / 1_073_741_824)
+    }
+
+    /// A disk rate in units of 1,000, as Activity Monitor's Disk tab writes them.
+    public static func rate(_ bytesPerSecond: Double) -> String {
+        if bytesPerSecond < 1 { return "0 B/s" }
+        if bytesPerSecond < 1_000 { return String(format: "%.0f B/s", bytesPerSecond) }
+        if bytesPerSecond < 1_000_000 { return String(format: "%.1f KB/s", bytesPerSecond / 1e3) }
+        if bytesPerSecond < 1_000_000_000 { return String(format: "%.1f MB/s", bytesPerSecond / 1e6) }
+        return String(format: "%.2f GB/s", bytesPerSecond / 1e9)
+    }
+}
+
+/// User names by uid, looked up once each.
+public final class UserNames: @unchecked Sendable {
+    public static let shared = UserNames()
+    private let lock = NSLock()
+    private var names: [uid_t: String] = [:]
+
+    public func name(_ uid: uid_t) -> String {
+        lock.lock()
+        defer { lock.unlock() }
+        if let name = names[uid] { return name }
+        var pwd = passwd()
+        var result: UnsafeMutablePointer<passwd>?
+        var buffer = [CChar](repeating: 0, count: 1024)
+        let name =
+            getpwuid_r(uid, &pwd, &buffer, buffer.count, &result) == 0 && result != nil
+            ? String(cString: pwd.pw_name) : String(uid)
+        names[uid] = name
+        return name
+    }
+}
+
+/// The bundle ID of the innermost `.app` bundle an executable is in, read once per bundle.
+public final class BundleIDs {
+    private var byBundle: [Substring: String?] = [:]
+
+    public init() {}
+
+    public func id(of p: ProcessSample) -> String? {
+        guard let path = p.path, let range = path.range(of: ".app/", options: .backwards) else { return nil }
+        let bundle = path[..<range.upperBound].dropLast()
+        if let known = byBundle[bundle] { return known }
+        let id = Bundle(path: String(bundle))?.bundleIdentifier
+        byBundle[bundle] = id
+        return id
+    }
+}
+
+/// One row of the table: in tree mode, a process at its depth under its parents.
+public struct ProcessRow: Sendable, Equatable {
+    public var pid: pid_t
+    public var depth: Int
+    public var hasChildren: Bool
+
+    public init(pid: pid_t, depth: Int = 0, hasChildren: Bool = false) {
+        self.pid = pid
+        self.depth = depth
+        self.hasChildren = hasChildren
+    }
+}
+
+extension ProcessListing {
+    /// The rows in display order. In tree mode: depth first, without the descendants of collapsed rows.
+    public func rows(collapsed: Set<pid_t> = []) -> [ProcessRow] {
+        var rows: [ProcessRow] = []
+        rows.reserveCapacity(roots.count)
+        var stack: [(pid: pid_t, depth: Int)] = roots.reversed().map { ($0, 0) }
+        while let (pid, depth) = stack.popLast() {
+            let kids = children[pid] ?? []
+            rows.append(ProcessRow(pid: pid, depth: depth, hasChildren: !kids.isEmpty))
+            if !collapsed.contains(pid) {
+                for kid in kids.reversed() { stack.append((kid, depth + 1)) }
+            }
+        }
+        return rows
+    }
+}
+
+/// The table updates that turn one order of rows into another: rows to remove, then moves and inserts, in order.
+/// Rows that only change places keep their views (and are not drawn again) when the table moves them.
+public struct RowMoves: Equatable {
+    public enum Step: Equatable {
+        case move(from: Int, to: Int)
+        case insert(at: Int)
+    }
+
+    /// Indexes in the old order, removed first.
+    public let removed: IndexSet
+    /// Applied in order after the removal, each to the rows as the step before left them.
+    public let moves: [Step]
+
+    /// Nil if the change takes more than `limit` moves and inserts, or there were no rows: reloading the table is
+    /// cheaper then.
+    public init?(from old: [pid_t], to new: [pid_t], limit: Int) {
+        guard !old.isEmpty else { return nil }
+        let kept = Set(new)
+        var removed = IndexSet()
+        for (i, pid) in old.enumerated() where !kept.contains(pid) { removed.insert(i) }
+        var current = old.enumerated().filter { !removed.contains($0.offset) }.map(\.element)
+        var moves: [Step] = []
+        for i in new.indices {
+            if i < current.count && current[i] == new[i] { continue }
+            if moves.count == limit { return nil }
+            if i < current.count, let j = current[(i + 1)...].firstIndex(of: new[i]) {
+                moves.append(.move(from: j, to: i))
+                current.insert(current.remove(at: j), at: i)
+            } else {
+                moves.append(.insert(at: i))
+                current.insert(new[i], at: i)
+            }
+        }
+        self.removed = removed
+        self.moves = moves
+    }
+
+    /// `old` with the steps applied, as the table applies them; `new` stands in for inserted rows.
+    public func apply(to old: [pid_t], inserting new: [pid_t]) -> [pid_t] {
+        var rows = old.enumerated().filter { !removed.contains($0.offset) }.map(\.element)
+        for step in moves {
+            switch step {
+            case .move(let from, let to): rows.insert(rows.remove(at: from), at: to)
+            case .insert(let at): rows.insert(new[at], at: at)
+            }
+        }
+        return rows
+    }
+}

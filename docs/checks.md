@@ -22,6 +22,10 @@ Filled in as features land (Phases 1–5).
 | §4.3 | Memory breakdown (App, Wired, Compressed, Cached) agrees with `vm_stat`; pressure with `kern.memorystatus_vm_pressure_level` | T | `SystemTests` "memory breakdown agrees with vm_stat; pressure with sysctl" | pass, 2026-12-18, M3 Pro, macOS 27.3 |
 | §4.3 | Disk totals count physical disks: an uncached 32 MiB write shows up | T (reference machine; skipped on CI runners) | `SystemTests` "disk writes appear in the disk totals" | pass, 2026-12-18, M3 Pro, macOS 27.3 |
 | §4.3 | Network totals count physical interfaces only (no loopback, `utun`, bridges) and equal `netstat -b` | T | `SystemTests` "network counters: physical interfaces only, and the same numbers as netstat" | pass, 2026-12-18, M3 Pro, macOS 27.3 |
+| §4.2 | Other users' processes show "—" for CPU %, Memory, Threads and Disk; the tooltip text is "Needs admin helper (v1.1)" | T | `ProcessListTests` "other users' processes show — …" | pass, 2026-12-18 |
+| §4.2 | Search filters by name, PID or bundle ID as you type | T | `ProcessListTests` "search filters by name, PID or bundle ID, ignoring case", "tree mode nests by parent pid; a search keeps the matches' ancestors" | pass, 2026-12-18 |
+| §4.2 | Sorting by each column; tree rows nest by parent pid and collapse | T | `ProcessListTests` "sorting: …", "tree rows run depth first, …", "a process whose parent is gone is a root in tree mode" | pass, 2026-12-18 |
+| §4.2 | Flat list and tree toggle; the eight columns, sortable; the "—" tooltip on screen; search as you type | M | "Processes tab" below | not run yet |
 | §4.1 (D4) | Coalition memory matches Activity Monitor | M | "Coalitions vs Activity Monitor" below | not run yet |
 | §4.3 | Memory numbers match Activity Monitor's Memory tab | M | "System numbers vs Activity Monitor" below | not run yet |
 | §5 P2, P4 | The window keeps its size and position across launches, though it is not restorable (`AppDelegate`) | M | "Window frame" below | partly: a saved frame is restored at launch, 2026-12-18, M3 Pro, macOS 27.3; saving after a resize not run yet |
@@ -63,9 +67,22 @@ The window is marked non-restorable, which keeps AppKit's focus-loss snapshot ou
 2. Quit with ⌘Q, then `make run` again: the window opens where it was, at the same size.
 3. `defaults read io.github.criseda.taskman "NSWindow Frame main"` shows the new frame.
 
+### Processes tab (§4.2)
+
+`make run`, then:
+
+1. The table lists every process, sorted by CPU %, highest first. Columns: Name, PID, User, CPU %, Memory, Threads, Disk read/s, Disk write/s. The numbers change every second; the selected row and the scroll position stay.
+2. Click each column header: the rows sort by it; click again to reverse. Quit and relaunch: the sort and the column widths and order are kept.
+   Right-click the header: the menu hides and shows each column except Name, and a hidden column stays hidden after a relaunch.
+3. Rows of other users (root, `_windowserver`, …) show "—" in CPU %, Memory, Threads and both Disk columns. Hovering a "—" shows "Needs admin helper (v1.1)".
+4. ⌘F focuses the search field. Typing "safari", a PID, or a bundle ID such as "com.apple.Safari" narrows the list with each key; clearing it brings every row back.
+5. View → Show Processes as Tree (⌥⌘T): processes nest under their parents (`launchd` near the top), each parent with a disclosure button that collapses and expands it. A search in tree mode keeps each match's parents. The choice is kept after a relaunch.
+
 ## Manual records
 
 ### P8 — scrolling 1,000 rows during live updates (Instruments, Hitches)
+
+Method: build the release app (`make build`) and open it, with the Processes tab sorted by CPU % so rows move every second. In Instruments, choose the Animation Hitches template and attach to the running TaskMan. Record for 30 s while scrolling the whole table up and down with the trackpad, fast and slow. Pass: no hitch is reported and no frame in the Frame Lifetimes track takes longer than 16 ms. Record the date, the macOS version, the number of rows and the longest frame.
 
 _Not run yet._
 
