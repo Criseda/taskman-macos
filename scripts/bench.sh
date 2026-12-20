@@ -354,7 +354,9 @@ if wants P3 P4 P1 P2 P7; then
     rm -f "$OUT/p3.txt" "$OUT/p4.txt"
     launches=1
     if wants P3 P4; then launches=$LAUNCHES; fi
-    measured=true
+    # A failed reading stops only its own budget; the launches go on for the other, with the same waits. Only the
+    # app exiting stops them, and then both budgets still unmeasured are missed for that reason.
+    p3_ok=true p4_ok=true p3_why="" p4_why=""
     n=0
     # Each launch: 10 s to settle, then P3's 60 s (or as long a wait), then P4's readings (or as long a wait), so
     # P4 and the background budgets see the same app history in a partial run as in a run of all budgets. The
@@ -363,24 +365,32 @@ if wants P3 P4 P1 P2 P7; then
         n=$((n + 1))
         launch "$LOG"
         sleep 10
-        if wants P3; then
+        if wants P3 && $p3_ok; then
             if v=$(cpu_percent "$app_pid" "$P3_SECONDS"); then
                 echo "$v" >>"$OUT/p3.txt"
                 log "  launch $n: P3 $v %"
             else
-                measured=false
+                p3_ok=false p3_why="its CPU time could not be read in launch $n"
             fi
-        elif wants P4 P1 P2; then
+        elif wants P3 P4 P1 P2; then
             sleep "$P3_SECONDS"
         fi
-        if $measured && wants P4; then
-            if v=$(footprint_median); then echo "$v" >>"$OUT/p4.txt"; else measured=false; fi
-        elif wants P1 P2; then
+        if alive "$app_pid" && wants P4 && $p4_ok; then
+            if v=$(footprint_median); then
+                echo "$v" >>"$OUT/p4.txt"
+            else
+                p4_ok=false p4_why="footprint gave no value in launch $n"
+            fi
+        elif wants P4 P1 P2; then
             sleep 8  # as long as P4's readings take
         fi
-        $measured || break
+        if ! alive "$app_pid"; then
+            if $p3_ok || [[ -z $p3_why ]]; then p3_ok=false p3_why="the app exited in launch $n"; fi
+            if $p4_ok || [[ -z $p4_why ]]; then p4_ok=false p4_why="the app exited in launch $n"; fi
+            break
+        fi
         # Near a threshold, one more batch of launches before judging (rule 3, AGENTS.md).
-        if wants P3 && ((n == LAUNCHES && launches == LAUNCHES)); then
+        if wants P3 && $p3_ok && ((n == LAUNCHES && launches == LAUNCHES)); then
             ref=$($JQ -r '.P3 | if . == null or .baseline or .pending then "" else .value end' <<<"$before")
             median=$(spread 2 <"$OUT/p3.txt" | $JQ .median)
             if awk -v m="$median" -v b="$(budget P3)" -v r="$ref" -v f="$P3_FLOOR" -v near="$NEAR" 'BEGIN {
@@ -396,19 +406,19 @@ if wants P3 P4 P1 P2 P7; then
         sleep 1
     done
     if wants P3; then
-        if $measured; then
+        if $p3_ok; then
             s=$(spread 2 <"$OUT/p3.txt")
             record P3 "$($JQ .median <<<"$s")" "$($JQ -c --argjson j "$(judged)" '{min, max, runs} + $j' <<<"$s")"
         else
-            missed P3 "the app exited, or its CPU time could not be read, in launch $n"
+            missed P3 "$p3_why"
         fi
     fi
     if wants P4; then
-        if $measured; then
+        if $p4_ok; then
             s=$(spread 1 <"$OUT/p4.txt")
             record P4 "$($JQ .median <<<"$s")" "$($JQ -c --argjson j "$(judged)" '{min, max, runs} + $j' <<<"$s")"
         else
-            missed P4 "the app exited, or footprint gave no value, in launch $n"
+            missed P4 "$p4_why"
         fi
     fi
     rm -f "$OUT/p3.txt" "$OUT/p4.txt"
