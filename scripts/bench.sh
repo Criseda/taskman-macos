@@ -39,11 +39,12 @@
 #        rule 3's limit, 3 more launches and the median of all 6.
 #   P4   the same launches, at the end of each one's 60 s (or as long a wait without P3): the median of 5
 #        readings of footprint's phys_footprint, 2 s apart; the median of the launches, with min and max.
-#   P1   in the last launch, window closed (SIGUSR1 in bench mode), after 10 s: as P3 over 60 s.  P2: as P4,
+#   P1   in the last launch, window closed (SIGUSR1 in bench mode), after 10 s: the mean of top's 1 s samples
+#        over 60 s, first two dropped (SPEC.md §5; moving it to CPU time is ticket 10's to propose).  P2: as P4,
 #        after P1 or as long a wait.
 #   P7   5 times: `taskman-bench post-hotkey` → signpost `windowVisible`, with the window closed before each;
 #        median, with the max alongside.
-# The single-quoted $names are jq variables, and `measure` calls cpu_percent:
+# The single-quoted $names are jq variables, and `measure` calls top_cpu and cpu_percent:
 # shellcheck disable=SC2016,SC2329
 set -euo pipefail
 SCRIPT=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
@@ -135,6 +136,12 @@ stats() {
         printf "{\"median\": %.1f, \"max\": %.1f}\n", NR % 2 ? v[(NR + 1) / 2] : (v[NR / 2] + v[NR / 2 + 1]) / 2, v[NR] }'
 }
 
+# top_cpu PID SECONDS: mean %CPU (100 % = one core) over SECONDS one-second samples of top, P1's method
+# (SPEC.md §5). top's first two samples are dropped: the first covers no interval and the second under-reports.
+top_cpu() {
+    top -l $(($2 + 2)) -s 1 -pid "$1" -stats pid,cpu |
+        awk -v pid="$1" '$1 == pid && ++n > 2 { sum += $2; k++ } END { if (!k) exit 1; printf "%.2f", sum / k }'
+}
 # cpu_percent PID SECONDS: the CPU time PID used over the next SECONDS, as a percentage of the time elapsed
 # (100 % = one core): exact, where top's 1 s samples round and drift against the app's 1 s tick.
 # The tool is this checkout's taskman-bench even when main is measured: main's may predate `cputime`.
@@ -441,7 +448,7 @@ if wants P3 P4 P1 P2 P7; then
             # P2 likewise: P1_SECONDS + 10 s after the window closed.
             if wants P1; then
                 log "bench: P1, $P1_SECONDS s with the window closed"
-                measure P1 cputime '{}' cpu_percent "$app_pid" "$P1_SECONDS"
+                measure P1 top '{}' top_cpu "$app_pid" "$P1_SECONDS"
             elif wants P2; then
                 sleep "$P1_SECONDS"
             fi
