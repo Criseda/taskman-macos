@@ -10,10 +10,10 @@ Licence: GPL-3.0-only. Repo: `Criseda/taskman-macos`. Bundle ID: `io.github.cris
 
 ## 1. Goals
 
-1. Feel familiar to anyone coming from Windows Task Manager: Apps, Processes, Performance, Startup.
+1. Feel familiar to anyone coming from Windows Task Manager, so a sysadmin's habits work: the same pages (Processes, Performance, Startup apps, Details), keys and cues (§4.0). Familiar, not a copy: it is drawn as a Mac app.
 2. Answer "which **app** is slowing my Mac down?" by default, not "which of 1,000 processes".
 3. Be measurably lighter than Activity Monitor and Task Manager OG (TMOG), and publish the numbers.
-4. Look and behave like a native Mac app (SwiftUI/AppKit, system font, light and dark mode).
+4. Look and behave like a native Mac app (SwiftUI/AppKit, system font, system colours, light and dark mode). Where Mac and Windows habits differ, both work.
 
 ## 2. Non-goals for v1
 
@@ -40,37 +40,69 @@ Licence: GPL-3.0-only. Repo: `Criseda/taskman-macos`. Bundle ID: `io.github.cris
 
 Each criterion must be covered by an automated test (T) or a scripted manual check (M) listed in `docs/checks.md`.
 
-### 4.1 Apps tab (default view)
+### 4.0 Window and keys: familiar to Windows Task Manager users
+The window follows Windows 11's Task Manager, whose sidebar, toolbar search and command bar map onto a Mac window's sidebar and toolbar. A Windows habit should do the same thing here; the Mac way works too.
+- Pages in a sidebar, in Windows 11's order: Processes, Performance, Startup apps, Details. The sidebar collapses (View → Hide Sidebar, ⌃⌘S). TaskMan opens on Processes. (M)
+- Ctrl+Tab and Ctrl+Shift+Tab go to the next and previous page; ⌘1 to ⌘4 go to a page. (M)
+- One search field in the toolbar filters the page's list as you type; ⌘F focuses it and Escape clears it. (M)
+- In lists, typing a name selects the first row that starts with it, ←/→ collapse and expand a group, and the right mouse button opens the row's menu. (M)
+- Heat map on the Processes page: each CPU, Memory and Disk cell is tinted by its share of the machine's total, in one hue, the system accent colour, stronger for higher values; the text stays readable in light and dark mode. Each of these column headers shows the machine's total above its name (for example "23 %" over "CPU"). The Details page has no tint, as in Windows. (T for the share-to-tint steps, M for the look)
+- A row's menu has Show in Finder (Windows' "Open file location") besides the actions of §4.5. (M)
+- Several rows can be selected at once; the row's menu and §4.5's actions then apply to all of them. (M)
+- View → Update Speed: High (0.5 s), Normal (1 s, the default), Low (4 s) and Paused, which stops the sampler. The budgets in §5 are measured at Normal. The choice is kept after a relaunch. (T for the intervals, M for the menu)
+- Window → Always on Top keeps the window above other apps' windows, and is kept after a relaunch. (M)
+
+### 4.1 Processes page (default view)
 - Lists running apps with their helper and XPC processes grouped underneath, expandable. (T, M)
-- Columns: Name, CPU %, Memory, Disk (read+write/s), Processes (count). Sortable by any column. (M)
+- Columns: Name, CPU %, Memory, Disk (read+write/s), Processes (count). Sortable by any column. Preventing sleep (§4.2) can be shown from the header's menu; a group row says Yes when any member does. (M)
+- Memory and Disk show values or percentages of the machine's total (right-click → Resource Values, as in Windows). (T for the percentages, M for the menu)
+- Go to Details in a row's menu opens the Details page with that row's process selected and scrolled into view (an app row: its main process). (M)
 - Grouping uses `responsibility_get_pid_responsible_for_pid`, then the process's resource coalition, then bundle path. (T)
 - Group rows show the totals of the group's resource coalition, which include members owned by other users. (T)
 - A row for a single process owned by another user shows its coalition's totals only while that coalition contains exactly that one process, re-checked every tick; otherwise it shows "—". (T)
 - Grouping fixtures pass: helpers of Safari, Google Chrome, Visual Studio Code and Discord fold under their app. (T)
-- Background processes without an app are grouped in a "Background processes" section, and macOS daemons in a "macOS" section. (T)
+- Apps are listed in an "Apps" section; background processes without an app are grouped in a "Background processes" section, and macOS daemons in a "macOS" section (Windows' "Windows processes"). (T)
 
-### 4.2 Processes tab
+### 4.2 Details page
+Every process, one row each (Windows' Details page).
 - Flat list and tree view (toggle). (M)
-- Columns: Name, PID, User, CPU %, Memory, Threads, Disk read/s, Disk write/s. Sortable. (M)
+- Columns: Name, PID, Status, User, CPU %, Memory, Threads, Disk read/s, Disk write/s. Sortable. (M)
+- More columns, hidden until chosen in the header's menu (the sampler reads a column's data only while it is shown):
+  - CPU time: the CPU time the process has used since it started, as in Windows' Details page. (T)
+  - Kind: "Apple silicon", or "Intel" for a process running under Rosetta. (T)
+  - Publisher: the developer named in the executable's code signature, "Apple" for Apple's, or "Unsigned"; read once per executable. (T)
+  - Preventing sleep: Yes while the process holds a power assertion that keeps the Mac or its display awake (IOKit's `IOPMCopyAssertionsByProcess`). (T)
+- Status: "Running" or "Suspended" (stopped by a signal). "Not responding" for a hung app is added only if the ticket finds a way to detect it that obeys AGENTS.md's private-API rules; otherwise it moves to §9. (T)
 - Processes owned by other users show "—" for CPU %, Memory, Threads and Disk, with the tooltip "Needs admin helper (v1.1)". (T for the values, M for the tooltip)
 - Search filters by name, PID or bundle ID as you type. (T)
 
-### 4.3 Performance tab
-- **CPU:** total graph, plus a per-core grid with each core labelled P or E. (T for labelling, M for the grid)
-- **Memory:** used/total, memory pressure (normal, warning, critical), breakdown into App, Wired, Compressed and Cached. (T)
+### 4.3 Performance page
+Laid out as in Windows: a list of CPU, Memory, Disk and Network, each with a small live graph and its current value; selecting one shows its large graph with its figures below. (M)
+- **CPU:** total graph; Change Graph To → Logical Processors (in the graph's right-click menu and the View menu) shows a per-core grid with each core labelled P or E. Below it: uptime and the number of processes and threads. (T for labelling, uptime and counts; M for the grid)
+- **Memory:** used/total, memory pressure (normal, warning, critical), breakdown into App, Wired, Compressed and Cached, and swap used. (T)
 - **Disk:** total read and write throughput graph. (M)
-- **Network:** total send and receive throughput graph across physical interfaces. (M)
+- **Network:** total send and receive throughput graph across physical interfaces, with each interface's name and IPv4/IPv6 addresses, read from the Mac itself (no network request). (T for the addresses, M for the graph)
+- Edit → Copy (⌘C) copies the selected resource's figures as text, as in Windows. (T)
+- Summary View (View menu, or double-clicking the list, as in Windows) shrinks the window to the graphs alone; the same again restores it. (M)
 - All graphs keep 60 s of history in fixed-size ring buffers and scroll smoothly between samples. (T for buffers, M for smoothness)
 
-### 4.4 Startup tab
-- Read-only list of plists in `~/Library/LaunchAgents`, `/Library/LaunchAgents` and `/Library/LaunchDaemons`: label, program, RunAtLoad/KeepAlive, scope (User/System). (T)
+### 4.4 Startup apps page
+- Read-only list of plists in `~/Library/LaunchAgents`, `/Library/LaunchAgents` and `/Library/LaunchDaemons`, with columns as close to Windows' as macOS allows (T):
+  - Name: the app's name when the program is inside an app bundle, otherwise the plist's label;
+  - Publisher: the developer named in the program's code signature, "Apple" for Apple's, empty when unsigned;
+  - Status: "At login" (RunAtLoad), "Kept running" (KeepAlive) or "On demand";
+  - Scope (User/System) and Program.
 - "Open in System Settings" button opens Login Items. (M)
 - "Reveal in Finder" for each plist. (M)
 
 ### 4.5 Ending tasks
-- "End task" (SIGTERM, or `NSRunningApplication.terminate()` for apps) and "Force end" (SIGKILL, or `forceTerminate()`), from the toolbar, context menu and ⌘⌫. (M)
-- Ending a whole app from the Apps tab ends the app and its group. (T)
-- Confirmation sheet shows the process or app name. (M)
+- "End task" (SIGTERM, or `NSRunningApplication.terminate()` for apps) and "Force end" (SIGKILL, or `forceTerminate()`), from the toolbar, the row's menu and the keys. ⌫, ⌦ (fn-⌫, Windows' Delete) and ⌘⌫ all end the selected task. (M)
+- Ending a whole app from the Processes page ends the app and its group. (T)
+- End Process Tree in a Details row's menu ends the process and all its descendants, after asking. (T for the tree, M for the sheet)
+- With several rows selected, End task and Force end act on each of them; a sheet names them all. (M)
+- Finder, Dock and the other macOS processes that launchd restarts by itself show **Restart** in place of End task, as Windows does for Explorer: it ends the process and launchd starts it again. (T for which rows, M for the command)
+- File → Run New Task… (⌘N, and in the toolbar) opens an app, file or folder by name or path, as Windows' Run new task does. (M)
+- Confirmation as in Windows: on the Processes page, End task acts at once; on the Details page it asks first. Force end always asks: Windows has no such command there, and it loses unsaved work. The sheet shows the process or app name. (M)
 - Processes not owned by the current user show a clear message ("Owned by root — not supported yet"), not a silent failure. (T)
 
 ### 4.6 Global hotkey (opt-in)
@@ -133,7 +165,17 @@ The README carries a table of P1–P4 and P6 for TaskMan, Activity Monitor and T
 
 ## 9. Later (v1.1+)
 
-Developer ID and notarisation, official Homebrew cask, privileged helper for root processes, per-process network, energy impact, GPU, temperatures, macOS 14/15 support.
+Developer ID and notarisation, official Homebrew cask, privileged helper for root processes, per-process network, energy impact, temperatures, macOS 14/15 support.
+
+Approved by the maintainer for v1.1 (2026-12-20), each with its own acceptance criteria and measurements before it is built:
+- **Efficiency mode:** drop one of the user's own processes to background priority, marked with a leaf as in Windows 11, after measuring how far macOS honours it.
+- **Open files and ports:** for the user's own processes, the files and network ports each one holds; and the reverse, which process has a given file or port open ("what is using port 3000?").
+- **Properties:** an inspector for one process: path, arguments, parent, start time.
+- **Services page:** running launchd jobs, without shelling out to `launchctl`, once a way to read them is found.
+- **GPU:** a GPU graph on the Performance page, if IOKit gives utilisation without privileges.
+- **Sample process:** a few seconds of a hung app's call stacks, as Activity Monitor's Sample Process does.
+- **Fewer details:** a compact window listing apps, with only End task, as Windows' "Fewer details".
+- **Menu-bar stats:** live figures in the menu-bar item, opt-in, with their own background budget (P1 stays as it is with them off).
 
 ## Appendix A — Draft cask (`Casks/taskman.rb` in `Criseda/homebrew-tap`)
 

@@ -25,7 +25,7 @@ Filled in as features land (Phases 1–5).
 | §4.2 | Other users' processes show "—" for CPU %, Memory, Threads and Disk; the tooltip text is "Needs admin helper (v1.1)" | T | `ProcessListTests` "other users' processes show — …" | pass, 2026-12-18 |
 | §4.2 | Search filters by name, PID or bundle ID as you type | T | `ProcessListTests` "search filters by name, PID or bundle ID, ignoring case", "tree mode nests by parent pid; a search keeps the matches' ancestors" | pass, 2026-12-18 |
 | §4.2 | Sorting by each column; tree rows nest by parent pid and collapse | T | `ProcessListTests` "sorting: …", "tree rows run depth first, …", "a process whose parent is gone is a root in tree mode" | pass, 2026-12-18 |
-| §4.2 | Flat list and tree toggle; the eight columns, sortable; the "—" tooltip on screen; search as you type | M | "Processes tab" below | not run yet |
+| §4.2 | Flat list and tree toggle; the eight columns, sortable; the "—" tooltip on screen; search as you type | M | "Details page" below | not run yet |
 | §4.1 (D4) | Coalition memory matches Activity Monitor | M | "Coalitions vs Activity Monitor" below | not run yet |
 | §4.3 | Memory numbers match Activity Monitor's Memory tab | M | "System numbers vs Activity Monitor" below | not run yet |
 | §5 P2, P4 | The window keeps its size and position across launches, though it is not restorable (`AppDelegate`) | M | "Window frame" below | partly: a saved frame is restored at launch, 2026-12-18, M3 Pro, macOS 27.3; saving after a resize not run yet |
@@ -67,7 +67,9 @@ The window is marked non-restorable, which keeps AppKit's focus-loss snapshot ou
 2. Quit with ⌘Q, then `make run` again: the window opens where it was, at the same size.
 3. `defaults read io.github.criseda.taskman "NSWindow Frame main"` shows the new frame.
 
-### Processes tab (§4.2)
+### Details page (§4.2)
+
+Until ticket 6 adds the sidebar, this list is the window's only page, called the Processes tab.
 
 `make run`, then:
 
@@ -82,7 +84,7 @@ The window is marked non-restorable, which keeps AppKit's focus-loss snapshot ou
 
 ### P8 — scrolling 1,000 rows during live updates (Instruments, Hitches)
 
-Method: build the release app (`make build`) and open it, with the Processes tab sorted by CPU % so rows move every second. In Instruments, choose the Animation Hitches template and attach to the running TaskMan. Record for 30 s while scrolling the whole table up and down with the trackpad, fast and slow. Pass: no hitch is reported and no frame in the Frame Lifetimes track takes longer than 16 ms. Record the date, the macOS version, the number of rows and the longest frame.
+Method: build the release app (`make build`) and open it, with the Details page (the Processes tab until ticket 6) sorted by CPU % so rows move every second. In Instruments, choose the Animation Hitches template and attach to the running TaskMan. Record for 30 s while scrolling the whole table up and down with the trackpad, fast and slow. Pass: no hitch is reported and no frame in the Frame Lifetimes track takes longer than 16 ms. Record the date, the macOS version, the number of rows and the longest frame.
 
 _Not run yet._
 
