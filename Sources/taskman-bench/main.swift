@@ -169,7 +169,8 @@ if args.first == "cputime" {
     mach_timebase_info(&timebase)
     // Mach ticks on Apple Silicon (AGENTS.md "CPU time units").
     let ticks = usage.ri_user_time + usage.ri_system_time
-    let cpu = ticks / UInt64(timebase.denom) * UInt64(timebase.numer)
+    let cpu =
+        ticks / UInt64(timebase.denom) * UInt64(timebase.numer)
         + ticks % UInt64(timebase.denom) * UInt64(timebase.numer) / UInt64(timebase.denom)
     print("\(cpu) \(BenchClock.now())")
     exit(0)
