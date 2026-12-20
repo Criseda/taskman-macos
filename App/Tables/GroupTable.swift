@@ -38,7 +38,9 @@ struct GroupTable: NSViewRepresentable {
         table.rowHeight = 22
         table.floatsGroupRows = false
         table.allowsMultipleSelection = true
-        table.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
+        // Columns keep their widths and spare room stays empty on the right, as in Windows: stretched to the edge,
+        // the last column's right-aligned numbers sat against the scroller.
+        table.columnAutoresizingStyle = .noColumnAutoresizing
         table.autosaveName = "groups"
         table.autosaveTableColumns = true
         if table.sortDescriptors.isEmpty {

@@ -23,10 +23,8 @@ struct MainView: View {
         VStack(spacing: 0) {
             titleBar
             HStack(spacing: 0) {
-                if window.sidebarShown {
-                    sidebar
-                    Divider()
-                }
+                sidebar
+                Divider()
                 VStack(alignment: .leading, spacing: 0) {
                     Text(window.page.title)
                         .font(.title2.weight(.semibold))
@@ -49,35 +47,42 @@ struct MainView: View {
         .onChange(of: window.page) { _, page in model.show(page, threadCounts: threadsShown) }
     }
 
-    /// The window's buttons, the sidebar button, and the search field in the middle, as Windows 11 has it.
+    /// The window's buttons on the left and the search field in the middle, as Windows 11 has it.
     private var titleBar: some View {
-        ZStack {
-            HStack(spacing: 0) {
-                Color.clear.frame(width: 76)  // the close, minimise and zoom buttons
-                Button {
-                    window.sidebarShown.toggle()
-                } label: {
-                    Image(systemName: "sidebar.left")
-                }
-                .buttonStyle(.borderless)
-                .help(window.sidebarShown ? "Hide Sidebar" : "Show Sidebar")
-                Spacer()
-            }
-            SearchField(text: $window.query, prompt: "Type a name, PID or bundle ID to search")
-                .frame(width: 320)
-        }
-        .frame(height: Self.titleBarHeight)
-        .background(Color.clear.contentShape(Rectangle()).gesture(WindowDragGesture()))
+        SearchField(text: $window.query, prompt: "Type a name, PID or bundle ID to search")
+            .frame(width: 320)
+            .frame(maxWidth: .infinity)
+            .frame(height: Self.titleBarHeight)
+            .background(Color.clear.contentShape(Rectangle()).gesture(WindowDragGesture()))
     }
 
+    /// The pages, under a ☰ button that collapses them to their icons and back, as in Windows 11: the button stays
+    /// in the same place either way.
     private var sidebar: some View {
-        List(selection: Binding<Page?>(get: { window.page }, set: { if let page = $0 { window.page = page } })) {
-            ForEach(Page.allCases) { page in
-                Label(page.title, systemImage: page.symbol).tag(page)
+        let expanded = window.sidebarExpanded
+        return VStack(alignment: .leading, spacing: 0) {
+            Button {
+                window.sidebarExpanded.toggle()
+            } label: {
+                Image(systemName: "line.3.horizontal")
+                    .frame(width: 24, height: 24)
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(.borderless)
+            .help(expanded ? "Collapse Sidebar" : "Expand Sidebar")
+            .padding(.leading, 14)
+            .frame(height: 40)
+            List(selection: Binding<Page?>(get: { window.page }, set: { if let page = $0 { window.page = page } })) {
+                ForEach(Page.allCases) { page in
+                    Label(page.title, systemImage: page.symbol)
+                        .labelStyle(SidebarLabelStyle(expanded: expanded))
+                        .help(expanded ? "" : page.title)
+                        .tag(page)
+                }
+            }
+            .listStyle(.sidebar)
         }
-        .listStyle(.sidebar)
-        .frame(width: 190)
+        .frame(width: expanded ? 190 : 56)
     }
 
     /// Each page is its own view, so a new snapshot re-evaluates only the page, not the sidebar and title bar.
@@ -97,6 +102,19 @@ struct MainView: View {
                 window.page.title, systemImage: window.page.symbol, description: Text("Not built yet.")
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+}
+
+/// A page's icon and title in the sidebar, or its icon alone while the sidebar is collapsed.
+private struct SidebarLabelStyle: LabelStyle {
+    let expanded: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        if expanded {
+            Label(configuration)
+        } else {
+            configuration.icon
         }
     }
 }

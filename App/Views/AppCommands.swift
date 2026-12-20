@@ -26,7 +26,7 @@ struct AppCommands: Commands {
             Button("Previous Page") { window.step(-1) }
                 .keyboardShortcut(.tab, modifiers: [.control, .shift])
             Divider()
-            Button(window.sidebarShown ? "Hide Sidebar" : "Show Sidebar") { window.sidebarShown.toggle() }
+            Button(window.sidebarExpanded ? "Collapse Sidebar" : "Expand Sidebar") { window.sidebarExpanded.toggle() }
                 .keyboardShortcut("s", modifiers: [.control, .command])
             Picker("Update Speed", selection: Binding(get: { model.speed }, set: { model.setSpeed($0) })) {
                 ForEach(UpdateSpeed.allCases, id: \.self) { Text($0.title).tag($0) }

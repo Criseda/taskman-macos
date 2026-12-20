@@ -8,7 +8,8 @@ Nothing released yet. Work towards v1.0.0 follows the tickets in
 ### Added
 
 - A window laid out like Windows 11's Task Manager: pages in a sidebar (Processes, Performance, Startup apps,
-  Details), the search in the middle of the title bar, ⌘1–⌘4 and Ctrl+Tab between pages, ⌃⌘S to hide the sidebar.
+  Details), the search in the middle of the title bar, ⌘1–⌘4 and Ctrl+Tab between pages. The ☰ button (or ⌃⌘S)
+  collapses the sidebar to its icons.
 - Processes page: apps with their helpers grouped underneath, then background processes and macOS, with CPU,
   memory, disk and process count. Busy cells are tinted in your accent colour, and the column headers show the
   Mac's totals. Right-click for Go to Details, Show in Finder and Resource Values (values or percentages).

@@ -42,7 +42,7 @@ Each criterion must be covered by an automated test (T) or a scripted manual che
 
 ### 4.0 Window and keys: familiar to Windows Task Manager users
 The window follows Windows 11's Task Manager, whose sidebar, toolbar search and command bar map onto a Mac window's sidebar and toolbar. A Windows habit should do the same thing here; the Mac way works too.
-- Pages in a sidebar, in Windows 11's order: Processes, Performance, Startup apps, Details. The sidebar collapses (View → Hide Sidebar, ⌃⌘S). TaskMan opens on Processes. (M)
+- Pages in a sidebar, in Windows 11's order: Processes, Performance, Startup apps, Details. The ☰ button at the top of the sidebar collapses it to the pages' icons and back, as in Windows 11 (also View → Collapse Sidebar, ⌃⌘S). TaskMan opens on Processes. (M)
 - Ctrl+Tab and Ctrl+Shift+Tab go to the next and previous page; ⌘1 to ⌘4 go to a page. (M)
 - One search field in the toolbar filters the page's list as you type; ⌘F focuses it and Escape clears it. (M)
 - In lists, typing a name selects the first row that starts with it, ←/→ collapse and expand a group, and the right mouse button opens the row's menu. (M)

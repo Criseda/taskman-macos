@@ -15,20 +15,20 @@ final class WindowModel {
     /// A process for the Details page to select and scroll to (Go to Details, SPEC 4.1).
     var detailsSelection: pid_t?
 
-    /// View → Hide Sidebar (⌃⌘S).
-    var sidebarShown: Bool {
-        didSet { UserDefaults.standard.set(!sidebarShown, forKey: Self.sidebarHiddenKey) }
+    /// The sidebar's ☰ button, or View → Collapse Sidebar (⌃⌘S): collapsed, it shows the pages' icons only.
+    var sidebarExpanded: Bool {
+        didSet { UserDefaults.standard.set(!sidebarExpanded, forKey: Self.sidebarCollapsedKey) }
     }
     /// Window → Always on Top.
     var alwaysOnTop: Bool {
         didSet { UserDefaults.standard.set(alwaysOnTop, forKey: Self.alwaysOnTopKey) }
     }
 
-    private static let sidebarHiddenKey = "sidebarHidden"
+    private static let sidebarCollapsedKey = "sidebarCollapsed"
     private static let alwaysOnTopKey = "alwaysOnTop"
 
     init() {
-        sidebarShown = !UserDefaults.standard.bool(forKey: Self.sidebarHiddenKey)
+        sidebarExpanded = !UserDefaults.standard.bool(forKey: Self.sidebarCollapsedKey)
         alwaysOnTop = UserDefaults.standard.bool(forKey: Self.alwaysOnTopKey)
     }
 

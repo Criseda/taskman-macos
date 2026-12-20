@@ -37,7 +37,9 @@ struct ProcessTable: NSViewRepresentable {
         table.style = .fullWidth
         table.usesAlternatingRowBackgroundColors = true
         table.allowsMultipleSelection = true
-        table.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
+        // Columns keep their widths and spare room stays empty on the right, as in Windows: stretched to the edge,
+        // the last column's right-aligned numbers sat against the scroller.
+        table.columnAutoresizingStyle = .noColumnAutoresizing
         table.autosaveName = "processes"
         table.autosaveTableColumns = true
         // The autosave restores the user's last sort; CPU, highest first, until there is one.

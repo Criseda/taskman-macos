@@ -80,7 +80,7 @@ The window is marked non-restorable, which keeps AppKit's focus-loss snapshot ou
 
 1. The window opens on Processes. The sidebar lists Processes, Performance, Startup apps and Details, in that order; the search field is in the middle of the title bar, level with the window's buttons. The list, not the search field, has the keyboard focus.
 2. ⌘1 to ⌘4 show each page; Ctrl+Tab goes to the next page and Ctrl+Shift+Tab to the previous one, wrapping around.
-3. ⌃⌘S, or the sidebar button next to the window's buttons, hides the sidebar and shows it again; quit and relaunch: the choice is kept.
+3. The ☰ button at the top of the sidebar collapses it to the pages' icons (each name as a tooltip) and expands it again; it stays in the same place either way. ⌃⌘S and View → Collapse Sidebar do the same; quit and relaunch: the choice is kept.
 4. Drag the window by the empty part of the title bar: it moves.
 5. On either list, type the first letters of a name: the first row that starts with them is selected. On the Processes page, → expands the selected group, ← collapses it, and ← on a process inside a group selects the group. On the Details page in tree mode the same keys work on parents.
 6. Right-click a row outside the selection: that row is selected and its menu opens. Show in Finder reveals the app (Processes page) or the executable. Select several rows with ⌘-click: Show in Finder reveals them all.
@@ -91,7 +91,7 @@ The window is marked non-restorable, which keeps AppKit's focus-loss snapshot ou
 
 `make run`, then:
 
-1. Three sections in order, each headed with its count: Apps (with their icons), Background processes, macOS. Rows are sorted by CPU, highest first, and hold their places while their numbers barely move.
+1. Three sections in order, each headed with its count: Apps (with their icons), Background processes, macOS. Rows are sorted by CPU, highest first, and hold their places while their numbers barely move. Columns keep their widths when the window grows; the spare room stays empty on the right, as in Windows.
 2. CPU, Memory and Disk cells are tinted in the system accent colour, stronger for higher values; change the accent colour in System Settings → Appearance and the tint follows. Selected rows are not tinted. Text stays readable in light and dark mode.
 3. Above the CPU, Memory and Disk headers, the machine's totals: CPU about the same as Activity Monitor's System + User, Memory used % as Activity Monitor's Memory Used over Physical Memory, and disk MB/s.
 4. Each app's row expands (disclosure button, double-click, or →) to its processes: Safari to its WebContent and other helpers. Groups of one process have no disclosure button.
