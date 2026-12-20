@@ -219,8 +219,9 @@ main_before() {
         | reduce .[] as $e ({};
             reduce $e.results[] as $r (.;
                 if has($r.id) or $r.value == null then . else .[$r.id] = ($r + {commit: $e.commit}) end)
-            # A budget pending on main has no before, and measuring main again would not give one.
-            | reduce ($e.pending // [])[] as $p (.;
+            # A budget pending on the current main commit has no before, and measuring main again would not give
+            # one. Only that commit counts: an older commit marked pending says nothing about main now.
+            | reduce (if $e.pos == 0 then $e.pending // [] else [] end)[] as $p (.;
                 if has($p.id) then . else .[$p.id] = {id: $p.id, pending: true, commit: $e.commit} end))' "${files[@]}"
 }
 before='{}'
@@ -396,12 +397,13 @@ mkdir -p "$HISTORY"
 name=$commit
 [[ $mode == quick ]] && name+=-quick
 [[ -z $tree ]] && name+="-$(date +%Y%m%d-%H%M%S)"
-# A run of some budgets adds to the commit's earlier results on the same machine, macOS and Xcode instead of
-# replacing them: its budgets replace theirs, the others are kept.
+# A run of some budgets adds to the commit's earlier results, by the same method on the same machine, macOS and
+# Xcode, instead of replacing them: its budgets replace theirs, the others are kept.
 if [[ -f $HISTORY/$name.json ]]; then
     results=$($JQ -n --argjson new "$results" --slurpfile old "$HISTORY/$name.json" '
         $old[0] as $o
-        | if [$o.machine, $o.osBuild, $o.xcode, $o.tree] != [$new.machine, $new.osBuild, $new.xcode, $new.tree]
+        | if [$o.mode, $o.machine, $o.osBuild, $o.xcode, $o.tree]
+             != [$new.mode, $new.machine, $new.osBuild, $new.xcode, $new.tree]
           then $new
           else ([$new.results[].id] + [$new.pending[]?.id]) as $ids
             | def byid: sort_by(.id | ltrimstr("P") | tonumber);
