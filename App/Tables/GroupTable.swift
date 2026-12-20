@@ -591,30 +591,78 @@ private struct SendableImage: @unchecked Sendable {
 /// A header tall enough for two lines, holding each column's total (SPEC 4.0), drawn as one block as in Windows:
 /// dividers the full height between columns, a line along the bottom, the totals lined up with the numbers below.
 ///
-/// It draws itself rather than through `NSTableHeaderView`, which lays out its dividers and bottom line for its own
-/// height: in a taller header the line ran through the middle and the dividers were short marks (2026-12-20).
+/// The header view draws AppKit's backing as usual. The cells draw nothing: their dividers and bottom edge are laid
+/// out for a one-line header, so in this taller one the line ran through the titles and the dividers were short
+/// marks (2026-12-20). `TotalsOverlay`, a transparent view on top that lets clicks through, draws the columns.
 final class TallHeaderView: NSTableHeaderView {
     /// The machine's total above each column that has one, by column identifier.
     var totals: [NSUserInterfaceItemIdentifier: String] = [:]
+    private let overlay = TotalsOverlay()
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        overlay.frame = bounds
+        overlay.autoresizingMask = [.width, .height]
+        addSubview(overlay)
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
 
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(NSSize(width: newSize.width, height: TotalHeaderCell.height))
     }
 
+    // An opaque layer of the list's own colour under AppKit's translucent header backing: the header looks as
+    // AppKit draws it, and rows scrolled under it are hidden rather than showing through, as in Windows.
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        updateUnderlay()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateUnderlay()
+    }
+
+    private func updateUnderlay() {
+        wantsLayer = true
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = (tableView?.backgroundColor ?? .controlBackgroundColor).cgColor
+        }
+    }
+
+    // AppKit redraws the header when columns are sorted, resized or moved; the overlay follows.
+    override func setNeedsDisplay(_ invalidRect: NSRect) {
+        super.setNeedsDisplay(invalidRect)
+        overlay.setNeedsDisplay(invalidRect)
+    }
+
+    override var needsDisplay: Bool {
+        didSet { if needsDisplay { overlay.needsDisplay = true } }
+    }
+}
+
+/// Draws `TallHeaderView`'s columns over the header AppKit draws (whose cells draw nothing).
+private final class TotalsOverlay: NSView {
+    override var isFlipped: Bool { true }
+
+    /// Clicks reach the header below: sorting, resizing and moving columns.
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
     override func draw(_ dirtyRect: NSRect) {
-        guard let table = tableView else { return }
+        guard let header = superview as? TallHeaderView, let table = header.tableView else { return }
         let sort = table.sortDescriptors.first
-        NSColor.separatorColor.setFill()
         for (index, column) in table.tableColumns.enumerated() {
-            let rect = headerRect(ofColumn: index)
+            let rect = header.headerRect(ofColumn: index)
             guard rect.intersects(dirtyRect) else { continue }
             // On the gap between the rows' cells (the table's intercell spacing), so it meets the tinted columns.
+            NSColor.separatorColor.setFill()
             NSRect(x: rect.maxX - 1, y: 0, width: 1, height: bounds.height).fill()
             guard let cell = column.headerCell as? TotalHeaderCell else { continue }
             let ascending = sort?.key == column.identifier.rawValue ? sort?.ascending : nil
-            cell.draw(in: rect, total: totals[column.identifier], sortedAscending: ascending, view: self)
-            NSColor.separatorColor.setFill()
+            cell.draw(in: rect, total: header.totals[column.identifier], sortedAscending: ascending, view: self)
         }
+        NSColor.separatorColor.setFill()
         NSRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1).fill()
     }
 }
@@ -660,8 +708,10 @@ final class TotalHeaderCell: NSTableHeaderCell {
             ])
     }
 
-    /// When AppKit draws the cell itself (the image of a column being dragged), the title alone.
-    override func drawInterior(withFrame cellFrame: NSRect, in controlView: NSView) {
+    /// In the header the overlay draws the column, so the cell draws nothing there. A column being dragged shows its
+    /// title.
+    override func draw(withFrame cellFrame: NSRect, in controlView: NSView) {
+        guard !(controlView is TallHeaderView) else { return }
         draw(
             in: NSRect(x: cellFrame.minX, y: 0, width: cellFrame.width, height: Self.height), total: nil,
             sortedAscending: nil, view: controlView)
