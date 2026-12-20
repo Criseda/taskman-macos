@@ -217,14 +217,12 @@ final class GroupTableCoordinator: NSObject, NSTableViewDataSource, NSTableViewD
     }
 
     private func updateHeaders(_ snapshot: Snapshot) {
-        guard let header = table?.headerView, let table else { return }
+        guard let table, let header = table.headerView as? TallHeaderView else { return }
         for (index, tableColumn) in table.tableColumns.enumerated() {
-            guard let column = GroupColumn(rawValue: tableColumn.identifier.rawValue), column.hasHeat,
-                let cell = tableColumn.headerCell as? TotalHeaderCell
-            else { continue }
+            guard let column = GroupColumn(rawValue: tableColumn.identifier.rawValue), column.hasHeat else { continue }
             let total = GroupFormat.headerTotal(column, system: snapshot.system, rates: snapshot.systemRates)
-            guard cell.total != total else { continue }
-            cell.total = total
+            guard header.totals[tableColumn.identifier] != total else { continue }
+            header.totals[tableColumn.identifier] = total
             header.setNeedsDisplay(header.headerRect(ofColumn: index))
         }
     }
@@ -482,17 +480,24 @@ private struct SendableImage: @unchecked Sendable {
     init(_ image: NSImage) { self.image = image }
 }
 
-/// A header tall enough for two lines: the table would otherwise give it its usual height.
+/// A header tall enough for two lines, holding each column's total (SPEC 4.0).
 final class TallHeaderView: NSTableHeaderView {
+    /// The machine's total above each column that has one, by column identifier.
+    var totals: [NSUserInterfaceItemIdentifier: String] = [:]
+
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(NSSize(width: newSize.width, height: TotalHeaderCell.height))
     }
 }
 
 /// A column header with the machine's total above the column's name, as in Windows (SPEC 4.0).
+///
+/// The cell stores nothing of its own: AppKit copies header cells byte for byte (to draw the header beyond the last
+/// column, for one), which does not retain a Swift property, and reading a String kept in the cell then crashed
+/// (2026-12-20). The total comes from the header view, by the column under the cell; beyond the last column there
+/// is none.
 final class TotalHeaderCell: NSTableHeaderCell {
     static let height: CGFloat = 38
-    var total: String?
 
     private static let totalFont = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .semibold)
     private static let titleFont = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
@@ -506,7 +511,7 @@ final class TotalHeaderCell: NSTableHeaderCell {
         let full = NSRect(x: cellFrame.minX, y: 0, width: cellFrame.width, height: controlView.bounds.height)
         let frame = full.insetBy(dx: 5, dy: 4).divided(atDistance: 12, from: .maxXEdge).remainder
         let half = frame.height / 2
-        if let total {
+        if let total = Self.total(at: cellFrame, in: controlView) {
             (total as NSString).draw(
                 in: NSRect(x: frame.minX, y: frame.minY, width: frame.width, height: half),
                 withAttributes: [.font: Self.totalFont, .foregroundColor: NSColor.labelColor, .paragraphStyle: style])
@@ -516,5 +521,13 @@ final class TotalHeaderCell: NSTableHeaderCell {
             withAttributes: [
                 .font: Self.titleFont, .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: style,
             ])
+    }
+
+    /// The total of the column this cell is drawn for, if it has one.
+    private static func total(at cellFrame: NSRect, in controlView: NSView) -> String? {
+        guard let header = controlView as? TallHeaderView, let table = header.tableView else { return nil }
+        let index = header.column(at: NSPoint(x: cellFrame.midX, y: cellFrame.midY))
+        guard index >= 0, index < table.tableColumns.count else { return nil }
+        return header.totals[table.tableColumns[index].identifier]
     }
 }
