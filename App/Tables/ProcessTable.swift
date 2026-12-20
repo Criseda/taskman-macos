@@ -52,6 +52,7 @@ struct ProcessTable: NSViewRepresentable {
         let menu = NSMenu()
         menu.delegate = context.coordinator
         table.headerView?.menu = menu
+        HeaderTitle.apply(to: table) { key in ProcessColumn(rawValue: key).map { ($0.title, nil) } }
         // Right-click a row: Show in Finder (SPEC 4.0), and from ticket 8 the End task commands.
         let rowMenu = NSMenu()
         rowMenu.delegate = context.coordinator
@@ -324,6 +325,7 @@ final class ProcessTableCoordinator: NSObject, NSTableViewDataSource, NSTableVie
 
     func tableView(_ tableView: NSTableView, sortDescriptorsDidChange oldDescriptors: [NSSortDescriptor]) {
         adoptSort(from: tableView)
+        HeaderTitle.apply(to: tableView) { key in ProcessColumn(rawValue: key).map { ($0.title, nil) } }
         refresh()
     }
 
