@@ -78,7 +78,6 @@ extension GroupColumn {
         case .name: 300
         case .cpu, .memory: 90
         case .disk: 100
-        case .processes: 80
         }
     }
 }
@@ -429,7 +428,7 @@ final class GroupTableCoordinator: NSObject, NSTableViewDataSource, NSTableViewD
         case .group(let leader):
             guard let v = listing.groupValues[leader], let group = listing.groups[leader] else { return }
             values = v
-            name = group.name
+            name = GroupFormat.name(group.name, count: v.processCount)
             if column == .name {
                 cell.key = leader
                 cell.showTree(disclosable: true, depth: 0, hasChildren: r.hasChildren, expanded: r.expanded)

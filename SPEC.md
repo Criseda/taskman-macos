@@ -19,7 +19,7 @@ Licence: GPL-3.0-only. Repo: `Criseda/taskman-macos`. Bundle ID: `io.github.cris
 
 - Ending root-owned processes (needs a privileged helper, which in turn needs a Developer ID).
 - Per-process CPU, memory, threads and disk for processes of other users (root and system accounts): macOS only gives these to a privileged helper.
-- Per-process network usage, temperatures, GPU, power and frequency, energy impact.
+- Per-process temperatures, power and frequency, energy impact. (Per-process GPU and network moved into v1 as §4.9, the maintainer's decision, 2026-12-20.)
 - Enabling or disabling other apps' login items (Apple only allows this through System Settings).
 - Intel Macs, or macOS versions before 26.
 - Mac App Store distribution (its sandbox forbids ending other processes).
@@ -55,7 +55,7 @@ The window follows Windows 11's Task Manager, whose sidebar, toolbar search and 
 ### 4.1 Processes page (default view)
 - Lists running apps with their helper and XPC processes grouped underneath, expandable. (T, M)
 - CPU, on this page and the Details page, is a share of the whole machine, as in Windows: one fully busy core of 11 shows about 9 %, and the rows add up to the total in the header (the maintainer's decision, 2026-12-20). (T)
-- Columns: Name, CPU, Memory, Disk (read+write/s), Processes (count). Sortable by any column. Preventing sleep (§4.2) can be shown from the header's menu; a group row says Yes when any member does. (M)
+- Columns: Name, CPU, Memory, Disk (read+write/s). A group's name carries its process count, as Windows writes it: "Safari (14)" (the maintainer's decision, 2026-12-20). Sortable by any column. Preventing sleep (§4.2), GPU and Network (§4.9) can be shown from the header's menu; a group row says Yes when any member does. (T for the name, M)
 - Memory and Disk show values or percentages of the machine's total (right-click → Resource Values, as in Windows). (T for the percentages, M for the menu)
 - Go to Details in a row's menu opens the Details page with that row's process selected and scrolled into view (an app row: its main process). (M)
 - Grouping uses `responsibility_get_pid_responsible_for_pid`, then the process's resource coalition, then bundle path. (T)
@@ -121,6 +121,13 @@ Laid out as in Windows: a list of CPU, Memory, Disk and Network, each with a sma
 - Update notice appears in the window toolbar and the menu-bar item; installing is one click. (M)
 - If installed through Homebrew (`/opt/homebrew/Caskroom/taskman` exists), show "Run `brew upgrade --cask taskman`" instead of self-updating. (T)
 
+### 4.9 GPU and Network columns
+Added by the maintainer, 2026-12-20, as in Windows' Task Manager, where both can be added from the header's menu.
+- GPU and Network columns on the Processes and Details pages, hidden until chosen in the header's menu; the sampler reads their data only while one is shown. A group row shows the sum of its members. (M)
+- GPU: each process's share of the GPU's time over the last interval, from data macOS gives without privileges. (T)
+- Network: each process's sent plus received bytes per second, in Mbps as Windows writes it. (T)
+- The ticket starts with a spike: if either cannot be read for the user's own processes without privileges and within the private-API rules in AGENTS.md, it reports the numbers and stops for the maintainer's decision. P5 and P3 are measured with each column shown.
+
 ## 5. Performance budgets
 
 Reference machine: the maintainer's MacBook Pro 14-inch (Mac15,6, Nov 2023): Apple M3 Pro, 11-core CPU (5 performance + 6 efficiency), 14-core GPU, 18 GB memory; about 1,000 processes running, release build.
@@ -168,7 +175,7 @@ The README carries a table of P1–P4 and P6 for TaskMan, Activity Monitor and T
 
 ## 9. Later (v1.1+)
 
-Developer ID and notarisation, official Homebrew cask, privileged helper for root processes, per-process network, energy impact, temperatures, macOS 14/15 support.
+Developer ID and notarisation, official Homebrew cask, privileged helper for root processes, energy impact, temperatures, macOS 14/15 support.
 
 Approved by the maintainer for v1.1 (2026-12-20), each with its own acceptance criteria and measurements before it is built:
 - **Efficiency mode:** drop one of the user's own processes to background priority, marked with a leaf as in Windows 11, after measuring how far macOS honours it.

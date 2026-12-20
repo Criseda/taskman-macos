@@ -2,9 +2,9 @@
 import Darwin
 import Foundation
 
-/// The Processes page's columns (SPEC 4.1).
+/// The Processes page's columns (SPEC 4.1). A group's process count is in its name, as in Windows.
 public enum GroupColumn: String, CaseIterable, Sendable {
-    case name, cpu, memory, disk, processes
+    case name, cpu, memory, disk
 
     public var title: String {
         switch self {
@@ -12,7 +12,6 @@ public enum GroupColumn: String, CaseIterable, Sendable {
         case .cpu: "CPU"
         case .memory: "Memory"
         case .disk: "Disk"
-        case .processes: "Processes"
         }
     }
 
@@ -75,7 +74,6 @@ public struct GroupValues: Sendable, Equatable {
         case .cpu: available ? cpuPercent ?? 0 : -1
         case .memory: footprintBytes.map(Double.init) ?? -1
         case .disk: available ? diskBytesPerSecond ?? 0 : -1
-        case .processes: Double(processCount)
         }
     }
 }
@@ -284,14 +282,13 @@ public final class GroupStability {
         return order
     }
 
-    /// 10 % of the value, and at least half a point of CPU as shown, 1 MB or 4 KB/s; one process for the count.
+    /// 10 % of the value, and at least half a point of CPU as shown, 1 MB or 4 KB/s.
     static func step(_ column: GroupColumn, at value: Double, cores: Double = 1) -> Double {
         let floor: Double =
             switch column {
             case .cpu: 0.5 * cores
             case .memory: 1_000_000
             case .disk: 4_000
-            case .processes: 0.5
             case .name: 0
             }
         return StableOrder<pid_t>.step(floor: floor, at: value)
@@ -342,16 +339,15 @@ public struct GroupFormat: Sendable {
         case .disk:
             guard let rate = v.diskBytesPerSecond else { return nil }
             return rate / max(totalDiskBytesPerSecond ?? 0, Heat.diskFloorBytesPerSecond)
-        case .name, .processes: return nil
+        case .name: return nil
         }
     }
 
     /// The cell text. "—" for numbers macOS gives only to the admin helper; blank before the first interval.
     public func text(_ column: GroupColumn, of v: GroupValues) -> String {
-        if column == .processes { return String(v.processCount) }
         guard v.available else { return ProcessFormat.unavailable }
         switch column {
-        case .name, .processes: return ""
+        case .name: return ""
         case .cpu: return v.cpuPercent.map { Self.percent($0 / Double(cores)) } ?? ""
         case .memory:
             guard let bytes = v.footprintBytes else { return "" }
@@ -367,6 +363,11 @@ public struct GroupFormat: Sendable {
             }
             return Self.megabytes(rate)
         }
+    }
+
+    /// A group's name with its process count, as Windows writes it: "Safari (14)"; a lone process has no count.
+    public static func name(_ name: String, count: Int) -> String {
+        count > 1 ? "\(name) (\(count))" : name
     }
 
     /// One decimal and a percent sign, as Windows writes CPU: "12.3%".
@@ -385,7 +386,7 @@ public struct GroupFormat: Sendable {
             guard let m = system.memory, m.totalBytes > 0 else { return nil }
             return String(format: "%.0f%%", Double(m.usedBytes) / Double(m.totalBytes) * 100)
         case .disk: return rates.map { megabytes($0.diskReadBytesPerSecond + $0.diskWriteBytesPerSecond) }
-        case .name, .processes: return nil
+        case .name: return nil
         }
     }
 }

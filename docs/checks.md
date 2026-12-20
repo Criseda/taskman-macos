@@ -91,7 +91,7 @@ The window is marked non-restorable, which keeps AppKit's focus-loss snapshot ou
 
 `make run`, then:
 
-1. Three sections in order, each headed with its count: Apps (with their icons), Background processes, macOS. Rows are sorted by CPU, highest first, and hold their places while their numbers barely move. Columns keep their widths when the window grows; the spare room stays empty on the right, as in Windows.
+1. Three sections in order, each headed with its count: Apps (with their icons), Background processes, macOS. A group's name ends with its process count, as in Windows: "Safari (14)"; a single process has none. Rows are sorted by CPU, highest first, and hold their places while their numbers barely move. Columns keep their widths when the window grows; the spare room stays empty on the right, as in Windows.
 2. CPU, Memory and Disk cells are tinted in the system accent colour, stronger for higher values; change the accent colour in System Settings → Appearance and the tint follows. Selected rows are not tinted. Text stays readable in light and dark mode.
 3. Above the CPU, Memory and Disk headers, the machine's totals: CPU about the same as Activity Monitor's System + User, Memory used % as Activity Monitor's Memory Used over Physical Memory, and disk MB/s.
 4. Each app's row expands (disclosure button, double-click, or →) to its processes: Safari to its WebContent and other helpers. Groups of one process have no disclosure button.
