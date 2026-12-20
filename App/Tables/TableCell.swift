@@ -49,6 +49,14 @@ final class TableCell: NSTableCellView {
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
+    /// The table sets the cell's frame and the cell lays out its own contents, so it needs no constraints. With
+    /// the default (true), which the table sets on every cell it adds, AppKit gives each cell in a window that uses
+    /// Auto Layout (the split view's) an engine of its own: about 250 for a screenful, 1.5 to 2.7 MB (budget P4).
+    override var translatesAutoresizingMaskIntoConstraints: Bool {
+        get { false }
+        set {}
+    }
+
     override var backgroundStyle: NSView.BackgroundStyle {
         didSet { if backgroundStyle != oldValue { needsDisplay = true } }
     }
