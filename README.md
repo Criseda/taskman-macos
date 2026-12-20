@@ -17,14 +17,17 @@ says what it will do and the budgets it has to meet.
 
 ## Planned for v1
 
-- **Apps**: running apps with their helper and XPC processes folded
-  underneath, with CPU, memory, disk and process count.
-- **Processes**: every process, as a flat list or a tree, searchable by
-  name, PID or bundle ID.
+The pages, keys and cues of Windows Task Manager, drawn as a Mac app:
+
+- **Processes**: running apps with their helper and XPC processes folded
+  underneath, with CPU, memory, disk and process count, shaded by load.
 - **Performance**: CPU per core (labelled P or E), memory and memory
   pressure, disk and network, with 60 seconds of history.
-- **Startup**: launch agents and daemons, read-only.
-- **End task** and **Force end**, from the toolbar, context menu and ⌘⌫.
+- **Startup apps**: launch agents and daemons, read-only.
+- **Details**: every process, as a flat list or a tree, searchable by
+  name, PID or bundle ID.
+- **End task** and **Force end**, from the toolbar, context menu, Delete
+  and ⌘⌫; Ctrl+Tab between pages.
 - **Ctrl+Shift+Esc** to open it from anywhere (opt-in). With the window
   closed it does no sampling at all.
 

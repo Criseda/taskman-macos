@@ -19,7 +19,7 @@ taskman-macos/
 │   ├── TaskManApp.swift        # SwiftUI App lifecycle with @NSApplicationDelegateAdaptor
 │   ├── AppDelegate.swift       # window control, hotkey handling, activation policy
 │   ├── BenchMode.swift         # TASKMAN_BENCH=1: signposts for scripts/bench.sh
-│   ├── Views/                  # SwiftUI views: Apps, Processes, Performance, Startup, Settings
+│   ├── Views/                  # SwiftUI views: Processes, Performance, Startup apps, Details, Settings
 │   ├── Tables/                 # NSTableView wrappers (NSViewRepresentable)
 │   ├── Graphs/                 # Canvas-based graphs and sparklines
 │   ├── Hotkey/                 # Carbon RegisterEventHotKey wrapper
@@ -114,8 +114,8 @@ Name branches `ticket-<n>-<short-name>` (for example `ticket-1-scaffold`) and ad
 - Ending a task never blocks the UI. Show errors inline.
 - **App shell (decision D3):** SwiftUI `App` lifecycle, with an `@NSApplicationDelegateAdaptor` delegate that owns window control, the hotkey and the activation policy. Tables are `NSTableView` through `NSViewRepresentable`.
   Moving to an AppKit `NSWindow` shell needs the maintainer's approval, backed by measured P6/P7 misses or a concrete window-reuse problem in this hybrid.
-- **Other users' processes (decision D1):** they get identity (name, PID, user, path, coalition) but no per-process numbers. The Processes tab shows "—" (SPEC 4.2).
-  Coalition totals appear only on Apps-tab rows where SPEC 4.1 allows them. Each tick, check that a single-process row's coalition still has exactly that one process.
+- **Other users' processes (decision D1):** they get identity (name, PID, user, path, coalition) but no per-process numbers. The Details page shows "—" (SPEC 4.2).
+  Coalition totals appear only on Processes-page rows where SPEC 4.1 allows them. Each tick, check that a single-process row's coalition still has exactly that one process.
 
 ## System API notes (read before touching `TaskManKit`)
 
@@ -195,11 +195,11 @@ Name branches `ticket-<n>-<short-name>` (for example `ticket-1-scaffold`) and ad
 | 2 | Process sampler | `Processes/`, `Sampler/` | Snapshot with all processes; A1, A2 pass; P5 < 5 ms |
 | 3 | System sampler | `System/` | CPU per core with P/E, memory and pressure, disk and network totals; A3–A5 pass |
 | 4 | Grouping | `Grouping/` | Fixtures for Safari, Chrome, VS Code and Discord pass (SPEC 4.1) |
-| 5 | Processes tab | `App/Tables`, `App/Views` | SPEC 4.2; P8 checked |
-| 6 | Apps tab | `App/Views` | SPEC 4.1 |
-| 7 | Performance tab | `App/Graphs` | SPEC 4.3 |
+| 5 | Details page (built as the Processes tab) | `App/Tables`, `App/Views` | SPEC 4.2; P8 checked |
+| 6 | Processes page and the window (sidebar, keys, heat map) | `App/Views` | SPEC 4.0, 4.1 |
+| 7 | Performance page | `App/Graphs` | SPEC 4.3 |
 | 8 | Ending tasks | `Control/` + UI | SPEC 4.5 |
-| 9 | Startup tab | `Startup/` + UI | SPEC 4.4 |
+| 9 | Startup apps page | `Startup/` + UI | SPEC 4.4 |
 | 10 | Hotkey, background mode, menu bar | `App/Hotkey` | SPEC 4.6, 4.7; P1, P2, P7 pass |
 | 11 | Updates | `App/Updates` | SPEC 4.8 |
 | 12 | Bench harness | `scripts/`, `taskman-bench` | `make bench` covers P1–P7, P10 and writes `bench.json` |
@@ -213,5 +213,5 @@ Ticket 12 can start right after ticket 2, so budgets are enforced from early on.
 - **Ticket 2:** done. `actor Sampler` makes one `Snapshot` per tick (processes with CPU % and disk rates, coalition totals with rates and process counts) and stops when its consumer leaves. A1 and A2 pass (`SamplerTests`); P5 passes.
 - **Ticket 3:** done. Each `Snapshot` carries a `SystemSample` (per-core ticks with P/E kinds, memory breakdown and pressure, physical disk and network counters) and `SystemRates` from the second snapshot on. A3, A4 and A5 pass; P5 includes the system read.
 - **Ticket 4:** done. `Grouping` places each process under its app (responsible pid, then coalition, then bundle path) or in "Background processes" or "macOS" by coalition; fixtures for Safari, Google Chrome, VS Code and Discord pass. Not yet used by the sampler or the app: ticket 6 wires it in.
-- **Ticket 5:** done. The Processes tab: an `NSTableView` over `ProcessListing` (`Sources/TaskManKit/Processes/ProcessList.swift`), flat or as a tree (View menu), with search above the table. Sampling starts at launch and stops while the window cannot be seen. Each tick re-sorts in about 0.2 ms and redraws only the visible cells whose text changed. P3, P4 and P6 are judged from here on.
+- **Ticket 5:** done. The Processes tab, which becomes the Details page in ticket 6 (SPEC 4.0): an `NSTableView` over `ProcessListing` (`Sources/TaskManKit/Processes/ProcessList.swift`), flat or as a tree (View menu), with search above the table. Sampling starts at launch and stops while the window cannot be seen. Each tick re-sorts in about 0.2 ms and redraws only the visible cells whose text changed. P3, P4 and P6 are judged from here on.
 - **Ticket 12:** done. `make bench` writes `bench.json`. P5 and P10 are judged (CI checks P10). P3, P4 and P6 are baselines until ticket 5. P1, P2 and P7 are scripted but pending until ticket 10, which runs them for the first time and empties `ALLOWED_PENDING`.
