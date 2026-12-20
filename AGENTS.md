@@ -200,13 +200,15 @@ Name branches `ticket-<n>-<short-name>` (for example `ticket-1-scaffold`) and ad
 | 7 | Performance page | `App/Graphs` | SPEC 4.3 |
 | 8 | Ending tasks | `Control/` + UI | SPEC 4.5 |
 | 9 | Startup apps page | `Startup/` + UI | SPEC 4.4 |
+| 15 | Details columns: Status, CPU time, Kind, Publisher, Preventing sleep | `Processes/` + UI | SPEC 4.2's added columns, and Preventing sleep on the Processes page (4.1); P5 and P3 measured with each column shown |
 | 10 | Hotkey, background mode, menu bar | `App/Hotkey` | SPEC 4.6, 4.7; P1, P2, P7 pass |
 | 11 | Updates | `App/Updates` | SPEC 4.8 |
 | 12 | Bench harness | `scripts/`, `taskman-bench` | `make bench` covers P1–P7, P10 and writes `bench.json` |
 | 13 | Release pipeline + cask | `scripts/release.sh`, tap | Tagging `vX.Y.Z` produces the zip and appcast; cask from SPEC Appendix A installs it |
 | 14 | README + comparison table | docs | SPEC sections 7 and 8 |
 
-Ticket 12 can start right after ticket 2, so budgets are enforced from early on.
+Ticket 12 can start right after ticket 2, so budgets are enforced from early on. Ticket 15 was added after the others were numbered and comes after ticket 9.
+Publisher reads code signatures with the Security framework, which `TaskManKit` may not import: the ticket either reads them in the app target or asks the maintainer to allow Security in the kit.
 
 **Where things stand:** Phase 0 is done (docs/spikes.md).
 - **Ticket 1:** done. Xcode project with an empty window (SwiftUI lifecycle + `AppDelegate`), `make build`, `run`, `lint` and `format`. CI runs lint, tests and Debug and Release app builds.

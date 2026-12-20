@@ -28,6 +28,8 @@ The pages, keys and cues of Windows Task Manager, drawn as a Mac app:
   name, PID or bundle ID.
 - **End task** and **Force end**, from the toolbar, context menu, Delete
   and ⌘⌫; Ctrl+Tab between pages.
+- **Run new task**, **End process tree**, **Restart** for Finder and Dock,
+  and columns for what keeps the Mac awake, Rosetta apps and unsigned code.
 - **Ctrl+Shift+Esc** to open it from anywhere (opt-in). With the window
   closed it does no sampling at all.
 
