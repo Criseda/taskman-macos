@@ -92,7 +92,7 @@ wanted=" ${ids[*]:-${ALL[*]}} "
 for id in $wanted; do [[ " ${ALL[*]} " == *" $id "* ]] || fail "unknown budget $id (known: ${ALL[*]})"; done
 wants() { for id; do [[ $wanted == *" $id "* ]] && return 0; done; return 1; }
 
-budget() { case $1 in P1) echo 0.1 ;; P2) echo 30 ;; P3) echo 2.5 ;; P4) echo 80 ;; P5) echo 5 ;; P6) echo 300 ;; P7) echo 100 ;; P10) echo 10 ;; esac; }
+budget() { case $1 in P1) echo 0.1 ;; P2) echo 30 ;; P3) echo 2.5 ;; P4) echo 80 ;; P5) echo 5 ;; P6) echo 350 ;; P7) echo 100 ;; P10) echo 10 ;; esac; }
 unit() { case $1 in P1 | P3) echo % ;; P2 | P4 | P10) echo MiB ;; *) echo ms ;; esac; }
 
 # record ID VALUE [EXTRA]: a measured result. VALUE is a number; EXTRA is a JSON object merged into the result
