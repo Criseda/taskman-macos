@@ -31,7 +31,7 @@ final class LiveModel {
     /// The last change of settings sent to the sampler. Each waits for the one before, so they arrive in order;
     /// they run off the main actor, so none waits for the main thread.
     @ObservationIgnored private var samplerUpdate: Task<Void, Never>?
-    @ObservationIgnored private var appObservers: [NSObjectProtocol] = []
+    @ObservationIgnored private var appsObservation: NSKeyValueObservation?
 
     init(page: Page) {
         let speed =
@@ -42,11 +42,10 @@ final class LiveModel {
         // building the window, and the first pass with it (about 150 ms of budget P6, 2026-12-20).
         sampler = Sampler(interval: speed.interval ?? .seconds(1), needs: needs)
         readApps()
-        for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
-            appObservers.append(
-                NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) {
-                    [weak self] _ in MainActor.assumeIsolated { self?.readApps() }
-                })
+        // Every registered app, menu-bar and background ones included: the launch and quit notifications cover
+        // only apps with a Dock icon, and the icons (`ProcessIcons`) need the others too.
+        appsObservation = NSWorkspace.shared.observe(\.runningApplications) { [weak self] _, _ in
+            DispatchQueue.main.async { self?.readApps() }
         }
     }
 
@@ -135,15 +134,22 @@ final class LiveModel {
     }
 
     /// Reads the running apps on a background thread (`NSWorkspace.runningApplications` may be read from any
-    /// thread) and publishes them if they changed.
+    /// thread) and publishes them if they changed: those with a Dock icon for grouping, and every registered
+    /// app's bundle for the icons.
     private func readApps() {
         Task.detached(priority: .userInitiated) { [weak self] in
-            let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.map {
+            let running = NSWorkspace.shared.runningApplications
+            let apps = running.filter { $0.activationPolicy == .regular }.map {
                 RunningApp(
                     pid: $0.processIdentifier, name: $0.localizedName ?? "?", bundleID: $0.bundleIdentifier,
                     bundlePath: $0.bundleURL?.path)
             }
+            var bundles: [pid_t: String] = [:]
+            for app in running {
+                if let path = app.bundleURL?.path { bundles[app.processIdentifier] = path }
+            }
             await MainActor.run {
+                ProcessIcons.shared.appBundles = bundles
                 guard let self, self.apps != apps else { return }
                 self.apps = apps
             }

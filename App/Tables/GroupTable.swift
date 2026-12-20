@@ -57,6 +57,7 @@ struct GroupTable: NSViewRepresentable {
         rowMenu.delegate = coordinator
         table.menu = rowMenu
         coordinator.table = table
+        ProcessIcons.shared.observe(coordinator) { [weak coordinator] in coordinator?.iconsChanged() }
         coordinator.updateTitles()
         coordinator.adoptSort(from: table)
 
@@ -118,7 +119,6 @@ final class GroupTableCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineV
     private var dataShown = false
     private let stability = GroupStability(cores: ProcessInfo.processInfo.activeProcessorCount)
     private let bundleIDs = BundleIDs()
-    private let icons = AppIcons()
     private let cores = ProcessInfo.processInfo.activeProcessorCount
     private let defaults = UserDefaults.standard
 
@@ -439,18 +439,8 @@ final class GroupTableCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineV
         return table.selectedRowIndexes.compactMap { (table.item(atRow: $0) as? RowItem)?.id }
     }
 
-    private var iconRedrawPending = false
-
-    /// Icons arrive one by one at launch: the rows are redrawn once for all that arrive in the same turn of the
-    /// run loop, not once per icon.
-    private func iconsLoaded() {
-        guard !iconRedrawPending else { return }
-        iconRedrawPending = true
-        DispatchQueue.main.async { [weak self] in
-            self?.iconRedrawPending = false
-            self?.redrawAvailableRows()
-        }
-    }
+    /// When icons arrive or the registered apps change.
+    func iconsChanged() { redrawAvailableRows() }
 
     /// After a change of Resource Values.
     private func redrawAll() {
@@ -547,52 +537,20 @@ final class GroupTableCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineV
             values = v
             name = GroupFormat.name(group.name, count: v.processCount)
             if column == .name {
-                cell.showIcon(
-                    group.app.flatMap { icons.icon(for: $0, then: { [weak self] in self?.iconsLoaded() }) },
-                    reserve: group.section == .apps)
+                // The leader's icon: the app's, or for a group without an app, its leader's if that is one.
+                cell.showIcon(ProcessIcons.shared.icon(forPID: leader), reserve: true)
             }
         case .member(let pid):
             guard let p = byPID[pid] else { return }
             values = GroupValues(process: p)
             name = p.name
             if column == .name {
-                cell.showIcon(nil)
+                cell.showIcon(ProcessIcons.shared.icon(forPID: pid), reserve: true)
             }
         }
         cell.show(column == .name ? name : format.text(column, of: values))
         cell.showHeat(format.share(column, of: values).map { Heat.level(share: $0) } ?? 0)
     }
-}
-
-/// App icons for the Processes page, loaded off the main thread the first time each is asked for, so the
-/// window's first frame does not wait for them (budget P6).
-@MainActor
-final class AppIcons {
-    private var icons: [String: NSImage] = [:]
-    private var loading = Set<String>()
-
-    /// The app's icon if loaded; otherwise starts loading it and calls `then` when it is ready.
-    func icon(for app: RunningApp, then: @escaping @MainActor () -> Void) -> NSImage? {
-        guard let path = app.bundlePath else { return nil }
-        if let icon = icons[path] { return icon }
-        guard loading.insert(path).inserted else { return nil }
-        Task.detached(priority: .utility) {
-            let icon = NSWorkspace.shared.icon(forFile: path)
-            icon.size = NSSize(width: 16, height: 16)
-            let image = SendableImage(icon)
-            await MainActor.run {
-                self.icons[path] = image.image
-                then()
-            }
-        }
-        return nil
-    }
-}
-
-/// An image handed from the loading task to the main actor once, never touched by both.
-private struct SendableImage: @unchecked Sendable {
-    let image: NSImage
-    init(_ image: NSImage) { self.image = image }
 }
 
 /// Column titles in AppKit's standard header, on both pages.

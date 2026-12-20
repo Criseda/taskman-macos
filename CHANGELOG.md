@@ -14,6 +14,8 @@ Nothing released yet. Work towards v1.0.0 follows the tickets in
 - Processes page: apps with their helpers grouped underneath, expanded and collapsed as in Finder's lists, then background processes and macOS, with CPU,
   memory, disk and process count. Busy cells are tinted in your accent colour, and the column headers show the
   Mac's totals. Right-click for Go to Details, Show in Finder and Resource Values (values or percentages).
+- App icons on both pages, as in Activity Monitor: every app macOS knows is running shows its icon, menu-bar apps
+  and parts of macOS such as Control Center included.
 - CPU is shown as a share of the whole Mac, as in Windows: one busy core of 11 reads about 9 %.
 - View → Update Speed (High, Normal, Low, Paused) and Window → Always on Top, both kept after a relaunch.
 - Type a name to jump to it in a list; ← and → collapse and expand groups.

@@ -62,6 +62,9 @@ struct ProcessTable: NSViewRepresentable {
             coordinator?.arrow(expand: expand, row: row) ?? false
         }
         context.coordinator.table = table
+        ProcessIcons.shared.observe(context.coordinator) { [weak coordinator = context.coordinator] in
+            coordinator?.iconsChanged()
+        }
         context.coordinator.threadsShown = threadsShown
         context.coordinator.adoptSort(from: table)
         context.coordinator.reportThreadsShown()
@@ -372,6 +375,19 @@ final class ProcessTableCoordinator: NSObject, NSTableViewDataSource, NSTableVie
             cell.showTree(
                 disclosable: mode == .tree, depth: r.depth, hasChildren: r.hasChildren,
                 expanded: !collapsed.contains(r.pid))
+            cell.showIcon(ProcessIcons.shared.icon(forPID: r.pid), reserve: true)
+        }
+    }
+
+    /// When icons arrive or the registered apps change, the name cells on hand are drawn again.
+    func iconsChanged() {
+        guard let table,
+            let index = table.tableColumns.firstIndex(where: { $0.identifier.rawValue == ProcessColumn.name.rawValue })
+        else { return }
+        table.enumerateAvailableRowViews { _, row in
+            if let cell = table.view(atColumn: index, row: row, makeIfNecessary: false) as? TableCell {
+                configure(cell, column: .name, row: row)
+            }
         }
     }
 }
