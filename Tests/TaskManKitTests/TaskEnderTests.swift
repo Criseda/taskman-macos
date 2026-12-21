@@ -167,7 +167,7 @@ private final class FakeSystem: Sendable {
 struct TaskEnderRuleTests {
     static func process(_ pid: pid_t, uid: uid_t = GroupingTests.me) -> ProcessSample {
         ProcessSample(
-            pid: pid, ppid: 1, uid: uid, name: "p\(pid)", path: "/Applications/A.app/p\(pid)", coalitionID: 7,
+            pid: pid, ppid: 1, uid: uid, name: "p\(pid)", path: "/opt/a/p\(pid)", coalitionID: 7,
             usage: uid == GroupingTests.me
                 ? ProcessUsage(
                     cpuTimeNanos: 0, footprintBytes: 0, diskBytesRead: 0, diskBytesWritten: 0,

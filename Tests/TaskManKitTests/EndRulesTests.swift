@@ -97,6 +97,25 @@ struct OtherProgramsTests {
                 == ["vim"])
     }
 
+    @Test("a menu-bar app, grouped without an app, ends like one: its helpers are its own, and wait for it")
+    func menuBarApp() async throws {
+        func sample(_ pid: pid_t, _ path: String) -> ProcessSample {
+            var p = TaskEnderRuleTests.process(pid)
+            p.path = path
+            return p
+        }
+        let processes = [
+            sample(5, "/Applications/Raycast.app/Contents/MacOS/Raycast"),
+            sample(6, "/Applications/Raycast.app/Contents/XPCServices/Paste.xpc/Contents/MacOS/Paste"),
+            sample(7, "/opt/homebrew/bin/node"),
+        ]
+        let request = try TaskEnderRuleTests.group(processes, app: false)
+        #expect(request.isApp)
+        #expect(request.bundlePath == "/Applications/Raycast.app")
+        #expect(OtherPrograms.find(in: request) { _ in false }.map(\.pid) == [7])
+        #expect(EndRequest.appBundle(of: "/opt/homebrew/bin/node") == nil)
+    }
+
     @Test("macOS tells whether a process has a terminal; not for other users' processes")
     func controllingTerminal() throws {
         // script(1) gives its command a terminal of its own.

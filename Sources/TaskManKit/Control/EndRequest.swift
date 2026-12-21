@@ -36,7 +36,7 @@ public struct EndTarget: Sendable, Equatable {
 public struct EndRequest: Sendable, Equatable {
     /// The row's name: the app's, or the process's.
     public var name: String
-    /// True for an app with its group: the rest of the group is ended only once the app has quit.
+    /// True for an app, menu-bar apps included, with its group: the rest of the group is ended only once the app has quit.
     public var isApp: Bool
     /// The app's bundle, without a trailing slash.
     public var bundlePath: String?
@@ -63,13 +63,19 @@ public struct EndRequest: Sendable, Equatable {
         for p in processes where wanted.contains(p.pid) { byPID[p.pid] = p }
         guard let leader = byPID[group.leader] else { return nil }
         name = group.name
-        isApp = group.app != nil
-        bundlePath = group.app?.bundlePath
+        // Menu-bar apps are grouped without an app (only apps with a Dock icon have one), but end like one.
+        bundlePath = group.app?.bundlePath ?? leader.path.flatMap(Self.appBundle)
+        isApp = group.app != nil || bundlePath != nil
         self.leader = EndTarget(leader)
         members = group.members.compactMap { pid in
             guard pid != group.leader, pid > 1, pid != ownPID else { return nil }
             return byPID[pid].map(EndTarget.init)
         }
+    }
+
+    /// The outermost `.app` bundle an executable is in.
+    static func appBundle(of path: String) -> String? {
+        path.range(of: ".app/").map { path[..<$0.upperBound].dropLast().description }
     }
 
     /// Several selected rows, with each process in one request only. A group and its own leader are one request;
