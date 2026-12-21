@@ -203,8 +203,6 @@ file.
 - **The maintainer:** decides scope, budgets and merges. Report in plain words, with measured numbers. Ask before
   anything outward-facing (pushing, opening or commenting on pull requests) unless asked to do it; merge only when
   told; never push to `main`.
-- **No attribution:** commits, pull requests and files are written as the maintainer's own work: no
-  `Co-Authored-By` trailers, "Generated with" lines or mentions of an AI tool.
 - **Launches:** benches and checks open TaskMan's window in front of the maintainer. Say so before a batch of
   launches, and stop only the processes you started, by pid. Bench on mains power under `caffeinate -dimsu`.
 - **Seeing the app:** check every visual change on screen before saying it looks right, next to Apple's own apps
