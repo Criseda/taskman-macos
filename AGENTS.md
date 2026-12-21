@@ -193,6 +193,37 @@ Name branches `ticket-<n>-<short-name>` (for example `ticket-1-scaffold`) and ad
 - Accuracy tests (A1–A5) run against the live system and compare with `top`, `sysctl` and `footprint` output. Mark them with the `.liveSystem` tag so they can be skipped in CI if a runner restricts them. A1 and A2 cover only the current user's processes (SPEC §6).
 - Use Swift Testing (`import Testing`) for new tests.
 
+## Working in a session
+
+Everything a new session needs is in the repository: this file, `SPEC.md`, `docs/spikes.md`, `docs/checks.md` and the
+history of merged pull requests (`gh pr list --state merged`). Start with "Where things stand" at the end of this
+file.
+
+- **The maintainer:** decides scope, budgets and merges. Report in plain words, with measured numbers. Ask before
+  anything outward-facing (pushing, opening or commenting on pull requests) unless asked to do it; merge only when
+  told; never push to `main`.
+- **No attribution:** commits, pull requests and files are written as the maintainer's own work: no
+  `Co-Authored-By` trailers, "Generated with" lines or mentions of an AI tool.
+- **Launches:** benches and checks open TaskMan's window in front of the maintainer. Say so before a batch of
+  launches, and stop only the processes you started, by pid. Bench on mains power under `caffeinate -dimsu`.
+- **Seeing the app:** check every visual change on screen before saying it looks right, next to Apple's own apps
+  (Finder's list view, Activity Monitor). In the Claude desktop app, computer use works in the background on TaskMan
+  (`io.github.criseda.taskman`). Without it, and without Screen Recording permission (`screencapture` fails), a
+  temporary probe in the app can capture its own window: resolve `CGWindowListCreateImage` with `dlsym`, call it
+  with the window's number, option `1 << 3` and image option `1 << 0`, write a PNG to a scratch folder, and remove
+  the probe afterwards. `cacheDisplay` and `CALayer.render(in:)` leave out system materials, so they mislead.
+- **Finding where a budget goes:**
+  - memory: `footprint <pid>` (by category), `heap <pid>` (by class), and
+    `open -n --env MallocStackLogging=1 …` then `malloc_history <pid> -callTree` (live allocations by stack);
+  - time: the signposts of `BenchMode`, in Instruments;
+  - by experiment: build variants with one part removed, in a scratch worktree (`git worktree add --detach`), and
+    measure each over several launches. They are for measuring only, never for shipping.
+- **AppKit lessons that cost time:**
+  - in a window that uses Auto Layout (the split view's), every view a table adds with
+    `translatesAutoresizingMaskIntoConstraints` gets an engine of its own (`TableCell`);
+  - a header cell ignores its font for plain titles and draws the sorted title in its own small bold
+    (`HeaderTitle`).
+
 ## Tickets (v1 build order)
 
 | # | Ticket | Area | Done when |
@@ -225,3 +256,9 @@ Publisher reads code signatures with the Security framework, which `TaskManKit` 
 - **Ticket 5:** done. The Processes tab, which becomes the Details page in ticket 6 (SPEC 4.0): an `NSTableView` over `ProcessListing` (`Sources/TaskManKit/Processes/ProcessList.swift`), flat or as a tree (View menu), with search above the table. Sampling starts at launch and stops while the window cannot be seen. Each tick re-sorts in about 0.2 ms and redraws only the visible cells whose text changed. P3, P4 and P6 are judged from here on.
 - **Ticket 6:** done. The window follows SPEC 4.0, in the AppKit shell above: sidebar pages (Performance and Startup apps are placeholders until tickets 7 and 9), the search in the title bar, ⌘1–⌘4 and Ctrl+Tab, Update Speed, Always on Top, type-select, ←/→ and a row menu. The Processes page is an `NSOutlineView` over `Grouping` and `GroupListing` (`Sources/TaskManKit/Grouping/GroupList.swift`): coalition totals for a group whose coalition is its alone, the heat map in the accent colour, the machine's totals in the headers. CPU is a share of the whole machine on both pages. The running apps are read off the main thread (`LiveModel`), and grouping runs again only when the processes or the apps change. P3 is measured on the Processes page, which reads coalition totals but no thread counts.
 - **Ticket 12:** done. `make bench` writes `bench.json`. P5 and P10 are judged (CI checks P10). P3, P4 and P6 are baselines until ticket 5. P1, P2 and P7 are scripted but pending until ticket 10, which runs them for the first time and empties `ALLOWED_PENDING`.
+
+**Next, in order:** ticket 7 (the Performance page), then 8, 9, 15, 16, 10, 11, 13 and 14, as in the table above.
+- P6 uses about 91 % of its 350 ms budget (317 ms, 2026-12-20). Ticket 7 adds graphs to the window: keep them off the
+  launch path (draw after the first frame), measure P6 and P3, and follow rule 4 if they still miss.
+- Manual checks marked "not run yet" in `docs/checks.md` are the maintainer's to run, or yours with computer use.
+- Issue #7: inject a clock into `Sampler` so its timing tests are deterministic.
