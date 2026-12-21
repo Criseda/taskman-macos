@@ -85,11 +85,11 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
     // MARK: Toolbar
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.toggleSidebar, .sidebarTrackingSeparator, .flexibleSpace, Self.searchItem, .flexibleSpace, Self.endTaskItem]
+        [.toggleSidebar, .sidebarTrackingSeparator, .flexibleSpace, Self.searchItem, .flexibleSpace]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        toolbarDefaultItemIdentifiers(toolbar)
+        toolbarDefaultItemIdentifiers(toolbar) + [Self.endTaskItem]
     }
 
     func toolbar(
@@ -111,6 +111,14 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
         searchField = field
         searchToolbarItem = item
         return item
+    }
+
+    /// Adds End task once the window's first frame is on screen, as the menu bar is built: made with the window, it
+    /// delayed that frame by about 18 ms (budget P6, 2026-12-21).
+    func addEndTaskItem() {
+        guard let toolbar = window?.toolbar, !toolbar.items.contains(where: { $0.itemIdentifier == Self.endTaskItem })
+        else { return }
+        toolbar.insertItem(withItemIdentifier: Self.endTaskItem, at: toolbar.items.count)
     }
 
     /// End task, at the right end as in Windows 11, with Force end in its menu (SPEC 4.5).

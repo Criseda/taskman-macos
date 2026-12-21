@@ -50,7 +50,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let menu = MainMenu(window: windowModel, model: model, findSearch: { [weak self] in self?.focusSearch() })
         self.menu = menu
         // After this turn of the run loop, so the bench's own `windowVisible` and first-frame marks come first.
-        DispatchQueue.main.async { NSApp.mainMenu = menu.build() }
+        DispatchQueue.main.async { [mainWindow] in
+            mainWindow?.addEndTaskItem()
+            NSApp.mainMenu = menu.build()
+        }
     }
 
     /// Edit → Find (⌘F).
