@@ -223,7 +223,7 @@ file.
   - a header cell ignores its font for plain titles and draws the sorted title in its own small bold
     (`HeaderTitle`).
 
-## Tickets (v1 build order)
+## Tickets (order: "Next, in order" below)
 
 | # | Ticket | Area | Done when |
 |---|---|---|---|
@@ -256,7 +256,12 @@ Publisher reads code signatures with the Security framework, which `TaskManKit` 
 - **Ticket 6:** done. The window follows SPEC 4.0, in the AppKit shell above: sidebar pages (Performance and Startup apps are placeholders until tickets 7 and 9), the search in the title bar, ⌘1–⌘4 and Ctrl+Tab, Update Speed, Always on Top, type-select, ←/→ and a row menu. The Processes page is an `NSOutlineView` over `Grouping` and `GroupListing` (`Sources/TaskManKit/Grouping/GroupList.swift`): coalition totals for a group whose coalition is its alone, the heat map in the accent colour, the machine's totals in the headers. CPU is a share of the whole machine on both pages. The running apps are read off the main thread (`LiveModel`), and grouping runs again only when the processes or the apps change. P3 is measured on the Processes page, which reads coalition totals but no thread counts.
 - **Ticket 12:** done. `make bench` writes `bench.json`. P3, P4, P5, P6 and P10 are judged (CI checks P10). P1, P2 and P7 are scripted but pending until ticket 10, which runs them for the first time and empties `ALLOWED_PENDING`.
 
-**Next, in order:** ticket 7 (the Performance page), then 8, 9, 15, 16, 10, 11, 13 and 14, as in the table above.
+**Next, in order** (the maintainer's decision, 2026-12-21; it replaces the table's order):
+1. For the 0.1 preview (SPEC §8, GitHub milestone "0.1 preview"): ticket 8 (End task and Force end; rules in issue #19), ticket 10 (hotkey and background; issue #20), ticket 7 (the four graphs), ticket 13 (zip and cask, no appcast yet).
+2. For v1: issue #21 (one table implementation, before any new columns), the rest of tickets 7 and 8, then 9, 15, 16, 11, 14, and the appcast part of 13.
+
+- Issue #22 (system calls on the main thread) is small and can go in at any time.
+- TaskMan stays ad-hoc signed: no Developer ID for now (the maintainer's decision, 2026-12-21).
 - P6 uses about 91 % of its 350 ms budget (317 ms, 2026-12-20). Ticket 7 adds graphs to the window: keep them off the
   launch path (draw after the first frame), measure P6 and P3, and follow rule 4 if they still miss.
 - Manual checks marked "not run yet" in `docs/checks.md` are the maintainer's to run, or yours with computer use.
