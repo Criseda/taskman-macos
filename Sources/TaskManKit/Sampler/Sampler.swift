@@ -86,12 +86,18 @@ public actor Sampler {
     /// during sleep but the clock does not, and pids freed in it may have been reused. So every process is read
     /// again, as the baseline for the next snapshot's rates, `warmUp` later.
     private func startFresh() async throws {
-        previous = nil
-        processSampler.forgetProcesses()
-        _ = snapshot()
-        try await Task.sleep(for: Self.warmUp)
-        // A new stream may have started, and taken its own baseline, while this one slept.
-        try Task.checkCancellation()
+        var asleep = Duration.zero
+        repeat {
+            previous = nil
+            processSampler.forgetProcesses()
+            let start = (ContinuousClock.now, SuspendingClock.now)
+            _ = snapshot()
+            try await Task.sleep(for: Self.warmUp)
+            // A new stream may have started, and taken its own baseline, while this one slept.
+            try Task.checkCancellation()
+            // The suspending clock stops while the Mac sleeps: if it slept just now, the baseline is from before.
+            asleep = (ContinuousClock.now - start.0) - (SuspendingClock.now - start.1)
+        } while asleep > Self.warmUp
     }
 
     private func run(_ continuation: AsyncStream<Snapshot>.Continuation, generation: Int) async {

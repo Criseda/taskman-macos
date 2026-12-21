@@ -85,7 +85,7 @@ The window is marked non-restorable, which keeps AppKit's focus-loss snapshot ou
 4. Drag the window by the empty part of the title bar: it moves.
 5. On either list, type the first letters of a name: the first row that starts with them is selected. On the Processes page, → expands the selected group, ← collapses it, and ← on a process inside a group selects the group. On the Details page in tree mode the same keys work on parents.
 6. Right-click a row outside the selection: that row is selected and its menu opens. Show in Finder reveals the app (Processes page) or the executable. Select several rows with ⌘-click: Show in Finder reveals them all.
-7. View → Update Speed: High updates twice a second, Low every 4 seconds, Paused stops the numbers changing; quit and relaunch: the choice is kept. Back on Normal, the numbers change every second again.
+7. View → Update Speed: High updates twice a second, Low every 4 seconds, Paused stops the numbers changing, also when you switch between Processes and Details; quit and relaunch: the choice is kept. Back on Normal, the numbers change every second again.
 8. Window → Always on Top: the window stays above other apps' windows; quit and relaunch: still on.
 9. File → Close (⌘W) closes the window and quits (until ticket 10). The menus carry check marks for the current page, Update Speed, Show Processes as Tree (Details only) and Always on Top.
 10. VoiceOver (⌘F5): on the Processes page it reads the headers with their totals ("CPU, 12 %"), a group as "Safari (14)" with its level and whether it is expanded, and each cell's value; on the Details page each cell. Turn VoiceOver off with ⌘F5.
