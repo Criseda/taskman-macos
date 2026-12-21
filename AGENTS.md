@@ -109,6 +109,7 @@ Name branches `ticket-<n>-<short-name>` (for example `ticket-1-scaffold`) and ad
 
 - **No system calls on the main thread.** All sampling happens in `actor Sampler`.
 - The sampler produces **one immutable `Snapshot` per tick** (default 1 s). The UI observes a single `@Observable` model that swaps in the new snapshot once per tick. No per-row publishers.
+- Every snapshot the UI gets **has rates**, so CPU and disk never appear after memory: a stream starts with a baseline pass that is not shown, and its first snapshot follows 150 ms later (`Sampler.warmUp`). Before the first frame at launch, this costs P6 nothing.
 - The sampler **stops completely** when no window is visible. Nothing runs on a timer in the background.
 - History lives in fixed-capacity `RingBuffer`s (60 samples). Nothing grows without bound.
 - Process lists use `NSTableView` (Details, diffed by PID) and `NSOutlineView` (Processes, diffed by section, group and member): reload only changed rows, preserve selection and scroll position.
