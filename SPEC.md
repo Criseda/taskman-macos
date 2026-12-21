@@ -98,13 +98,15 @@ Laid out as in Windows: a list of CPU, Memory, Disk and Network, each with a sma
 - "Reveal in Finder" for each plist. (M)
 
 ### 4.5 Ending tasks
-- "End task" (SIGTERM, or `NSRunningApplication.terminate()` for apps) and "Force end" (SIGKILL, or `forceTerminate()`), from the toolbar, the row's menu and the keys. ⌫, ⌦ (fn-⌫, Windows' Delete) and ⌘⌫ all end the selected task. (M)
+- "End task" (SIGTERM, or `NSRunningApplication.terminate()` for apps) and "Force end" (SIGKILL, or `forceTerminate()`), from the toolbar, the row's menu and the keys. ⌫ and ⌦ (fn-⌫, Windows' Delete) are End task; ⌘⌫ is Force end (the maintainer's decision, 2026-12-21). (M)
+- ⌫ does nothing just after typing a name to jump to a row, so correcting a typo never ends a task. (M)
+- Before a signal is sent, the process must still be the one the list showed (same pid and start time); otherwise nothing is ended and the message says it has already exited. (T)
 - Ending a whole app from the Processes page ends the app and its group. (T)
 - End Process Tree in a Details row's menu ends the process and all its descendants, after asking. (T for the tree, M for the sheet)
 - With several rows selected, End task and Force end act on each of them; a sheet names them all. (M)
 - Finder, Dock and the other macOS processes that launchd restarts by itself show **Restart** in place of End task, as Windows does for Explorer: it ends the process and launchd starts it again. (T for which rows, M for the command)
 - File → Run New Task… (⌘N, and in the toolbar) opens an app, file or folder by name or path, as Windows' Run new task does. (M)
-- Confirmation as in Windows: on the Processes page, End task acts at once; on the Details page it asks first. Force end always asks: Windows has no such command there, and it loses unsaved work. The sheet shows the process or app name. (M)
+- Confirmation: from the toolbar or the row's menu, End task acts at once on the Processes page and asks first on the Details page, as in Windows. From the keys it always asks. Force end always asks: Windows has no such command there, and it loses unsaved work. The sheet shows the process or app name. (M)
 - Processes not owned by the current user show a clear message ("Owned by root — not supported yet"), not a silent failure. (T)
 
 ### 4.6 Global hotkey (opt-in)
@@ -173,6 +175,17 @@ The README carries a table of P1–P4 and P6 for TaskMan, Activity Monitor and T
 - The 24-hour soak (P9) and Instruments scroll check (P8) are recorded in `docs/checks.md`.
 - Release `v1.0.0` is on GitHub with a zip, an appcast entry and a working `taskman` cask in the tap.
 - README covers install (brew and zip), the Open Anyway step with a screenshot, the hotkey and the comparison table.
+
+### First preview (0.1)
+
+Before v1, a preview for other people to try (the maintainer's decision, 2026-12-21). It is ad-hoc signed like v1, and holds:
+- the Processes and Details pages as built;
+- End task and Force end (§4.5), without Run New Task, Restart and End Process Tree;
+- the global hotkey and background mode (§4.6) and the menu-bar item (§4.7);
+- the Performance page's four graphs with their figures (§4.3), without Summary View, Logical Processors and Copy;
+- a zip on GitHub Releases and the cask, without Sparkle: updates come from `brew upgrade` or a new zip.
+
+`make test` and `make bench` pass, with no budget pending. A page that is not built yet is left out of the sidebar. Everything else in section 4 follows for v1.
 
 ## 9. Later (v1.1+)
 

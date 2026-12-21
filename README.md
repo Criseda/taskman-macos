@@ -49,10 +49,10 @@ the v1 README will compare the results with Activity Monitor.
 Requires Xcode 26 or later on an Apple Silicon Mac.
 
 ```sh
-make run          # build the app and open it (an empty window for now)
+make run          # build the app and open it (Processes and Details work so far)
 make test         # unit tests
 make lint         # formatting check (make format fixes it)
-make bench        # the performance budgets (SPEC.md §5); writes bench.json, about 8 minutes
+make bench        # the performance budgets (SPEC.md §5); writes bench.json, about 5 minutes
 make bench-1hz    # sampler passes at the app's 1 s rhythm, for information
 ```
 
