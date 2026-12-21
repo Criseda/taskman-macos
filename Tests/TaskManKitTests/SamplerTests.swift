@@ -219,3 +219,26 @@ struct SamplerTests {
         #expect(top == [7: 99.8, 12: 0])
     }
 }
+
+@Suite("Update speed")
+struct UpdateSpeedTests {
+    @Test("View → Update Speed: High 0.5 s, Normal 1 s, Low 4 s, Paused stops the sampler")
+    func intervals() {
+        #expect(UpdateSpeed.allCases.map(\.interval) == [.milliseconds(500), .seconds(1), .seconds(4), nil])
+        #expect(UpdateSpeed.allCases.map(\.title) == ["High", "Normal", "Low", "Paused"])
+    }
+
+    @Test("a new interval applies to the sampler's next ticks")
+    func setInterval() async throws {
+        let sampler = Sampler(interval: .seconds(1))
+        await sampler.setInterval(.milliseconds(100))
+        #expect(await sampler.interval == .milliseconds(100))
+        var times: [UInt64] = []
+        for await snapshot in await sampler.snapshots() {
+            times.append(snapshot.timeNanos)
+            if times.count == 3 { break }
+        }
+        // Two ticks at 100 ms, far below the 1 s it was made with.
+        #expect(times[2] - times[0] < 600_000_000)
+    }
+}

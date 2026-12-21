@@ -26,6 +26,13 @@ Filled in as features land (Phases 1–5).
 | §4.2 | Search filters by name, PID or bundle ID as you type | T | `ProcessListTests` "search filters by name, PID or bundle ID, ignoring case", "tree mode nests by parent pid; a search keeps the matches' ancestors" | pass, 2026-12-18 |
 | §4.2 | Sorting by each column; tree rows nest by parent pid and collapse | T | `ProcessListTests` "sorting: …", "tree rows run depth first, …", "a process whose parent is gone is a root in tree mode" | pass, 2026-12-18 |
 | §4.2 | Flat list and tree toggle; the eight columns, sortable; the "—" tooltip on screen; search as you type | M | "Details page" below | not run yet |
+| §4.1, §4.2 | CPU is a share of the whole machine: the per-core figure over the logical cores | T | `ProcessListTests` "CPU % is a share of the whole machine …", `GroupListTests` "text in Windows' units …" | pass, 2026-12-20 |
+| §4.1 | Group rows show their coalition's totals only while the coalition is the group's alone; otherwise the sum of their members; a lone process of another user shows "—" unless alone in its coalition | T | `GroupListTests` "a group shows its coalition's totals only while …", "without coalition totals …" | pass, 2026-12-20 |
+| §4.1 | Sections in order (Apps, Background processes, macOS), sortable, members under expanded groups; search by name, PID or bundle ID | T | `GroupListTests` "sections in order …", "search keeps a group …", "sorting by name …" | pass, 2026-12-20 |
+| §4.0 | Heat map: share of the machine's total to tint level; header totals (CPU busy %, memory used %, disk MB/s) | T | `GroupListTests` "heat levels step up …", "header totals …" | pass, 2026-12-20 |
+| §4.0 | Update Speed intervals: High 0.5 s, Normal 1 s, Low 4 s, Paused stops the sampler; a new interval applies to the next ticks | T | `UpdateSpeedTests` | pass, 2026-12-20 |
+| §4.0 | Sidebar, page keys, search in the title bar, type-select, ←/→, row menu, Update Speed, Always on Top | M | "Window and keys" below | partly: the menu items and their keys (⌘1–⌘4, ⌃⇥, ⌃⇧⇥, ⌃⌘S, ⌥⌘T, ⌘F) were checked from inside the app, 2026-12-20; the rest not run yet |
+| §4.0, §4.1 | The Processes page on screen: sections, icons, heat map, header totals, expanding, Go to Details, Resource Values | M | "Processes page" below | not run yet |
 | §4.1 (D4) | Coalition memory matches Activity Monitor | M | "Coalitions vs Activity Monitor" below | not run yet |
 | §4.3 | Memory numbers match Activity Monitor's Memory tab | M | "System numbers vs Activity Monitor" below | not run yet |
 | §5 P2, P4 | The window keeps its size and position across launches, though it is not restorable (`AppDelegate`) | M | "Window frame" below | partly: a saved frame is restored at launch, 2026-12-18, M3 Pro, macOS 27.3; saving after a resize not run yet |
@@ -67,9 +74,35 @@ The window is marked non-restorable, which keeps AppKit's focus-loss snapshot ou
 2. Quit with ⌘Q, then `make run` again: the window opens where it was, at the same size.
 3. `defaults read io.github.criseda.taskman "NSWindow Frame main"` shows the new frame.
 
-### Details page (§4.2)
+### Window and keys (§4.0)
 
-Until ticket 6 adds the sidebar, this list is the window's only page, called the Processes tab.
+`make run`, then:
+
+1. The window opens on Processes. The sidebar lists Processes, Performance, Startup apps and Details, in that order; the search field is in the middle of the toolbar, level with the window's buttons. The window opens at 960×640 the first time. The list, not the search field, has the keyboard focus.
+2. ⌘1 to ⌘4 show each page; Ctrl+Tab goes to the next page and Ctrl+Shift+Tab to the previous one, wrapping around.
+3. The toolbar's sidebar button hides the sidebar and shows it again; it stays beside the window's buttons either way, as in Notes. ⌃⌘S and View → Hide Sidebar do the same; quit and relaunch: the choice is kept. Narrow the window: the search field shrinks, then becomes a magnifier button that opens it.
+4. Drag the window by the empty part of the title bar: it moves.
+5. On either list, type the first letters of a name: the first row that starts with them is selected. On the Processes page, → expands the selected group, ← collapses it, and ← on a process inside a group selects the group. On the Details page in tree mode the same keys work on parents.
+6. Right-click a row outside the selection: that row is selected and its menu opens. Show in Finder reveals the app (Processes page) or the executable. Select several rows with ⌘-click: Show in Finder reveals them all.
+7. View → Update Speed: High updates twice a second, Low every 4 seconds, Paused stops the numbers changing; quit and relaunch: the choice is kept. Back on Normal, the numbers change every second again.
+8. Window → Always on Top: the window stays above other apps' windows; quit and relaunch: still on.
+9. File → Close (⌘W) closes the window and quits (until ticket 10). The menus carry check marks for the current page, Update Speed, Show Processes as Tree (Details only) and Always on Top.
+10. VoiceOver (⌘F5): on the Processes page it reads the headers with their totals ("CPU, 12 %"), a group as "Safari (14)" with its level and whether it is expanded, and each cell's value; on the Details page each cell. Turn VoiceOver off with ⌘F5.
+
+### Processes page (§4.1)
+
+`make run`, then:
+
+1. Three sections in order, each headed with its count: Apps, Background processes, macOS. Every process macOS registers as an app has its icon, in every section and on the Details page, as in Activity Monitor: Raycast and other menu-bar apps, Control Center, Window Manager; helpers and daemons have none. An app opened or quit while the window is open gains or loses its icon within a second or two. A group's name ends with its process count, as in Windows: "Safari (14)"; a single process has none. Rows are sorted by CPU, highest first, and hold their places while their numbers barely move. Columns keep their widths when the window grows; the spare room stays empty on the right, as in Windows.
+2. CPU, Memory and Disk cells are tinted in the system accent colour, stronger for higher values; change the accent colour in System Settings → Appearance and the tint follows. Selected rows are not tinted. Text stays readable in light and dark mode.
+3. The header is the system's own, as in Finder's list view: one line, frosted when rows scroll under it, the sorted column's title in bold with its arrow. Its titles are as large as the rows' text, easy to read at a normal viewing distance, and in light and dark mode the titles and totals stay readable. On both pages, sort by each column: no title is cut short.
+   After the CPU, Memory and Disk titles, in bold and ending where the numbers below end, the machine's totals: CPU about the same as Activity Monitor's System + User, Memory used % as Activity Monitor's Memory Used over Physical Memory, and disk MB/s.
+4. Each app's row expands (disclosure triangle, double-click, or →; ⌥-click also works) to its processes: Safari to its WebContent and other helpers. Groups of one process have no disclosure button.
+5. Right-click → Go to Details on Safari: the Details page opens with Safari's process selected and scrolled into view. With a search that hides it, the search is cleared first.
+6. Right-click → Resource Values → Memory → Percents: Memory shows percentages of the Mac's memory; Disk likewise. The choice is kept after a relaunch.
+7. Type "safari" in the search field: only Safari's group remains, with all its processes. Type "webkit": Safari's group, expanded to the matching processes only.
+
+### Details page (§4.2)
 
 `make run`, then:
 
@@ -77,14 +110,14 @@ Until ticket 6 adds the sidebar, this list is the window's only page, called the
 2. Click each column header: the rows sort by it; click again to reverse. Quit and relaunch: the sort and the column widths and order are kept.
    Right-click the header: the menu hides and shows each column except Name, and a hidden column stays hidden after a relaunch.
 3. Rows of other users (root, `_windowserver`, …) show "—" in CPU %, Memory, Threads and both Disk columns. Hovering a "—" shows "Needs admin helper (v1.1)".
-4. ⌘F focuses the search field. Typing "safari", a PID, or a bundle ID such as "com.apple.Safari" narrows the list with each key; clearing it brings every row back.
+4. On the Details page, ⌘F focuses the search field. Typing "safari", a PID, or a bundle ID such as "com.apple.Safari" narrows the list with each key; clearing it brings every row back.
 5. View → Show Processes as Tree (⌥⌘T): processes nest under their parents (`launchd` near the top), each parent with a disclosure button that collapses and expands it. A search in tree mode keeps each match's parents. The choice is kept after a relaunch.
 
 ## Manual records
 
 ### P8 — scrolling 1,000 rows during live updates (Instruments, Hitches)
 
-Method: build the release app (`make build`) and open it, with the Details page (the Processes tab until ticket 6) sorted by CPU % so rows move every second. In Instruments, choose the Animation Hitches template and attach to the running TaskMan. Record for 30 s while scrolling the whole table up and down with the trackpad, fast and slow. Pass: no hitch is reported and no frame in the Frame Lifetimes track takes longer than 16 ms. Record the date, the macOS version, the number of rows and the longest frame.
+Method: build the release app (`make build`) and open it, with the Details page (⌘4) sorted by CPU so rows move every second. In Instruments, choose the Animation Hitches template and attach to the running TaskMan. Record for 30 s while scrolling the whole table up and down with the trackpad, fast and slow. Pass: no hitch is reported and no frame in the Frame Lifetimes track takes longer than 16 ms. Record the date, the macOS version, the number of rows and the longest frame.
 
 _Not run yet._
 

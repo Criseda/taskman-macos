@@ -3,7 +3,7 @@ import AppKit
 import SwiftUI
 import TaskManKit
 
-/// The Processes tab's table: an `NSTableView` over the listing's rows, flat or as a tree (indented rows with a
+/// The Details page's table: an `NSTableView` over the listing's rows, flat or as a tree (indented rows with a
 /// disclosure button).
 ///
 /// Updates are by pid (AGENTS.md "Architecture rules"). Each snapshot changes only the row count and the visible
@@ -13,13 +13,18 @@ struct ProcessTable: NSViewRepresentable {
     let snapshot: Snapshot?
     let mode: ProcessListMode
     let query: String
+    /// A process to select and scroll to (Go to Details, SPEC 4.1); `selected` is called once it is.
+    let select: pid_t?
+    let selected: @MainActor () -> Void
+    /// Called instead when the search hides that process, so the search can be cleared.
+    let hiddenBySearch: @MainActor () -> Void
     /// Called with whether the Threads column is shown: thread counts cost the sampler a call per process.
     let threadsShown: (Bool) -> Void
 
     func makeCoordinator() -> ProcessTableCoordinator { ProcessTableCoordinator() }
 
     func makeNSView(context: Context) -> NSScrollView {
-        let table = NSTableView()
+        let table = TaskTableView()
         for column in ProcessColumn.allCases {
             let tableColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(column.rawValue))
             tableColumn.title = column.title
@@ -32,7 +37,9 @@ struct ProcessTable: NSViewRepresentable {
         table.style = .fullWidth
         table.usesAlternatingRowBackgroundColors = true
         table.allowsMultipleSelection = true
-        table.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
+        // Columns keep their widths and spare room stays empty on the right, as in Windows: stretched to the edge,
+        // the last column's right-aligned numbers sat against the scroller.
+        table.columnAutoresizingStyle = .noColumnAutoresizing
         table.autosaveName = "processes"
         table.autosaveTableColumns = true
         // The autosave restores the user's last sort; CPU, highest first, until there is one.
@@ -45,7 +52,19 @@ struct ProcessTable: NSViewRepresentable {
         let menu = NSMenu()
         menu.delegate = context.coordinator
         table.headerView?.menu = menu
+        HeaderTitle.apply(to: table) { key in ProcessColumn(rawValue: key).map { ($0.title, nil, nil) } }
+        // Right-click a row: Show in Finder (SPEC 4.0), and from ticket 8 the End task commands.
+        let rowMenu = NSMenu()
+        rowMenu.delegate = context.coordinator
+        table.menu = rowMenu
+        context.coordinator.rowMenu = rowMenu
+        table.onArrow = { [weak coordinator = context.coordinator] expand, row in
+            coordinator?.arrow(expand: expand, row: row) ?? false
+        }
         context.coordinator.table = table
+        ProcessIcons.shared.observe(context.coordinator) { [weak coordinator = context.coordinator] in
+            coordinator?.iconsChanged()
+        }
         context.coordinator.threadsShown = threadsShown
         context.coordinator.adoptSort(from: table)
         context.coordinator.reportThreadsShown()
@@ -55,11 +74,20 @@ struct ProcessTable: NSViewRepresentable {
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = true
         scroll.autohidesScrollers = true
+        focusWhenShown(table)
         return scroll
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         context.coordinator.update(snapshot: snapshot, mode: mode, query: query)
+        if let select {
+            switch context.coordinator.reveal(select) {
+            // An exited process ends the request as a shown one does.
+            case .shown, .gone: DispatchQueue.main.async { [selected] in selected() }
+            case .hiddenBySearch: DispatchQueue.main.async { [hiddenBySearch] in hiddenBySearch() }
+            case .notYet: break
+            }
+        }
     }
 }
 
@@ -80,8 +108,9 @@ extension ProcessColumn {
 @MainActor
 final class ProcessTableCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate {
     weak var table: NSTableView?
+    weak var rowMenu: NSMenu?
     var threadsShown: (Bool) -> Void = { _ in }
-    private let stability = SortStability()
+    private let stability = SortStability(cores: ProcessInfo.processInfo.activeProcessorCount)
     private var snapshot: Snapshot?
     private var mode = ProcessListMode.flat
     private var query = ""
@@ -99,6 +128,7 @@ final class ProcessTableCoordinator: NSObject, NSTableViewDataSource, NSTableVie
     private var dataShown = false
     private let bundleIDs = BundleIDs()
     private let userName = UserNames.shared.name
+    private let cores = ProcessInfo.processInfo.activeProcessorCount
 
     func update(snapshot: Snapshot?, mode: ProcessListMode, query: String) {
         guard snapshot?.timeNanos != self.snapshot?.timeNanos || mode != self.mode || query != self.query else {
@@ -162,8 +192,7 @@ final class ProcessTableCoordinator: NSObject, NSTableViewDataSource, NSTableVie
         let columns = table.tableColumns.map { ProcessColumn(rawValue: $0.identifier.rawValue) }
         for row in changed {
             for (index, column) in columns.enumerated() {
-                if let column, let cell = table.view(atColumn: index, row: row, makeIfNecessary: false) as? ProcessCell
-                {
+                if let column, let cell = table.view(atColumn: index, row: row, makeIfNecessary: false) as? TableCell {
                     configure(cell, column: column, row: row)
                 }
             }
@@ -219,6 +248,57 @@ final class ProcessTableCoordinator: NSObject, NSTableViewDataSource, NSTableVie
         refresh()
     }
 
+    /// ← and → in tree mode: collapse or expand the row, or from a collapsed or childless row, ← selects its parent.
+    func arrow(expand: Bool, row: Int) -> Bool {
+        guard mode == .tree, row < rows.count else { return false }
+        let r = rows[row]
+        if r.hasChildren && collapsed.contains(r.pid) == expand {
+            toggle(r.pid)
+            return true
+        }
+        guard !expand, r.depth > 0, let parent = rows[..<row].lastIndex(where: { $0.depth == r.depth - 1 }) else {
+            return false
+        }
+        table?.selectRowIndexes([parent], byExtendingSelection: false)
+        table?.scrollRowToVisible(parent)
+        return true
+    }
+
+    enum Reveal { case shown, hiddenBySearch, notYet, gone }
+
+    /// Selects `pid` and scrolls to it, clearing the selection elsewhere. In tree mode its collapsed ancestors are
+    /// expanded first. A process missing from a list that has processes has exited: the request ends there, so a
+    /// later process given the same pid is never selected in its place.
+    func reveal(_ pid: pid_t) -> Reveal {
+        guard let table else { return .notYet }
+        guard byPID[pid] != nil else { return byPID.isEmpty ? .notYet : .gone }
+        if mode == .tree {
+            // Parent pids are cached, so a stale one can lead round in a circle: each pid is visited once.
+            var visited: Set<pid_t> = [pid]
+            var parent = byPID[pid]?.ppid
+            var opened = false
+            while let up = parent, visited.insert(up).inserted, let p = byPID[up] {
+                if collapsed.remove(up) != nil { opened = true }
+                parent = p.ppid
+            }
+            if opened { refresh() }
+        }
+        guard let row = rows.firstIndex(where: { $0.pid == pid }) else {
+            return query.isEmpty ? .notYet : .hiddenBySearch
+        }
+        selected = [pid]
+        applySelection()
+        table.scrollRowToVisible(row)
+        table.window?.makeFirstResponder(table)
+        return .shown
+    }
+
+    /// The selected processes, in row order.
+    private func selectedPIDs() -> [pid_t] {
+        guard let table else { return [] }
+        return table.selectedRowIndexes.compactMap { $0 < rows.count ? rows[$0].pid : nil }
+    }
+
     // MARK: Columns
 
     func reportThreadsShown() {
@@ -228,6 +308,10 @@ final class ProcessTableCoordinator: NSObject, NSTableViewDataSource, NSTableVie
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
+        if menu === rowMenu {
+            RowMenu.addShowInFinder(to: menu, paths: selectedPIDs().compactMap { byPID[$0]?.path })
+            return
+        }
         for column in table?.tableColumns ?? [] where column.identifier.rawValue != ProcessColumn.name.rawValue {
             let item = NSMenuItem(title: column.title, action: #selector(toggleColumn(_:)), keyEquivalent: "")
             item.target = self
@@ -249,6 +333,7 @@ final class ProcessTableCoordinator: NSObject, NSTableViewDataSource, NSTableVie
 
     func tableView(_ tableView: NSTableView, sortDescriptorsDidChange oldDescriptors: [NSSortDescriptor]) {
         adoptSort(from: tableView)
+        HeaderTitle.apply(to: tableView) { key in ProcessColumn(rawValue: key).map { ($0.title, nil, nil) } }
         refresh()
     }
 
@@ -269,125 +354,45 @@ final class ProcessTableCoordinator: NSObject, NSTableViewDataSource, NSTableVie
             row < rows.count, let process = byPID[rows[row].pid]
         else { return nil }
         let cell =
-            tableView.makeView(withIdentifier: tableColumn.identifier, owner: nil) as? ProcessCell
-            ?? ProcessCell(column: column, coordinator: self)
+            tableView.makeView(withIdentifier: tableColumn.identifier, owner: nil) as? TableCell
+            ?? makeCell(column)
         configure(cell, column: column, row: row, process: process)
         return cell
     }
 
-    private func configure(_ cell: ProcessCell, column: ProcessColumn, row: Int, process: ProcessSample? = nil) {
+    private func makeCell(_ column: ProcessColumn) -> TableCell {
+        let cell = TableCell(identifier: column.rawValue, numeric: column.isNumeric)
+        cell.onToggle = { [weak self] pid in self?.toggle(pid) }
+        return cell
+    }
+
+    /// Typing a name selects the first row that starts with it (SPEC 4.0).
+    func tableView(_ tableView: NSTableView, typeSelectStringFor tableColumn: NSTableColumn?, row: Int) -> String? {
+        row < rows.count ? byPID[rows[row].pid]?.name : nil
+    }
+
+    private func configure(_ cell: TableCell, column: ProcessColumn, row: Int, process: ProcessSample? = nil) {
         guard row < rows.count, let process = process ?? byPID[rows[row].pid] else { return }
-        cell.show(ProcessFormat.text(column, of: process, userName: userName))
+        cell.show(ProcessFormat.text(column, of: process, userName: userName, cores: cores))
         if column == .name {
             let r = rows[row]
+            cell.key = r.pid
             cell.showTree(
-                mode == .tree, pid: r.pid, depth: r.depth, hasChildren: r.hasChildren,
+                disclosable: mode == .tree, depth: r.depth, hasChildren: r.hasChildren,
                 expanded: !collapsed.contains(r.pid))
-        }
-    }
-}
-
-/// One cell: one line of text, numbers right-aligned in monospaced digits. In tree mode the name cell is
-/// indented by depth and has a disclosure button for rows with children.
-///
-/// The cell draws its text itself, without an `NSTextField`: a screenful is about 250 cells, and with text fields
-/// filling the first one added about 45 ms to the window's first frame (budget P6). Cells are updated in place
-/// every second, so an update only redraws a cell whose text changed.
-final class ProcessCell: NSTableCellView {
-    private var text = ""
-    private var disclosure: NSButton?
-    private var textX: CGFloat = 2
-    private var pid: pid_t = 0
-    private let numeric: Bool
-    private weak var coordinator: ProcessTableCoordinator?
-
-    private static let indent: CGFloat = 16
-    private static let font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
-    private static let digits = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
-    private static func style(_ alignment: NSTextAlignment) -> NSParagraphStyle {
-        let style = NSMutableParagraphStyle()
-        style.alignment = alignment
-        style.lineBreakMode = .byTruncatingTail
-        return style
-    }
-    private static let left = style(.left)
-    private static let right = style(.right)
-
-    init(column: ProcessColumn, coordinator: ProcessTableCoordinator) {
-        self.coordinator = coordinator
-        numeric = column.isNumeric
-        super.init(frame: .zero)
-        identifier = NSUserInterfaceItemIdentifier(column.rawValue)
-    }
-
-    required init?(coder: NSCoder) { fatalError("not used") }
-
-    override var backgroundStyle: NSView.BackgroundStyle {
-        didSet { if backgroundStyle != oldValue { needsDisplay = true } }
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        guard !text.isEmpty else { return }
-        let color: NSColor = backgroundStyle == .emphasized ? .alternateSelectedControlTextColor : .labelColor
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: numeric ? Self.digits : Self.font,
-            .foregroundColor: color,
-            .paragraphStyle: numeric ? Self.right : Self.left,
-        ]
-        let font = numeric ? Self.digits : Self.font
-        let height = ceil(font.ascender - font.descender)
-        let rect = NSRect(
-            x: textX, y: ((bounds.height - height) / 2).rounded(), width: max(0, bounds.width - textX - 2),
-            height: height)
-        (text as NSString).draw(
-            with: rect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: attributes)
-    }
-
-    override func layout() {
-        super.layout()
-        if let disclosure {
-            disclosure.frame.origin = CGPoint(
-                x: textX - Self.indent, y: ((bounds.height - disclosure.frame.height) / 2).rounded())
+            cell.showIcon(ProcessIcons.shared.icon(forPID: r.pid), reserve: true)
         }
     }
 
-    func show(_ text: String) {
-        guard self.text != text else { return }
-        self.text = text
-        needsDisplay = true
-        let help = text == ProcessFormat.unavailable ? ProcessFormat.unavailableHelp : nil
-        if toolTip != help { toolTip = help }
-    }
-
-    func showTree(_ tree: Bool, pid: pid_t, depth: Int, hasChildren: Bool, expanded: Bool) {
-        self.pid = pid
-        let x = tree ? 2 + CGFloat(depth + 1) * Self.indent : 2
-        if x != textX {
-            textX = x
-            needsLayout = true
-            needsDisplay = true
+    /// When icons arrive or the registered apps change, the name cells on hand are drawn again.
+    func iconsChanged() {
+        guard let table,
+            let index = table.tableColumns.firstIndex(where: { $0.identifier.rawValue == ProcessColumn.name.rawValue })
+        else { return }
+        table.enumerateAvailableRowViews { _, row in
+            if let cell = table.view(atColumn: index, row: row, makeIfNecessary: false) as? TableCell {
+                configure(cell, column: .name, row: row)
+            }
         }
-        guard tree else {
-            disclosure?.isHidden = true
-            return
-        }
-        let button = disclosure ?? makeDisclosure()
-        button.isHidden = !hasChildren
-        button.state = expanded ? .on : .off
     }
-
-    private func makeDisclosure() -> NSButton {
-        let button = NSButton(frame: NSRect(x: 0, y: 0, width: 13, height: 13))
-        button.bezelStyle = .disclosure
-        button.setButtonType(.pushOnPushOff)
-        button.title = ""
-        button.target = self
-        button.action = #selector(toggle)
-        addSubview(button)
-        disclosure = button
-        needsLayout = true
-        return button
-    }
-
-    @objc private func toggle() { coordinator?.toggle(pid) }
 }

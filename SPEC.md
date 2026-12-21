@@ -19,7 +19,7 @@ Licence: GPL-3.0-only. Repo: `Criseda/taskman-macos`. Bundle ID: `io.github.cris
 
 - Ending root-owned processes (needs a privileged helper, which in turn needs a Developer ID).
 - Per-process CPU, memory, threads and disk for processes of other users (root and system accounts): macOS only gives these to a privileged helper.
-- Per-process network usage, temperatures, GPU, power and frequency, energy impact.
+- Per-process temperatures, power and frequency, energy impact. (Per-process GPU and network moved into v1 as §4.9, the maintainer's decision, 2026-12-20.)
 - Enabling or disabling other apps' login items (Apple only allows this through System Settings).
 - Intel Macs, or macOS versions before 26.
 - Mac App Store distribution (its sandbox forbids ending other processes).
@@ -42,11 +42,12 @@ Each criterion must be covered by an automated test (T) or a scripted manual che
 
 ### 4.0 Window and keys: familiar to Windows Task Manager users
 The window follows Windows 11's Task Manager, whose sidebar, toolbar search and command bar map onto a Mac window's sidebar and toolbar. A Windows habit should do the same thing here; the Mac way works too.
-- Pages in a sidebar, in Windows 11's order: Processes, Performance, Startup apps, Details. The sidebar collapses (View → Hide Sidebar, ⌃⌘S). TaskMan opens on Processes. (M)
+- Pages in a sidebar, in Windows 11's order: Processes, Performance, Startup apps, Details. The sidebar hides and shows with the toolbar's sidebar button, as in Notes and Finder (also View → Hide Sidebar, ⌃⌘S). TaskMan opens on Processes. (M)
 - Ctrl+Tab and Ctrl+Shift+Tab go to the next and previous page; ⌘1 to ⌘4 go to a page. (M)
 - One search field in the toolbar filters the page's list as you type; ⌘F focuses it and Escape clears it. (M)
 - In lists, typing a name selects the first row that starts with it, ←/→ collapse and expand a group, and the right mouse button opens the row's menu. (M)
-- Heat map on the Processes page: each CPU, Memory and Disk cell is tinted by its share of the machine's total, in one hue, the system accent colour, stronger for higher values; the text stays readable in light and dark mode. Each of these column headers shows the machine's total above its name (for example "23 %" over "CPU"). The Details page has no tint, as in Windows. (T for the share-to-tint steps, M for the look)
+- Every list, header and control can be read and used with VoiceOver: each cell's text, each header with its total, and the Processes page's groups as an outline with levels. (M)
+- Heat map on the Processes page: each CPU, Memory and Disk cell is tinted by its share of the machine's total, in one hue, the system accent colour, stronger for higher values; the text stays readable in light and dark mode. Each of these column headers shows the machine's total after its name, in the system's standard one-line header (for example "CPU  23%"), the total in bold and ending where the numbers below it end. Apple's headers hold one line; the total keeps Windows' place for it, at the top of its column (the maintainer's decision, 2026-12-20). The Details page has no tint, as in Windows. (T for the share-to-tint steps, M for the look)
 - A row's menu has Show in Finder (Windows' "Open file location") besides the actions of §4.5. (M)
 - Several rows can be selected at once; the row's menu and §4.5's actions then apply to all of them. (M)
 - View → Update Speed: High (0.5 s), Normal (1 s, the default), Low (4 s) and Paused, which stops the sampler. The budgets in §5 are measured at Normal. The choice is kept after a relaunch. (T for the intervals, M for the menu)
@@ -54,7 +55,8 @@ The window follows Windows 11's Task Manager, whose sidebar, toolbar search and 
 
 ### 4.1 Processes page (default view)
 - Lists running apps with their helper and XPC processes grouped underneath, expandable. (T, M)
-- Columns: Name, CPU %, Memory, Disk (read+write/s), Processes (count). Sortable by any column. Preventing sleep (§4.2) can be shown from the header's menu; a group row says Yes when any member does. (M)
+- CPU, on this page and the Details page, is a share of the whole machine, as in Windows: one fully busy core of 11 shows about 9 %, and the rows add up to the total in the header (the maintainer's decision, 2026-12-20). (T)
+- Columns: Name, CPU, Memory, Disk (read+write/s). A group's name carries its process count, as Windows writes it: "Safari (14)" (the maintainer's decision, 2026-12-20). Sortable by any column. Preventing sleep (§4.2), GPU and Network (§4.9) can be shown from the header's menu; a group row says Yes when any member does. (T for the name, M)
 - Memory and Disk show values or percentages of the machine's total (right-click → Resource Values, as in Windows). (T for the percentages, M for the menu)
 - Go to Details in a row's menu opens the Details page with that row's process selected and scrolled into view (an app row: its main process). (M)
 - Grouping uses `responsibility_get_pid_responsible_for_pid`, then the process's resource coalition, then bundle path. (T)
@@ -120,6 +122,13 @@ Laid out as in Windows: a list of CPU, Memory, Disk and Network, each with a sma
 - Update notice appears in the window toolbar and the menu-bar item; installing is one click. (M)
 - If installed through Homebrew (`/opt/homebrew/Caskroom/taskman` exists), show "Run `brew upgrade --cask taskman`" instead of self-updating. (T)
 
+### 4.9 GPU and Network columns
+Added by the maintainer, 2026-12-20, as in Windows' Task Manager, where both can be added from the header's menu.
+- GPU and Network columns on the Processes and Details pages, hidden until chosen in the header's menu; the sampler reads their data only while one is shown. A group row shows the sum of its members. (M)
+- GPU: each process's share of the GPU's time over the last interval, from data macOS gives without privileges. (T)
+- Network: each process's sent plus received bytes per second, in Mbps as Windows writes it. (T)
+- The ticket starts with a spike: if either cannot be read for the user's own processes without privileges and within the private-API rules in AGENTS.md, it reports the numbers and stops for the maintainer's decision. P5 and P3 are measured with each column shown.
+
 ## 5. Performance budgets
 
 Reference machine: the maintainer's MacBook Pro 14-inch (Mac15,6, Nov 2023): Apple M3 Pro, 11-core CPU (5 performance + 6 efficiency), 14-core GPU, 18 GB memory; about 1,000 processes running, release build.
@@ -133,7 +142,7 @@ P5 is measured on back-to-back passes (warm caches); the cost of the app's real 
 | P3 | Window open, 1 s sampling: CPU | < 2.5 %, median of 3 launches, each averaged over 60 s (6 launches near a threshold) | CPU time used (`proc_pid_rusage`) |
 | P4 | Window open: memory footprint | < 80 MB, median of P3's launches, read after each one's 60 s | `footprint` |
 | P5 | One sampler pass (all processes + system) | < 5 ms p95 | `taskman-bench` (signposts) |
-| P6 | Launch to first data rendered | < 300 ms | signpost `launch` → `firstRender` |
+| P6 | Launch to first data rendered | < 350 ms | signpost `launch` → `firstRender` |
 | P7 | Hotkey to window visible | < 100 ms | signpost `hotkey` → `windowVisible` |
 | P8 | Scrolling 1,000 rows during live updates | no frame > 16 ms | Instruments, Hitches template (manual) |
 | P9 | Memory growth over 24 h with the window open | < 2 MB | `footprint` at start and end (manual soak) |
@@ -141,12 +150,14 @@ P5 is measured on back-to-back passes (warm caches); the cost of the app's real 
 
 P3 was 1.5 % until ticket 5, when the maintainer raised it to 2.5 %: on the reference machine, Activity Monitor updating every 1 s used 4.5 % CPU, and 8.4 % counting `sysmond`, the daemon that gathers its data (two 5-minute runs with the same `top` method, quiet machine).
 
+P6 was 300 ms until ticket 6, when the maintainer raised it to 350 ms (2026-12-20): `main` already measured 297.4 ms (99 % of the budget), and SPEC 4.0's window with the grouped Processes page measured 320.5 ms after the launch path was trimmed (the first sampler pass no longer waits for the main thread, the window kept at 900×600).
+
 ## 6. Accuracy budgets
 
 | ID | Metric | Budget |
 |---|---|---|
 | A1 | Per-process memory vs Activity Monitor's Memory column (`ri_phys_footprint`), for processes owned by the current user | within 1 % |
-| A2 | Per-process CPU % vs `top` over the same interval, for processes owned by the current user | within ±2 percentage points |
+| A2 | Per-process CPU % vs `top` over the same interval, for processes owned by the current user, on `top`'s scale (100 % per core: TaskMan's share of the machine times the number of logical cores) | within ±2 percentage points |
 | A3 | Total CPU % vs `top` | within ±2 percentage points |
 | A4 | P/E core count vs `sysctl hw.perflevel0.logicalcpu` / `hw.perflevel1.logicalcpu` | exact |
 | A5 | Physical memory total vs `sysctl hw.memsize` | exact |
@@ -165,7 +176,7 @@ The README carries a table of P1–P4 and P6 for TaskMan, Activity Monitor and T
 
 ## 9. Later (v1.1+)
 
-Developer ID and notarisation, official Homebrew cask, privileged helper for root processes, per-process network, energy impact, temperatures, macOS 14/15 support.
+Developer ID and notarisation, official Homebrew cask, privileged helper for root processes, energy impact, temperatures, macOS 14/15 support.
 
 Approved by the maintainer for v1.1 (2026-12-20), each with its own acceptance criteria and measurements before it is built:
 - **Efficiency mode:** drop one of the user's own processes to background priority, marked with a leaf as in Windows 11, after measuring how far macOS honours it.
