@@ -26,6 +26,8 @@ final class LiveModel {
     /// Counts started tasks, so a task that ends on its own clears only its own state.
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var visible = true
+    /// True until a snapshot with everything the page shows arrives: Paused samples until then.
+    @ObservationIgnored private var awaitingData = true
     /// What the visible page shows, so the sampler reads nothing else.
     @ObservationIgnored private var needs: SamplingNeeds
     /// The last change of settings sent to the sampler. Each waits for the one before, so they arrive in order;
@@ -59,20 +61,27 @@ final class LiveModel {
 
     /// Reads only what `page` shows; on the Details page, thread counts only while the Threads column is shown.
     ///
-    /// A page that lists processes, shown after one that reads none (Performance), would otherwise wait for the
-    /// next tick for its rows, up to 4 s at Low, and while Paused never get them. So the snapshot without processes
-    /// is dropped and sampling starts again with a pass right away; Paused stops again after the first snapshot
-    /// with rates, as at launch.
+    /// A page that shows more than the one before (processes after Performance, thread counts on Details) would
+    /// otherwise wait for the next tick for it, up to 4 s at Low. So sampling starts again right away; meanwhile the
+    /// page shows the snapshot it has, unless that one has no processes to list.
+    ///
+    /// Paused holds the numbers across pages: a snapshot with processes is never replaced, and Threads stays blank
+    /// if it was not read. Only without one does Paused sample, once, as at launch.
     func show(_ page: Page, threadCounts: Bool) {
         let needs = page.needs(threadCounts: threadCounts)
         guard needs != self.needs else { return }
         let gainsProcesses = needs.processes && !self.needs.processes
+        let gainsThreadCounts = needs.threadCounts && !self.needs.threadCounts
         self.needs = needs
         configureSampler { await $0.setNeeds(needs) }
-        guard gainsProcesses else { return }
-        published = nil
-        latest.value.withLock { $0 = nil }
+        guard gainsProcesses || gainsThreadCounts else { return }
+        if speed == .paused, snapshot?.processes.isEmpty == false { return }
         stop()
+        awaitingData = true
+        if gainsProcesses {
+            published = nil
+            latest.value.withLock { $0 = nil }
+        }
         update()
     }
 
@@ -91,9 +100,9 @@ final class LiveModel {
     }
 
     /// Samples while the window is visible and the speed is not Paused. Paused still lets the list get its
-    /// numbers: sampling stops after the first snapshot with rates.
+    /// numbers: sampling stops after one snapshot.
     private func update() {
-        let paused = speed == .paused && snapshot?.intervalNanos != nil
+        let paused = speed == .paused && !awaitingData
         if visible && !paused { start() } else { stop() }
     }
 
@@ -120,11 +129,14 @@ final class LiveModel {
             // ends while this task still runs, and this task asks for a new one.
             while !Task.isCancelled {
                 for await snapshot in await sampler.snapshots() {
+                    if Task.isCancelled { break }
                     latest.value.withLock { $0 = snapshot }
                     let more = await MainActor.run { () -> Bool in
-                        guard let self else { return false }
+                        // Cancelled while waiting for the main thread: the page now needs another snapshot.
+                        guard let self, !Task.isCancelled else { return false }
                         self.published = snapshot
-                        return !(self.speed == .paused && snapshot.intervalNanos != nil)
+                        self.awaitingData = false
+                        return self.speed != .paused
                     }
                     if !more { break }
                 }
@@ -200,11 +212,12 @@ enum Page: String, CaseIterable, Identifiable {
     }
 
     /// What the sampler reads while the page is shown. The Processes page needs coalition totals for its group
-    /// rows (SPEC 4.1) and no thread counts; the Details page needs no coalition totals.
+    /// rows (SPEC 4.1) and no thread counts. The Details page reads the totals too (about 1 ms a pass) without
+    /// showing them, so that switching to Processes shows every group's numbers at once.
     func needs(threadCounts: Bool) -> SamplingNeeds {
         switch self {
         case .processes: SamplingNeeds(processes: true, threadCounts: false, coalitions: .all)
-        case .details: SamplingNeeds(processes: true, threadCounts: threadCounts, coalitions: .none)
+        case .details: SamplingNeeds(processes: true, threadCounts: threadCounts, coalitions: .all)
         case .performance, .startupApps: .systemOnly
         }
     }

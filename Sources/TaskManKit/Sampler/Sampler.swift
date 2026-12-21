@@ -29,6 +29,10 @@ public actor Sampler {
     /// Whether coalition totals passed the startup layout check. When false, `Snapshot.coalitions` is empty.
     public var coalitionTotalsAvailable: Bool { coalitionReader.isAvailable }
 
+    /// The time from a stream's baseline pass, which is not shown, to its first snapshot. Long enough for a CPU
+    /// figure worth showing, short enough not to be noticed.
+    static let warmUp = Duration.milliseconds(150)
+
     /// Sets the time between snapshots, from the next tick on.
     public func setInterval(_ interval: Duration) {
         self.interval = interval
@@ -64,7 +68,8 @@ public actor Sampler {
         return snapshot
     }
 
-    /// One snapshot right away, then one every `interval`. Sampling stops as soon as the consumer stops:
+    /// A first snapshot after `warmUp`, then one every `interval`. Every snapshot has rates, so CPU and disk
+    /// numbers appear together with memory. Sampling stops as soon as the consumer stops:
     /// its task is cancelled, or it leaves the `for await` loop and drops the stream.
     /// One stream at a time: calling this again ends the previous stream.
     public func snapshots() -> AsyncStream<Snapshot> {
@@ -78,15 +83,24 @@ public actor Sampler {
     }
 
     /// After a gap (window closed, Mac asleep): rates across it would average the gap, since CPU counters stop
-    /// during sleep but the clock does not, and pids freed in it may have been reused. The next snapshot has
-    /// no rates and re-reads every process.
-    private func startFresh() {
-        previous = nil
-        processSampler.forgetProcesses()
+    /// during sleep but the clock does not, and pids freed in it may have been reused. So every process is read
+    /// again, as the baseline for the next snapshot's rates, `warmUp` later.
+    private func startFresh() async throws {
+        var asleep = Duration.zero
+        repeat {
+            previous = nil
+            processSampler.forgetProcesses()
+            let start = (ContinuousClock.now, SuspendingClock.now)
+            _ = snapshot()
+            try await Task.sleep(for: Self.warmUp)
+            // A new stream may have started, and taken its own baseline, while this one slept.
+            try Task.checkCancellation()
+            // The suspending clock stops while the Mac sleeps: if it slept just now, the baseline is from before.
+            asleep = (ContinuousClock.now - start.0) - (SuspendingClock.now - start.1)
+        } while asleep > Self.warmUp
     }
 
     private func run(_ continuation: AsyncStream<Snapshot>.Continuation, generation: Int) async {
-        startFresh()
         isSampling = true
         defer {
             continuation.finish()
@@ -96,20 +110,22 @@ public actor Sampler {
             }
         }
         let clock = ContinuousClock()
-        var next = clock.now
-        while !Task.isCancelled {
-            // Woke more than a tick late: the Mac slept, or the process was stalled.
-            if clock.now - next > interval { startFresh() }
-            continuation.yield(snapshot())
-            next += interval
-            // After sleep or a long stall, skip the missed ticks instead of running them back to back.
-            if next < clock.now { next = clock.now + interval }
-            do {
+        do {
+            try await startFresh()
+            var next = clock.now
+            while true {
+                // Woke more than a tick late: the Mac slept, or the process was stalled.
+                if clock.now - next > interval { try await startFresh() }
+                continuation.yield(snapshot())
+                next += interval
+                // After sleep or a long stall, skip the missed ticks instead of running them back to back.
+                if next < clock.now { next = clock.now + interval }
                 // The tolerance lets macOS coalesce the wake-up with others; rates use the measured interval.
                 try await Task.sleep(until: next, tolerance: interval / 10, clock: clock)
-            } catch {
-                return
+                try Task.checkCancellation()
             }
+        } catch {
+            return  // cancelled
         }
     }
 }

@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import Foundation
+import Synchronization
 import Testing
 
 @testable import TaskManKit
 
 @Suite("Sampler")
 struct SamplerTests {
-    @Test("ticks at its interval, fills in rates from the second snapshot, and stops when the consumer leaves")
+    @Test("ticks at its interval, every snapshot has rates, and stops when the consumer leaves")
     func tickLoop() async throws {
         let sampler = Sampler(interval: .milliseconds(200))
         var got: [Snapshot] = []
@@ -14,7 +15,14 @@ struct SamplerTests {
             got.append(s)
             if got.count == 3 { break }
         }
-        #expect(got[0].intervalNanos == nil)
+        // CPU and disk come with the first snapshot, for processes and for groups: they never appear after memory.
+        let first = try #require(got[0].processes.first { $0.pid == getpid() })
+        #expect(got[0].intervalNanos != nil)
+        #expect(got[0].systemRates != nil)
+        #expect(first.rates != nil)
+        if let id = first.coalitionID, await sampler.coalitionTotalsAvailable {
+            #expect(got[0].coalitions[id]?.rates != nil)
+        }
         let interval = try #require(got[2].intervalNanos)
         #expect(interval > 0 && interval < 1_000_000_000, "\(interval) ns")
         // Ticks keep to a fixed timeline from the first one, so after a late tick the next interval is shorter
@@ -31,18 +39,22 @@ struct SamplerTests {
     @Test("stops when the consumer's task is cancelled")
     func stopsOnCancel() async throws {
         let sampler = Sampler(interval: .milliseconds(100))
+        let count = Mutex(0)
         let consumer = Task {
-            var n = 0
-            for await _ in await sampler.snapshots() { n += 1 }
-            return n
+            for await _ in await sampler.snapshots() { count.withLock { $0 += 1 } }
         }
-        try await Task.sleep(for: .milliseconds(350))
+        // Waits for the snapshots, not for a set time: a slow CI runner took over 600 ms for two (2026-12-21).
+        let deadline = ContinuousClock.now + .seconds(10)
+        while count.withLock({ $0 }) < 2, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(count.withLock { $0 } >= 2)
         consumer.cancel()
-        #expect(await consumer.value >= 2)
+        await consumer.value
         try await expectStops(sampler)
     }
 
-    @Test("a new stream starts without rates, instead of averaging the time the window was closed")
+    @Test("a new stream's first rates leave out the time the window was closed")
     func freshAfterGap() async throws {
         // 500 ms, not shorter: a tick that wakes more than one interval late starts fresh by design, and a shared CI
         // runner can stall for 100 ms (seen 2026-12-18), which made the second snapshot rate-less.
@@ -54,7 +66,7 @@ struct SamplerTests {
         }
         #expect(first[1].intervalNanos != nil)
         try await expectStops(sampler)
-        try await Task.sleep(for: .milliseconds(300))  // the gap
+        try await Task.sleep(for: .seconds(2))  // the gap
 
         var reopened: Snapshot?
         for await s in await sampler.snapshots() {
@@ -62,8 +74,9 @@ struct SamplerTests {
             break
         }
         let s = try #require(reopened)
-        #expect(s.intervalNanos == nil)
-        #expect(s.processes.allSatisfy { $0.rates == nil })
+        let interval = try #require(s.intervalNanos)
+        #expect(interval >= 150_000_000 && interval < 2_000_000_000, "\(interval) ns")
+        #expect(s.processes.contains { $0.rates != nil })
     }
 
     @Test("launchd shares its coalition with kernel_task, so its row never shows the coalition's totals")

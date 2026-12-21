@@ -24,3 +24,8 @@ Nothing released yet. Work towards v1.0.0 follows the tickets in
   helper (v1.1).
 - Search by name, PID or bundle ID as you type (⌘F).
 - Tree view: View → Show Processes as Tree (⌥⌘T) nests each process under its parent.
+
+### Fixed
+
+- CPU and disk numbers appear together with memory: at launch, when the window is shown again, and when switching
+  from Details to Processes, where CPU was blank for a second.
