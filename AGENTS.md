@@ -34,7 +34,7 @@ taskman-macos/
 │   │   ├── System/             # CPU cores, memory, disk, network totals
 │   │   ├── Grouping/           # process → app grouping
 │   │   ├── Startup/            # (ticket 9) launchd plist listing
-│   │   ├── Control/            # (ticket 8) ending tasks
+│   │   ├── Control/            # ending tasks: what a row covers, the same-process check, signals
 │   │   ├── Util/               # time conversion, BenchClock; RingBuffer to come with the graphs (ticket 7)
 │   │   └── PrivateAPI.swift    # the ONLY place private symbols are declared
 │   └── taskman-bench/          # CLI: sampler cost (P5, `--json`), coalition totals, the P7 hotkey poster
@@ -165,6 +165,11 @@ Name branches `ticket-<n>-<short-name>` (for example `ticket-1-scaffold`) and ad
   - **Cost:** about 0.3 ms for 964 processes (release build, M3 Pro), so the Processes page regroups only when the pids or the apps change.
   - **Fixtures:** `taskman-bench fixture <app>...` records one from the running system (home paths anonymised); review its `expected` groups before committing it. `taskman-bench groups <app>` shows each member and the step that placed it.
 - **Ending tasks:** apps via `NSRunningApplication.terminate()` / `forceTerminate()`; other processes via `kill(pid, SIGTERM)` / `SIGKILL`. Treat `EPERM` as "not supported yet" (SPEC 4.5).
+  `TaskEnder` (`Sources/TaskManKit/Control`) is the only code that ends anything; the app target passes in the `NSRunningApplication` calls. Its rules:
+  - **Same process:** just before each process is ended, its pid must still have the start time the list showed. Take the `EndRequest` when the user picks the command, so the sheet names what is ended.
+  - **Is it gone?** Ask `PROC_PIDT_SHORTBSDINFO`. After a process exits, `proc_pid_rusage` and `kill(pid, 0)` still succeed, with the same start time, until its parent collects the exit status (probed 2026-12-21, macOS 27.3). `exec` keeps the start time.
+  - **Apps:** End task asks the app to quit, waits up to 5 s, and ends the rest of the group only once the app has gone (after 1 s for helpers to leave by themselves). An app that stays, for example to ask about unsaved work, keeps its helpers. Force end does not wait.
+  - **Never in a group:** `kernel_task`, `launchd` and TaskMan. If a group's leader belongs to another user, nothing in the group is ended.
 - **Hotkey:** Carbon `RegisterEventHotKey`, `kVK_Escape` (0x35) with `controlKey | shiftKey`. Needs no Accessibility permission. When the window closes and the hotkey is on, the app delegate switches to `NSApp.setActivationPolicy(.accessory)`.
 - **Startup list:** read plists from the three launchd folders with `PropertyListSerialization`. Don't shell out to `launchctl` or `sfltool` (slow, and some need admin).
 - **Homebrew detection:** check whether `/opt/homebrew/Caskroom/taskman` exists.
@@ -255,6 +260,7 @@ Publisher reads code signatures with the Security framework, which `TaskManKit` 
 - **Ticket 4:** done. `Grouping` places each process under its app (responsible pid, then coalition, then bundle path) or in "Background processes" or "macOS" by coalition; fixtures for Safari, Google Chrome, VS Code and Discord pass. The Processes page uses it.
 - **Ticket 5:** done. The Processes tab, which becomes the Details page in ticket 6 (SPEC 4.0): an `NSTableView` over `ProcessListing` (`Sources/TaskManKit/Processes/ProcessList.swift`), flat or as a tree (View menu), with search above the table. Sampling starts at launch and stops while the window cannot be seen. Each tick re-sorts in about 0.2 ms and redraws only the visible cells whose text changed. P3, P4 and P6 are judged from here on.
 - **Ticket 6:** done. The window follows SPEC 4.0, in the AppKit shell above: sidebar pages (Performance and Startup apps are placeholders until tickets 7 and 9), the search in the title bar, ⌘1–⌘4 and Ctrl+Tab, Update Speed, Always on Top, type-select, ←/→ and a row menu. The Processes page is an `NSOutlineView` over `Grouping` and `GroupListing` (`Sources/TaskManKit/Grouping/GroupList.swift`): coalition totals for a group whose coalition is its alone, the heat map in the accent colour, the machine's totals in the headers. CPU is a share of the whole machine on both pages. The running apps are read off the main thread (`LiveModel`), and grouping runs again only when the processes or the apps change. P3 is measured on the Processes page, which reads coalition totals but no thread counts.
+- **Ticket 8:** in progress. `TaskEnder` ends processes and groups safely (issue #19's rules), with tests; nothing in the app calls it yet. Still to do: the toolbar button, the row menus, the keys and the sheets. End Process Tree, Restart and Run New Task come after the 0.1 preview.
 - **Ticket 12:** done. `make bench` writes `bench.json`. P3, P4, P5, P6 and P10 are judged (CI checks P10). P1, P2 and P7 are scripted but pending until ticket 10, which runs them for the first time and empties `ALLOWED_PENDING`.
 
 **Next, in order** (the maintainer's decision, 2026-12-21; it replaces the table's order):
