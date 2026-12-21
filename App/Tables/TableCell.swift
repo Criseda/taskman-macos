@@ -190,8 +190,15 @@ final class TableCell: NSTableCellView {
 final class TaskTableView: NSTableView {
     /// Called with true for →, false for ←, and the row; returns whether it handled the key.
     var onArrow: ((_ expand: Bool, _ row: Int) -> Bool)?
+    let endKeys = EndTaskKeys()
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if window?.firstResponder === self, endKeys.keyEquivalent(event) { return true }
+        return super.performKeyEquivalent(with: event)
+    }
 
     override func keyDown(with event: NSEvent) {
+        if endKeys.keyDown(event) { return }
         let row = selectedRow
         if row >= 0, selectedRowIndexes.count == 1, let onArrow,
             event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty

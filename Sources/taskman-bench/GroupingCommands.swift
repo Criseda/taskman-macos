@@ -36,6 +36,10 @@ func printGroups(names: [String]) {
         for g in groups where names.contains(g.name) || (names.isEmpty && section == .apps) {
             print("  \(g.name) (pid \(g.leader)): \(g.members.count) processes")
             guard names.contains(g.name) else { continue }
+            if let request = EndRequest(group: g, processes: processes) {
+                let others = OtherPrograms.find(in: request).map { "\($0.name) (\($0.pid))" }
+                print("    End task asks about: \(others.isEmpty ? "nothing" : others.joined(separator: ", "))")
+            }
             for pid in g.members {
                 let p = byPID[pid]!
                 let reason = grouping.reasons[pid]!.rawValue
@@ -55,6 +59,8 @@ struct FixtureProcess: Codable {
     var path: String?
     var coalition: UInt64?
     var responsible: pid_t?
+    /// Whether it has a controlling terminal (`OtherPrograms`); absent for other users' processes.
+    var terminal: Bool?
 }
 
 struct Fixture: Codable {
@@ -113,7 +119,8 @@ func printFixture(names: [String]) throws {
         processes: processes.filter { keep.contains($0.pid) }.map {
             FixtureProcess(
                 pid: $0.pid, ppid: $0.ppid, uid: $0.uid, name: $0.name, path: anonymized($0.path),
-                coalition: $0.coalitionID, responsible: $0.responsiblePID)
+                coalition: $0.coalitionID, responsible: $0.responsiblePID,
+                terminal: OtherPrograms.hasControllingTerminal($0.pid))
         },
         expected: Dictionary(
             uniqueKeysWithValues: chosen.map { app in

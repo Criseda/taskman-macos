@@ -106,7 +106,7 @@ Laid out as in Windows: a list of CPU, Memory, Disk and Network, each with a sma
 - With several rows selected, End task and Force end act on each of them; a sheet names them all. (M)
 - Finder, Dock and the other macOS processes that launchd restarts by itself show **Restart** in place of End task, as Windows does for Explorer: it ends the process and launchd starts it again. (T for which rows, M for the command)
 - File → Run New Task… (⌘N, and in the toolbar) opens an app, file or folder by name or path, as Windows' Run new task does. (M)
-- Confirmation: from the toolbar or the row's menu, End task acts at once on the Processes page and asks first on the Details page, as in Windows. From the keys it always asks. Force end always asks: Windows has no such command there, and it loses unsaved work. The sheet shows the process or app name. (M)
+- Confirmation: from the toolbar or the row's menu, End task acts at once on the Processes page and asks first on the Details page, as in Windows. The exception (the maintainer's decision, 2026-12-21): when a row's group holds programs that are not the app's own, such as a dev server or `tmux` started in a terminal, it asks first; every sheet names those programs. From the keys it always asks. Force end always asks: Windows has no such command there, and it loses unsaved work. The sheet shows the process or app name. (T for when it asks, which programs it names and its words; M for the sheet)
 - Processes not owned by the current user show a clear message ("Owned by root — not supported yet"), not a silent failure. (T)
 
 ### 4.6 Global hotkey (opt-in)

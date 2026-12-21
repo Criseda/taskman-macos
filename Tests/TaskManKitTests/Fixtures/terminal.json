@@ -1,0 +1,314 @@
+{
+  "apps" : [
+    {
+      "bundleID" : "com.apple.finder",
+      "bundlePath" : "/System/Library/CoreServices/Finder.app",
+      "name" : "Finder",
+      "pid" : 704
+    },
+    {
+      "bundleID" : "com.apple.Terminal",
+      "bundlePath" : "/System/Applications/Utilities/Terminal.app",
+      "name" : "Terminal",
+      "pid" : 60886
+    }
+  ],
+  "description" : "Grouping of Terminal (with Finder and some macOS daemons)",
+  "expected" : {
+    "Finder" : [
+      704,
+      714,
+      33522,
+      72151
+    ],
+    "Terminal" : [
+      60886,
+      60891,
+      60892,
+      60893,
+      60932,
+      60940,
+      60942
+    ]
+  },
+  "processes" : [
+    {
+      "coalition" : 10337,
+      "name" : "Python",
+      "path" : "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python",
+      "pid" : 60942,
+      "ppid" : 60940,
+      "responsible" : 60886,
+      "terminal" : true,
+      "uid" : 501
+    },
+    {
+      "coalition" : 10337,
+      "name" : "zsh",
+      "path" : "/bin/zsh",
+      "pid" : 60940,
+      "ppid" : 60893,
+      "responsible" : 60886,
+      "terminal" : true,
+      "uid" : 501
+    },
+    {
+      "coalition" : 10337,
+      "name" : "MTLCompilerService",
+      "path" : "/System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/MacOS/MTLCompilerService",
+      "pid" : 60932,
+      "ppid" : 1,
+      "responsible" : 60886,
+      "terminal" : false,
+      "uid" : 501
+    },
+    {
+      "coalition" : 10337,
+      "name" : "zsh",
+      "path" : "/bin/zsh",
+      "pid" : 60893,
+      "ppid" : 60892,
+      "responsible" : 60886,
+      "terminal" : true,
+      "uid" : 501
+    },
+    {
+      "coalition" : 10337,
+      "name" : "login",
+      "path" : "/usr/bin/login",
+      "pid" : 60892,
+      "ppid" : 60886,
+      "uid" : 0
+    },
+    {
+      "coalition" : 10337,
+      "name" : "SetStoreUpdateService",
+      "path" : "/System/Library/PrivateFrameworks/CascadeSets.framework/Versions/A/XPCServices/SetStoreUpdateService.xpc/Contents/MacOS/SetStoreUpdateService",
+      "pid" : 60891,
+      "ppid" : 1,
+      "responsible" : 60886,
+      "terminal" : false,
+      "uid" : 501
+    },
+    {
+      "coalition" : 10337,
+      "name" : "Terminal",
+      "path" : "/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal",
+      "pid" : 60886,
+      "ppid" : 1,
+      "responsible" : 60886,
+      "terminal" : false,
+      "uid" : 501
+    },
+    {
+      "coalition" : 6274,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 34058,
+      "ppid" : 1,
+      "uid" : 273
+    },
+    {
+      "coalition" : 3035,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 34042,
+      "ppid" : 1,
+      "uid" : 296
+    },
+    {
+      "coalition" : 2424,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 34041,
+      "ppid" : 1,
+      "uid" : 277
+    },
+    {
+      "coalition" : 2412,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 34032,
+      "ppid" : 1,
+      "uid" : 301
+    },
+    {
+      "coalition" : 1984,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 34031,
+      "ppid" : 1,
+      "uid" : 278
+    },
+    {
+      "coalition" : 2422,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 34030,
+      "ppid" : 1,
+      "uid" : 274
+    },
+    {
+      "coalition" : 2410,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 34029,
+      "ppid" : 1,
+      "uid" : 260
+    },
+    {
+      "coalition" : 2394,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 34023,
+      "ppid" : 1,
+      "uid" : 294
+    },
+    {
+      "coalition" : 2388,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 34014,
+      "ppid" : 1,
+      "uid" : 242
+    },
+    {
+      "coalition" : 2386,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 34013,
+      "ppid" : 1,
+      "uid" : 200
+    },
+    {
+      "coalition" : 519,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 34012,
+      "ppid" : 1,
+      "uid" : 205
+    },
+    {
+      "coalition" : 633,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 34004,
+      "ppid" : 1,
+      "uid" : 262
+    },
+    {
+      "coalition" : 2362,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 33992,
+      "ppid" : 1,
+      "uid" : 24
+    },
+    {
+      "coalition" : 791,
+      "name" : "SetStoreUpdateService",
+      "path" : "/System/Library/PrivateFrameworks/CascadeSets.framework/Versions/A/XPCServices/SetStoreUpdateService.xpc/Contents/MacOS/SetStoreUpdateService",
+      "pid" : 33522,
+      "ppid" : 1,
+      "responsible" : 704,
+      "terminal" : false,
+      "uid" : 501
+    },
+    {
+      "coalition" : 791,
+      "name" : "ThemeWidgetControlViewService",
+      "path" : "/System/Library/Frameworks/AppKit.framework/Versions/C/XPCServices/ThemeWidgetControlViewService.xpc/Contents/MacOS/ThemeWidgetControlViewService",
+      "pid" : 72151,
+      "ppid" : 1,
+      "responsible" : 704,
+      "terminal" : false,
+      "uid" : 501
+    },
+    {
+      "coalition" : 791,
+      "name" : "QuickLookUIService",
+      "path" : "/System/Library/Frameworks/QuickLookUI.framework/Versions/A/XPCServices/QuickLookUIService.xpc/Contents/MacOS/QuickLookUIService",
+      "pid" : 714,
+      "ppid" : 1,
+      "responsible" : 704,
+      "terminal" : false,
+      "uid" : 501
+    },
+    {
+      "coalition" : 791,
+      "name" : "Finder",
+      "path" : "/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder",
+      "pid" : 704,
+      "ppid" : 1,
+      "responsible" : 704,
+      "terminal" : false,
+      "uid" : 501
+    },
+    {
+      "coalition" : 653,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 635,
+      "ppid" : 1,
+      "responsible" : 635,
+      "terminal" : false,
+      "uid" : 501
+    },
+    {
+      "coalition" : 543,
+      "name" : "coreaudiod",
+      "path" : "/usr/sbin/coreaudiod",
+      "pid" : 562,
+      "ppid" : 1,
+      "uid" : 202
+    },
+    {
+      "coalition" : 461,
+      "name" : "mds_stores",
+      "path" : "/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds_stores",
+      "pid" : 506,
+      "ppid" : 1,
+      "uid" : 308
+    },
+    {
+      "coalition" : 391,
+      "name" : "cfprefsd",
+      "path" : "/usr/sbin/cfprefsd",
+      "pid" : 426,
+      "ppid" : 1,
+      "uid" : 0
+    },
+    {
+      "coalition" : 385,
+      "name" : "WindowServer",
+      "path" : "/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/Resources/WindowServer",
+      "pid" : 423,
+      "ppid" : 1,
+      "uid" : 88
+    },
+    {
+      "coalition" : 237,
+      "name" : "logd",
+      "path" : "/usr/libexec/logd",
+      "pid" : 349,
+      "ppid" : 1,
+      "uid" : 0
+    },
+    {
+      "coalition" : 1,
+      "name" : "launchd",
+      "path" : "/sbin/launchd",
+      "pid" : 1,
+      "ppid" : 0,
+      "uid" : 0
+    },
+    {
+      "coalition" : 1,
+      "name" : "kernel_task",
+      "pid" : 0,
+      "ppid" : 0,
+      "uid" : 0
+    }
+  ],
+  "recorded" : "2026-12-21, macOS Version 27.3 (Build 26C62)"
+}

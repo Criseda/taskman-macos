@@ -15,6 +15,8 @@ struct GroupingFixture: Decodable {
         var path: String?
         var coalition: UInt64?
         var responsible: pid_t?
+        /// Whether it had a controlling terminal; recorded since 2026-12-21.
+        var terminal: Bool?
     }
     var description: String
     var recorded: String

@@ -16,6 +16,7 @@ struct GroupTable: NSViewRepresentable {
     /// processes under "Background processes" for a moment.
     let apps: [RunningApp]?
     let query: String
+    let endTasks: EndTasks
     let goToDetails: (pid_t) -> Void
 
     func makeCoordinator() -> GroupTableCoordinator { GroupTableCoordinator() }
@@ -57,6 +58,9 @@ struct GroupTable: NSViewRepresentable {
         rowMenu.delegate = coordinator
         table.menu = rowMenu
         coordinator.table = table
+        coordinator.endTasks = endTasks
+        endTasks.source = coordinator
+        table.endKeys.end = { [weak endTasks] in endTasks?.end($0, fromKeys: true) }
         ProcessIcons.shared.observe(coordinator) { [weak coordinator] in coordinator?.iconsChanged() }
         BundleIDs.shared.lookup.observe(coordinator) { [weak coordinator] in coordinator?.bundleIDsArrived() }
         coordinator.updateTitles()
@@ -97,8 +101,11 @@ extension GroupColumn {
 }
 
 @MainActor
-final class GroupTableCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate, NSMenuDelegate {
+final class GroupTableCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate, NSMenuDelegate,
+    EndTaskSource
+{
     weak var table: NSOutlineView?
+    weak var endTasks: EndTasks?
     var goToDetails: (pid_t) -> Void = { _ in }
 
     private var snapshot: Snapshot?
@@ -422,6 +429,7 @@ final class GroupTableCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineV
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
+        RowMenu.addEndCommands(to: menu, endTasks: endTasks, alwaysAsks: false)
         let ids = selectedIDs()
         if ids.count == 1, let pid = detailsPID(of: ids[0]) {
             menu.addItem(ActionMenuItem("Go to Details") { [weak self] in self?.goToDetails(pid) })
@@ -448,6 +456,21 @@ final class GroupTableCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineV
         }
         values.submenu = submenu
         menu.addItem(values)
+    }
+
+    let endTrigger = EndTrigger.processesPage
+
+    /// A group row stands for its whole group, also while a search shows only some of its processes.
+    func endRequests() -> [EndRequest] {
+        guard let snapshot else { return [] }
+        return selectedIDs().compactMap { id in
+            switch id {
+            case .group(let leader):
+                listing?.groups[leader].flatMap { EndRequest(group: $0, processes: snapshot.processes) }
+            case .member(let pid): byPID[pid].map(EndRequest.init(process:))
+            case .section: nil
+            }
+        }
     }
 
     /// The process Go to Details selects: a group's leader, or the process itself.
@@ -657,6 +680,17 @@ final class RowItem: NSObject {
 /// first level, so an app's name lines up with its heading, as in Windows. Right-clicking and the keyboard focus
 /// behave as in the Details table (`TaskTableView`).
 final class TaskOutlineView: NSOutlineView {
+    let endKeys = EndTaskKeys()
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if window?.firstResponder === self, endKeys.keyEquivalent(event) { return true }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if !endKeys.keyDown(event) { super.keyDown(with: event) }
+    }
+
     override func frameOfOutlineCell(atRow row: Int) -> NSRect {
         guard level(forRow: row) > 0 else { return .zero }
         var frame = super.frameOfOutlineCell(atRow: row)

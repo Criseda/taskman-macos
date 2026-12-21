@@ -18,12 +18,16 @@ public struct EndTarget: Sendable, Equatable {
     public var uid: uid_t
     /// In Mach ticks; nil when the list had none (other users' processes). Without one nothing is ended.
     public var startTime: UInt64?
+    public var ppid: pid_t
+    public var path: String?
 
     public init(_ process: ProcessSample) {
         pid = process.pid
         name = process.name
         uid = process.uid
         startTime = process.usage?.startTime
+        ppid = process.ppid
+        path = process.path
     }
 }
 
@@ -34,6 +38,8 @@ public struct EndRequest: Sendable, Equatable {
     public var name: String
     /// True for an app with its group: the rest of the group is ended only once the app has quit.
     public var isApp: Bool
+    /// The app's bundle, without a trailing slash.
+    public var bundlePath: String?
     /// The process the row stands for.
     public var leader: EndTarget
     /// The rest of the group; empty for a single process.
@@ -58,6 +64,7 @@ public struct EndRequest: Sendable, Equatable {
         guard let leader = byPID[group.leader] else { return nil }
         name = group.name
         isApp = group.app != nil
+        bundlePath = group.app?.bundlePath
         self.leader = EndTarget(leader)
         members = group.members.compactMap { pid in
             guard pid != group.leader, pid > 1, pid != ownPID else { return nil }
@@ -67,7 +74,7 @@ public struct EndRequest: Sendable, Equatable {
 
     /// Several selected rows, with each process in one request only. A group and its own leader are one request;
     /// a member selected beside its group keeps a request of its own, so it ends even if the app does not quit.
-    static func withoutOverlap(_ requests: [EndRequest]) -> [EndRequest] {
+    public static func withoutOverlap(_ requests: [EndRequest]) -> [EndRequest] {
         var groupLeaders = Set<pid_t>()
         for r in requests where !r.members.isEmpty { groupLeaders.insert(r.leader.pid) }
         var leaders = Set<pid_t>()

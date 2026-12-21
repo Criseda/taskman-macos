@@ -41,6 +41,9 @@ Filled in as features land (Phases 1–5).
 | §4.5 | Ending an app ends its group, and only once the app has quit; never `kernel_task`, `launchd` or TaskMan as part of a group | T | `TaskEnderTests` "fixtures: ending an app covers exactly its group", "a group's request …", "an app is asked to quit first …", "an app that does not quit …" | pass, 2026-12-21, M3 Pro, macOS 27.3 |
 | §4.5 | Other users' processes: nothing is sent, and the message is "Owned by root — not supported yet" | T | `TaskEnderTests` "another user's process …", "a root helper that leaves with its app …" | pass, 2026-12-21, M3 Pro, macOS 27.3 |
 | §4.5 | Several rows: each process is ended once, and one app that stays open holds up no other | T | `TaskEnderTests` "rows selected together …", "several rows …" | pass, 2026-12-21, M3 Pro, macOS 27.3 |
+| §4.5 | End task asks first when a group holds programs that are not the app's own; the app's helpers, updaters and editor extensions do not count | T | `OtherProgramsTests` over `Fixtures/*.json`, `EndRulesTests` "only End task on one Processes row …" | pass, 2026-12-21, M3 Pro, macOS 27.3 |
+| §4.5 | ⌫ does nothing just after typing a name | T | `EndRulesTests` "⌫ just after typing a name …" | pass, 2026-12-21, M3 Pro, macOS 27.3 |
+| §4.5 | The toolbar, row menu, keys, sheets and notice | M | "Ending tasks" below | partly, 2026-12-21, M3 Pro, macOS 27.3: steps 1–6 passed; steps 7 and 8 not run yet |
 | §4.1 (D4) | Coalition memory matches Activity Monitor | M | "Coalitions vs Activity Monitor" below | not run yet |
 | §4.3 | Memory numbers match Activity Monitor's Memory tab | M | "System numbers vs Activity Monitor" below | not run yet |
 | §5 P2, P4 | The window keeps its size and position across launches, though it is not restorable (`AppDelegate`) | M | "Window frame" below | partly: a saved frame is restored at launch, 2026-12-18, M3 Pro, macOS 27.3; saving after a resize not run yet |
@@ -113,6 +116,19 @@ The window is marked non-restorable, which keeps AppKit's focus-loss snapshot ou
 6. Right-click → Resource Values → Memory → Percents: Memory shows percentages of the Mac's memory; Disk likewise. The choice is kept after a relaunch.
 7. Type "safari" in the search field: only Safari's group remains, with all its processes. Type "webkit": Safari's group, expanded to the matching processes only.
 8. Quit and relaunch, select a menu-bar app under Background processes and paste its bundle ID into the search field: the row is found within a moment and is still selected.
+
+### Ending tasks (§4.5)
+
+`make run`, and open Terminal with a program running in it, such as `python3 -m http.server`. TaskMan started from a terminal's own window is in that terminal's group: end another one.
+
+1. With nothing selected, End Task in the toolbar is grey. Select an app with nothing special running (VS Code without a program in its terminal): End Task ends it at once, with all its processes.
+2. Select Terminal, End Task: the sheet says "End “Terminal” and 1 other program? This also ends Python." Cancel: nothing ends.
+3. End Task again and confirm: Terminal asks its own question. Within about 5 s the bar under the list says Terminal is still running, and the program still runs. The bar's ✕ closes it.
+4. ⌘⌫ on Terminal: the sheet says "Force end …" and "Unsaved work will be lost." Confirm: Terminal, its shell and the program are gone.
+5. Details page: type a letter to jump to a row and press ⌫ at once: nothing happens. Wait 2 s and press ⌫: the sheet asks. Select several rows and press ⌦ (fn-⌫): the sheet names them all.
+6. ⌫ on a process of root, such as opendirectoryd: no sheet; the bar says "Owned by root — not supported yet".
+7. Right-click a row: End Task (with "…" on the Details page) and Force End… come first and act as the toolbar's. The toolbar button's arrow offers Force End….
+8. ⌫ in the search field only deletes text. In light mode the sheet and the bar are readable. VoiceOver reads the sheet and announces the bar.
 
 ### Details page (§4.2)
 

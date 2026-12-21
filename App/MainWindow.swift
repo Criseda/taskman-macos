@@ -10,14 +10,18 @@ import SwiftUI
 /// 2026-12-20): measured on mains power, the SwiftUI window reached its first frame in 417 ms, against 320 ms for
 /// the same pages without a sidebar split view or toolbar.
 @MainActor
-final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearchFieldDelegate {
+final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearchFieldDelegate,
+    NSToolbarItemValidation, NSMenuItemValidation
+{
     private let windowModel: WindowModel
     private let model: LiveModel
+    private let endTasks = EndTasks()
     private let splitViewController = NSSplitViewController()
     private weak var searchField: NSSearchField?
     private weak var searchToolbarItem: NSSearchToolbarItem?
 
     private static let searchItem = NSToolbarItem.Identifier("search")
+    private static let endTaskItem = NSToolbarItem.Identifier("endTask")
 
     init(windowModel: WindowModel, model: LiveModel) {
         self.windowModel = windowModel
@@ -32,6 +36,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
         window.isRestorable = false
         window.isReleasedWhenClosed = false
         super.init(window: window)
+        endTasks.window = window
 
         let sidebar = NSSplitViewItem(
             sidebarWithViewController: NSHostingController(rootView: SidebarView(window: windowModel)))
@@ -39,7 +44,8 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
         sidebar.maximumThickness = 260
         sidebar.canCollapse = true
         let page = NSSplitViewItem(
-            viewController: NSHostingController(rootView: PageView(model: model, window: windowModel)))
+            viewController: NSHostingController(
+                rootView: PageView(model: model, window: windowModel, endTasks: endTasks)))
         splitViewController.addSplitViewItem(sidebar)
         splitViewController.addSplitViewItem(page)
         // Keeps the sidebar's width and whether it is shown after a relaunch.
@@ -79,7 +85,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
     // MARK: Toolbar
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.toggleSidebar, .sidebarTrackingSeparator, .flexibleSpace, Self.searchItem, .flexibleSpace]
+        [.toggleSidebar, .sidebarTrackingSeparator, .flexibleSpace, Self.searchItem, .flexibleSpace, Self.endTaskItem]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -90,6 +96,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
         _ toolbar: NSToolbar, itemForItemIdentifier identifier: NSToolbarItem.Identifier,
         willBeInsertedIntoToolbar flag: Bool
     ) -> NSToolbarItem? {
+        if identifier == Self.endTaskItem { return endTaskToolbarItem() }
         guard identifier == Self.searchItem else { return nil }
         let item = NSSearchToolbarItem(itemIdentifier: identifier)
         item.preferredWidthForSearchField = 360
@@ -105,6 +112,26 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
         searchToolbarItem = item
         return item
     }
+
+    /// End task, at the right end as in Windows 11, with Force end in its menu (SPEC 4.5).
+    private func endTaskToolbarItem() -> NSToolbarItem {
+        let item = NSMenuToolbarItem(itemIdentifier: Self.endTaskItem)
+        item.label = "End Task"
+        item.title = "End Task"
+        item.toolTip = "End the selected tasks"
+        item.target = self
+        item.action = #selector(endTask(_:))
+        let menu = NSMenu()
+        menu.addItem(withTitle: "Force End…", action: #selector(forceEnd(_:)), keyEquivalent: "").target = self
+        item.menu = menu
+        return item
+    }
+
+    @objc private func endTask(_ sender: Any?) { endTasks.end(.end) }
+    @objc private func forceEnd(_ sender: Any?) { endTasks.end(.force) }
+
+    func validateToolbarItem(_ item: NSToolbarItem) -> Bool { endTasks.canEnd }
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool { endTasks.canEnd }
 
     // MARK: Search
 

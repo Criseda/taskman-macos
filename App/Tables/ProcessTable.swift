@@ -13,6 +13,7 @@ struct ProcessTable: NSViewRepresentable {
     let snapshot: Snapshot?
     let mode: ProcessListMode
     let query: String
+    let endTasks: EndTasks
     /// A process to select and scroll to (Go to Details, SPEC 4.1); `selected` is called once it is.
     let select: pid_t?
     let selected: @MainActor () -> Void
@@ -53,7 +54,7 @@ struct ProcessTable: NSViewRepresentable {
         menu.delegate = context.coordinator
         table.headerView?.menu = menu
         HeaderTitle.apply(to: table) { key in ProcessColumn(rawValue: key).map { ($0.title, nil, nil) } }
-        // Right-click a row: Show in Finder (SPEC 4.0), and from ticket 8 the End task commands.
+        // Right-click a row: the End task commands (SPEC 4.5) and Show in Finder (SPEC 4.0).
         let rowMenu = NSMenu()
         rowMenu.delegate = context.coordinator
         table.menu = rowMenu
@@ -62,6 +63,9 @@ struct ProcessTable: NSViewRepresentable {
             coordinator?.arrow(expand: expand, row: row) ?? false
         }
         context.coordinator.table = table
+        context.coordinator.endTasks = endTasks
+        endTasks.source = context.coordinator
+        table.endKeys.end = { [weak endTasks] in endTasks?.end($0, fromKeys: true) }
         ProcessIcons.shared.observe(context.coordinator) { [weak coordinator = context.coordinator] in
             coordinator?.iconsChanged()
         }
@@ -121,8 +125,11 @@ extension ProcessColumn {
 }
 
 @MainActor
-final class ProcessTableCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate {
+final class ProcessTableCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate,
+    EndTaskSource
+{
     weak var table: NSTableView?
+    weak var endTasks: EndTasks?
     weak var rowMenu: NSMenu?
     var threadsShown: (Bool) -> Void = { _ in }
     private let stability = SortStability(cores: ProcessInfo.processInfo.activeProcessorCount)
@@ -327,6 +334,12 @@ final class ProcessTableCoordinator: NSObject, NSTableViewDataSource, NSTableVie
         return table.selectedRowIndexes.compactMap { $0 < rows.count ? rows[$0].pid : nil }
     }
 
+    let endTrigger = EndTrigger.detailsPage
+
+    func endRequests() -> [EndRequest] {
+        selectedPIDs().compactMap { byPID[$0].map(EndRequest.init(process:)) }
+    }
+
     // MARK: Columns
 
     func reportThreadsShown() {
@@ -337,6 +350,7 @@ final class ProcessTableCoordinator: NSObject, NSTableViewDataSource, NSTableVie
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         if menu === rowMenu {
+            RowMenu.addEndCommands(to: menu, endTasks: endTasks, alwaysAsks: true)
             RowMenu.addShowInFinder(to: menu, paths: selectedPIDs().compactMap { byPID[$0]?.path })
             return
         }
