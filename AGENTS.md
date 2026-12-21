@@ -21,26 +21,27 @@ taskman-macos/
 │   ├── MainWindow.swift        # the window: NSSplitViewController sidebar, toolbar with the search
 │   ├── MainMenu.swift          # the menu bar, built in AppKit after the first frame
 │   ├── BenchMode.swift         # TASKMAN_BENCH=1: signposts for scripts/bench.sh
+│   ├── Model/                  # LiveModel (snapshots, running apps) and WindowModel (page, search)
 │   ├── Views/                  # SwiftUI views: the sidebar and the pages (MainView); later Settings
 │   ├── Tables/                 # NSTableView and NSOutlineView wrappers (NSViewRepresentable)
-│   ├── Graphs/                 # Canvas-based graphs and sparklines
-│   ├── Hotkey/                 # Carbon RegisterEventHotKey wrapper
-│   └── Updates/                # Sparkle integration + Homebrew detection
+│   ├── Graphs/                 # (ticket 7) Canvas-based graphs and sparklines
+│   ├── Hotkey/                 # (ticket 10) Carbon RegisterEventHotKey wrapper
+│   └── Updates/                # (ticket 11) Sparkle integration + Homebrew detection
 ├── Sources/
 │   ├── TaskManKit/             # all system data, no UI
 │   │   ├── Sampler/            # the sampling actor and snapshot types
 │   │   ├── Processes/          # libproc reading, resource-coalition totals
 │   │   ├── System/             # CPU cores, memory, disk, network totals
 │   │   ├── Grouping/           # process → app grouping
-│   │   ├── Startup/            # launchd plist listing
-│   │   ├── Control/            # ending tasks
-│   │   ├── Util/               # RingBuffer, units, time conversion, BenchClock
+│   │   ├── Startup/            # (ticket 9) launchd plist listing
+│   │   ├── Control/            # (ticket 8) ending tasks
+│   │   ├── Util/               # time conversion, BenchClock; RingBuffer to come with the graphs (ticket 7)
 │   │   └── PrivateAPI.swift    # the ONLY place private symbols are declared
 │   └── taskman-bench/          # CLI: sampler cost (P5, `--json`), coalition totals, the P7 hotkey poster
 ├── Tests/TaskManKitTests/      # unit tests + Fixtures/ (process-tree JSON)
 ├── scripts/
 │   ├── bench.sh                # runs every automated budget (P1–P7, P10), writes bench.json
-│   └── release.sh              # archive, ad-hoc sign, zip, appcast
+│   └── release.sh              # (ticket 13) archive, ad-hoc sign, zip, appcast
 ├── spikes/                     # Phase 0 experiments; not built or shipped
 └── docs/
     ├── checks.md               # manual checks and their latest results
@@ -74,7 +75,7 @@ taskman-macos/
 - `mode` names the measurement method, `launches` since 2026-12-19; history compares only results of the same method (the earlier `full` and `quick` runs averaged `top` over 5 minutes and 60 s). Each run is also kept as `bench/history/<commit>.json` (gitignored); a run of some budgets adds to the commit's file.
 - P6 and P7 give the median as `value` and the slowest of the 5 runs as `max`. P6 also records both of its possible ends, `firstFrame` and `firstData`, each as `{median, max}`; `firstData` is null while the app renders no data.
 - P3 and P4 give the median of their launches as `value`, with `min`, `max` and `runs` (each launch's value, in order). P2 gives the median of 5 `phys_footprint` readings, 2 s apart, with their spread as `min` and `max`.
-- `"pass": null` with `"baseline": true` and a `reason`: P3, P4 and P6 while the app renders no data (until ticket 5). Recorded, not judged; a baseline over its budget is still a miss.
+- `"pass": null` with `"baseline": true` and a `reason`: P3, P4 and P6 of a build that renders no data (`BenchMode.rendersData` is false). Recorded, not judged; a baseline over its budget is still a miss. The app renders data, so all three are judged.
 - `pending` lists budgets the app cannot be measured on yet, with the reason, and is left out when empty. Only the budgets in `ALLOWED_PENDING` (`scripts/bench.sh`: P1, P2, P7) may be pending. Any other pending budget fails the run, and so does a listed budget that gets measured, so ticket 10 must empty the list. SPEC §8: v1 cannot ship with any budget pending.
 
 A measurement that ran but found no value (for example, no window appeared) is a result with `"value": null, "pass": false` and a `reason`.
@@ -110,7 +111,7 @@ Name branches `ticket-<n>-<short-name>` (for example `ticket-1-scaffold`) and ad
 - The sampler produces **one immutable `Snapshot` per tick** (default 1 s). The UI observes a single `@Observable` model that swaps in the new snapshot once per tick. No per-row publishers.
 - The sampler **stops completely** when no window is visible. Nothing runs on a timer in the background.
 - History lives in fixed-capacity `RingBuffer`s (60 samples). Nothing grows without bound.
-- Process lists use `NSTableView` with diffing by PID: reload only changed rows, preserve selection and scroll position.
+- Process lists use `NSTableView` (Details, diffed by PID) and `NSOutlineView` (Processes, diffed by section, group and member): reload only changed rows, preserve selection and scroll position.
 - Small graphs are drawn in one `Canvas` inside `TimelineView(.animation)`, interpolating between the last two samples. Use Swift Charts only for the large Performance graphs, and only if it stays within budget.
   Ticket 7 measures the redraw cost. If it threatens P3, cap the redraw rate (for example `.animation(minimumInterval: 1.0 / 30)`) and animate only while the window is visible and key.
 - `TaskManKit` must not import SwiftUI or AppKit (Foundation, Darwin and IOKit only), so it stays testable and benchmarkable on its own.
@@ -118,7 +119,7 @@ Name branches `ticket-<n>-<short-name>` (for example `ticket-1-scaffold`) and ad
 - **App shell (decision D3, revised by the maintainer on 2026-12-20):** a plain AppKit application (`main.swift`) whose `AppDelegate` owns the window, the menus, and from ticket 10 the hotkey and the activation policy. SwiftUI draws the sidebar and the pages, hosted in the window; tables are `NSTableView` and `NSOutlineView` through `NSViewRepresentable`.
   The window is built as Apple's own apps build theirs (Notes, Finder): an `NSSplitViewController` with a sidebar item (the system's sidebar material and its Hide Sidebar button and ⌃⌘S) and a unified `NSToolbar` with the standard `NSSearchToolbarItem` in the middle. A hand-drawn title bar hid its own controls under the system's title-bar views, and SwiftUI's `NavigationSplitView` with `.searchable` cost about 25 ms more at launch than this.
   The menu bar is built in AppKit (`MainMenu`) once the window's first frame is on screen: SwiftUI's `Commands` built it before the window, about 20 ms. The default window is 960×640.
-  Measured on 2026-12-20 (P6, `scripts/bench.sh`): this shell 378 ms with the flat Processes table, against 294 ms for ticket 5's window. Of that, the toolbar costs about 20 ms and the standard search item about 25 ms; a plain search field saved 12 ms but did not look or shrink like Apple's, and the maintainer chose the standard one.
+  Measured on 2026-12-20 (P6, `scripts/bench.sh`): 317 ms with the grouped Processes page, against 294 ms for ticket 5's window. In an earlier build of this shell, the toolbar cost about 20 ms and the standard search item about 25 ms; a plain search field saved 12 ms but did not look or shrink like Apple's, and the maintainer chose the standard one.
   Put commands for a page (ticket 8's End task) in the page's header row or the toolbar, as Apple's apps do.
 - **Other users' processes (decision D1):** they get identity (name, PID, user, path, coalition) but no per-process numbers. The Details page shows "—" (SPEC 4.2).
   Coalition totals appear only on Processes-page rows where SPEC 4.1 allows them. Each tick, check that a single-process row's coalition still has exactly that one process.
@@ -160,7 +161,7 @@ Name branches `ticket-<n>-<short-name>` (for example `ticket-1-scaffold`) and ad
   - **Apps:** the Apps section lists apps with a Dock icon (`activationPolicy == .regular`), as `taskman-bench`'s `regularApps()` reads them. Menu-bar apps fall to "Background processes", with their helpers.
   - **Shared coalitions:** an app started from a terminal shares the terminal's coalition. The coalition step gives it to the app with the lowest pid (the terminal, which made the coalition); each app still leads its own group.
   - **No app:** grouped by resource coalition (each launchd job is one), led by the lowest pid. The group is in "macOS" when its leader's executable is under `/System`, `/usr` (not `/usr/local`), `/bin`, `/sbin` or `/Library/Apple`, or has no path (`kernel_task`); otherwise in "Background processes".
-  - **Cost:** about 0.3 ms for 964 processes (release build, M3 Pro). The sampler pass is about 1.6 ms, so ticket 6 should regroup only when the pids or the apps change.
+  - **Cost:** about 0.3 ms for 964 processes (release build, M3 Pro), so the Processes page regroups only when the pids or the apps change.
   - **Fixtures:** `taskman-bench fixture <app>...` records one from the running system (home paths anonymised); review its `expected` groups before committing it. `taskman-bench groups <app>` shows each member and the step that placed it.
 - **Ending tasks:** apps via `NSRunningApplication.terminate()` / `forceTerminate()`; other processes via `kill(pid, SIGTERM)` / `SIGKILL`. Treat `EPERM` as "not supported yet" (SPEC 4.5).
 - **Hotkey:** Carbon `RegisterEventHotKey`, `kVK_Escape` (0x35) with `controlKey | shiftKey`. Needs no Accessibility permission. When the window closes and the hotkey is on, the app delegate switches to `NSApp.setActivationPolicy(.accessory)`.
@@ -177,10 +178,10 @@ Name branches `ticket-<n>-<short-name>` (for example `ticket-1-scaffold`) and ad
   P1, P2 and P7 run in the last launch: P2 is read 70 s after the window closed, whether or not P1 runs.
   The app marks its window non-restorable (`AppDelegate`): otherwise AppKit snapshots the window whenever the app loses focus, and the freed 8.5 MiB buffer stays in the footprint, so P4 read about 20 or 29 MiB depending on whether anything took focus during the run.
   Then it sends SIGUSR1, on which the app in bench mode closes its window, and repeats for the background numbers (P1, P2). Until ticket 10 the app quits when its window closes, so P1 and P2 are pending.
-  The script checks that the PID it measures is this build's TaskMan. The app runs no sampler until ticket 5, so P3 and P4 are baselines until then.
+  The script checks that the PID it measures is this build's TaskMan.
 - **P6, P7:** with `TASKMAN_BENCH=1` the app writes signposts as JSON lines to stdout (`App/BenchMode.swift`), and the script collects them.
   P6 runs over 5 launches, after one untimed launch, from `launch` (the process's creation, from the kernel) to `firstData` (the first frame that shows a snapshot, committed and on screen): median, with the max alongside. `firstFrame` (the window's first frame) is recorded too.
-  Until ticket 5, `BenchMode.rendersData` is false and P6 is a baseline measured to `firstFrame`. Ticket 5 calls `BenchMode.dataRendered()` when the first snapshot is drawn and sets `rendersData` to true; in bench mode the app stops if the call is made without the flag.
+  The app calls `BenchMode.dataRendered()` when the first snapshot is drawn, and `BenchMode.rendersData` is true; in bench mode the app stops if the call is made without the flag.
   If P6 misses, first try showing the window immediately and filling it from the first sampler pass, and other speed-ups that leave the design as it is; then report the numbers and propose a budget (the maintainer's instruction, and rule 4's design rule).
   For P7, `taskman-bench post-hotkey` posts the Ctrl+Shift+Esc key event from a separate process and prints the post time; the script reports the median of 5, with the max alongside. P7 runs from that post time to the app's `windowVisible` signpost, with both times on the same clock (`mach_continuous_time`, which signposts use).
   Posting key events needs Accessibility permission for Terminal, granted on the dev machine only. Without it P7 counts as missed, so `make bench` fails. TaskMan itself never needs or asks for Accessibility permission.
@@ -249,13 +250,13 @@ Ticket 12 can start right after ticket 2, so budgets are enforced from early on.
 Publisher reads code signatures with the Security framework, which `TaskManKit` may not import: the ticket either reads them in the app target or asks the maintainer to allow Security in the kit.
 
 **Where things stand:** Phase 0 is done (docs/spikes.md).
-- **Ticket 1:** done. Xcode project with an empty window (SwiftUI lifecycle + `AppDelegate`), `make build`, `run`, `lint` and `format`. CI runs lint, tests and Debug and Release app builds.
+- **Ticket 1:** done. Xcode project, `make build`, `run`, `lint` and `format`. CI runs lint, tests and Debug and Release app builds.
 - **Ticket 2:** done. `actor Sampler` makes one `Snapshot` per tick (processes with CPU % and disk rates, coalition totals with rates and process counts) and stops when its consumer leaves. A1 and A2 pass (`SamplerTests`); P5 passes.
 - **Ticket 3:** done. Each `Snapshot` carries a `SystemSample` (per-core ticks with P/E kinds, memory breakdown and pressure, physical disk and network counters) and `SystemRates` from the second snapshot on. A3, A4 and A5 pass; P5 includes the system read.
-- **Ticket 4:** done. `Grouping` places each process under its app (responsible pid, then coalition, then bundle path) or in "Background processes" or "macOS" by coalition; fixtures for Safari, Google Chrome, VS Code and Discord pass. Not yet used by the sampler or the app: ticket 6 wires it in.
+- **Ticket 4:** done. `Grouping` places each process under its app (responsible pid, then coalition, then bundle path) or in "Background processes" or "macOS" by coalition; fixtures for Safari, Google Chrome, VS Code and Discord pass. The Processes page uses it.
 - **Ticket 5:** done. The Processes tab, which becomes the Details page in ticket 6 (SPEC 4.0): an `NSTableView` over `ProcessListing` (`Sources/TaskManKit/Processes/ProcessList.swift`), flat or as a tree (View menu), with search above the table. Sampling starts at launch and stops while the window cannot be seen. Each tick re-sorts in about 0.2 ms and redraws only the visible cells whose text changed. P3, P4 and P6 are judged from here on.
 - **Ticket 6:** done. The window follows SPEC 4.0, in the AppKit shell above: sidebar pages (Performance and Startup apps are placeholders until tickets 7 and 9), the search in the title bar, ⌘1–⌘4 and Ctrl+Tab, Update Speed, Always on Top, type-select, ←/→ and a row menu. The Processes page is an `NSOutlineView` over `Grouping` and `GroupListing` (`Sources/TaskManKit/Grouping/GroupList.swift`): coalition totals for a group whose coalition is its alone, the heat map in the accent colour, the machine's totals in the headers. CPU is a share of the whole machine on both pages. The running apps are read off the main thread (`LiveModel`), and grouping runs again only when the processes or the apps change. P3 is measured on the Processes page, which reads coalition totals but no thread counts.
-- **Ticket 12:** done. `make bench` writes `bench.json`. P5 and P10 are judged (CI checks P10). P3, P4 and P6 are baselines until ticket 5. P1, P2 and P7 are scripted but pending until ticket 10, which runs them for the first time and empties `ALLOWED_PENDING`.
+- **Ticket 12:** done. `make bench` writes `bench.json`. P3, P4, P5, P6 and P10 are judged (CI checks P10). P1, P2 and P7 are scripted but pending until ticket 10, which runs them for the first time and empties `ALLOWED_PENDING`.
 
 **Next, in order:** ticket 7 (the Performance page), then 8, 9, 15, 16, 10, 11, 13 and 14, as in the table above.
 - P6 uses about 91 % of its 350 ms budget (317 ms, 2026-12-20). Ticket 7 adds graphs to the window: keep them off the
