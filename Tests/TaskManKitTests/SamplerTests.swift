@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import Foundation
+import Synchronization
 import Testing
 
 @testable import TaskManKit
@@ -38,14 +39,18 @@ struct SamplerTests {
     @Test("stops when the consumer's task is cancelled")
     func stopsOnCancel() async throws {
         let sampler = Sampler(interval: .milliseconds(100))
+        let count = Mutex(0)
         let consumer = Task {
-            var n = 0
-            for await _ in await sampler.snapshots() { n += 1 }
-            return n
+            for await _ in await sampler.snapshots() { count.withLock { $0 += 1 } }
         }
-        try await Task.sleep(for: .milliseconds(600))
+        // Waits for the snapshots, not for a set time: a slow CI runner took over 600 ms for two (2026-12-21).
+        let deadline = ContinuousClock.now + .seconds(10)
+        while count.withLock({ $0 }) < 2, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(count.withLock { $0 } >= 2)
         consumer.cancel()
-        #expect(await consumer.value >= 2)
+        await consumer.value
         try await expectStops(sampler)
     }
 
