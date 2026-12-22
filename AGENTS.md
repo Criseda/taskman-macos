@@ -26,7 +26,7 @@ taskman-macos/
 │   ├── Model/                  # LiveModel (snapshots, running apps) and WindowModel (page, search)
 │   ├── Views/                  # SwiftUI views: the sidebar and the pages (MainView); later Settings
 │   ├── Tables/                 # NSTableView and NSOutlineView wrappers (NSViewRepresentable)
-│   ├── Graphs/                 # (ticket 7) Canvas-based graphs and sparklines
+│   ├── Graphs/                 # the Performance page's graphs: Core Animation lines, colours, scales
 │   ├── SettingsWindow.swift    # Settings (⌘,): the hotkey and Open at login
 │   ├── Hotkey/                 # the Carbon hotkey, BackgroundMode, the menu-bar item, Open at login
 │   └── Updates/                # (ticket 11) Sparkle integration + Homebrew detection
@@ -38,7 +38,7 @@ taskman-macos/
 │   │   ├── Grouping/           # process → app grouping
 │   │   ├── Startup/            # (ticket 9) launchd plist listing
 │   │   ├── Control/            # ending tasks: what a row covers, the same-process check, signals
-│   │   ├── Util/               # time conversion, BenchClock, BackgroundLookup; RingBuffer to come with the graphs (ticket 7)
+│   │   ├── Util/               # time conversion, BenchClock, BackgroundLookup, RingBuffer, HotkeySetting
 │   │   └── PrivateAPI.swift    # the ONLY place private symbols are declared
 │   └── taskman-bench/          # CLI: sampler cost (P5, `--json`), coalition totals, the P7 hotkey poster
 ├── Tests/TaskManKitTests/      # unit tests + Fixtures/ (process-tree JSON)
@@ -140,10 +140,10 @@ which lets other processes attach to TaskMan. The benches measure the plain buil
 - Every snapshot the UI gets **has rates**, so CPU and disk never appear after memory: a stream starts with a baseline pass that is not shown, and its first snapshot follows 150 ms later (`Sampler.warmUp`). Before the first frame at launch, this costs P6 nothing.
 - The sampler **stops completely** when no window is visible. Nothing runs on a timer in the background.
 - `Sampler` reads the time and sleeps only through its `SamplerClock`: `MachClock` in the app, `ManualClock` in tests.
-- History lives in fixed-capacity `RingBuffer`s (60 samples). Nothing grows without bound.
+- History lives in a fixed-capacity `RingBuffer` (`PerformanceHistory`: 60 s at High, 155 points). Nothing grows without bound. `LiveModel` adds to it on every page, so the graphs are full when Performance opens; time without sampling is a gap in the line.
 - Process lists use `NSTableView` (Details, diffed by PID) and `NSOutlineView` (Processes, diffed by section, group and member): reload only changed rows, preserve selection and scroll position.
-- Small graphs are drawn in one `Canvas` inside `TimelineView(.animation)`, interpolating between the last two samples. Use Swift Charts only for the large Performance graphs, and only if it stays within budget.
-  Ticket 7 measures the redraw cost. If it threatens P3, cap the redraw rate (for example `.animation(minimumInterval: 1.0 / 30)`) and animate only while the window is visible and key.
+- Graphs are Core Animation layers (`GraphLines`), redrawn once per sample: they step, as Windows' and Activity Monitor's do. Smooth scrolling was built and looked odd to the maintainer (2026-12-22): do not bring it back.
+  Not a `Canvas`: with the page's graphs in canvases the app's footprint was 146 MB, against 29 MB with layers, at the same 3.6 % CPU (2026-12-22, one 20 s run each).
 - `TaskManKit` must not import SwiftUI or AppKit (Foundation, Darwin and IOKit only), so it stays testable and benchmarkable on its own.
 - Ending a task never blocks the UI. Show errors inline.
 - **App shell (decision D3, revised by the maintainer on 2026-12-20):** a plain AppKit application (`main.swift`) whose `AppDelegate` owns the window, the menus, the hotkey and the activation policy. SwiftUI draws the sidebar and the pages, hosted in the window; tables are `NSTableView` and `NSOutlineView` through `NSViewRepresentable`.
@@ -171,13 +171,18 @@ which lets other processes attach to TaskMan. The benches measure the plain buil
   `PrivateAPITests` checks that every symbol resolves on the reference machine; add each new symbol to `PrivateAPI.allSymbols`.
 - **Per-core load:** `host_processor_info(PROCESSOR_CPU_LOAD_INFO)`; compute deltas between ticks. Remember to `vm_deallocate` the returned array. The tick counters are 32-bit and wrap: subtract with `&-`.
   Total CPU % is busy (user + system + nice) ticks over all ticks across all cores, 0–100, as `top`'s "CPU usage" line (A3).
-- **P/E cores:** counts from `sysctl hw.perflevel0.logicalcpu` (P) and `hw.perflevel1.logicalcpu` (E).
-  The IORegistry `IODeviceTree:/cpus` nodes carry `cluster-type` (`E`/`P`) and `logical-cpu-id`. On the M3 Pro, cpu0–5 are E and cpu6–10 are P.
+- **Core types:** `CPU.info()` reads names, counts and caches from `sysctl hw.perflevelN.*`, `hw.nperflevels` levels, fastest first. M1 to M4 have "Performance" and "Efficiency", M5 "Super" and "Efficiency", M5 Pro and Max "Super" and "Performance", M6 all three. Never assume that level 0 is P and level 1 is E, and never keep a list of chips: a type with an unknown name is not shown.
+  The IORegistry `IODeviceTree:/cpus` nodes carry `cluster-type` (`E`; `P`, the fastest type, so super on M5 and later; `M`, the performance cores beside super ones) and `logical-cpu-id`. On the M3 Pro, cpu0–5 are E and cpu6–10 are P.
   `logical-cpu-id` is the `host_processor_info` index: background-QoS load, which runs only on E cores, lands on indexes 0–5 (`LoadTests`). If the registry disagrees with `hw.perflevel*`, cores are shown unlabelled, never mislabelled.
+- **Clock speeds:** `ClockReader` takes the time each core spent at each speed from `libIOReport` (private, no privileges; `PrivateAPI.IOReport`) and the speeds from the power manager's `voltage-states…-sram` tables in the I/O Registry: hertz on M1 to M3, kilohertz later. About 1 ms a pass, so only while the Performance page is shown (`SamplingNeeds.devices`).
+  A core type whose number of speeds differs from its table's shows no speed. The speed is the one macOS asks for: a chip slowing down against heat may run below it (macmon issue 78). Checked on an M3 Pro only; the M4 to M6 layouts come from macmon's source.
+  The system level cache (what other makers call L3) is not reported by macOS and published sizes disagree, so it is not shown.
 - **Memory breakdown and pressure:** `host_statistics64(HOST_VM_INFO64)` and `sysctl kern.memorystatus_vm_pressure_level` (1 normal, 2 warning, 4 critical). Pages are `host_page_size` (16 KiB).
   As Activity Monitor splits it: App = internal − purgeable pages, Wired = wired, Compressed = compressor pages, Cached = external + purgeable; Used = App + Wired + Compressed; total = `hw.memsize` (A5).
 - **Disk totals:** IOKit `IOBlockStorageDriver` → `Statistics` (bytes read/written); compute deltas per driver, counting only drivers present in both ticks.
   Leave out disk images (their block storage device's `Physical Interconnect` is `Virtual Interface`): their I/O also reaches the disk holding the image file.
+  `Total Time (Read)` and `(Write)` add up overlapping operations (7 s in one second at 8 reads at once): good for the time one operation takes, useless as "active time".
+- **Disk names:** `DiskInfoReader` reads model, type and size from the driver's parent and child in the I/O Registry, and volumes from `getfsstat(MNT_NOWAIT)`, which cannot hang on a disk that does not answer. The volumes of one APFS container share their free space.
 - **Network totals:** physical interfaces are those with an `IONetworkInterface` in the I/O Registry; that leaves out loopback, `utun` (VPN traffic also crosses Wi-Fi), bridges and AWDL.
   Read names and counters with `sysctl(IFMIB_IFDATA)` per interface index up to `IFMIB_IFCOUNT` (what `netstat -b` shows). Not `NET_RT_IFLIST2`: its counters wrap at 32 bits on macOS 27.3, like `getifaddrs`'s, and it costs about 80 µs a call.
 - **App grouping (SPEC 4.1, decision D4):** in order:
@@ -299,6 +304,7 @@ Publisher reads code signatures with the Security framework, which `TaskManKit` 
 - **Ticket 5:** done. The Processes tab, which becomes the Details page in ticket 6 (SPEC 4.0): an `NSTableView` over `ProcessListing` (`Sources/TaskManKit/Processes/ProcessList.swift`), flat or as a tree (View menu), with search above the table. Sampling starts at launch and stops while the window cannot be seen. Each tick re-sorts in about 0.2 ms and redraws only the visible cells whose text changed. P3, P4 and P6 are judged from here on.
 - **Ticket 6:** done. The window follows SPEC 4.0, in the AppKit shell above: sidebar pages (Performance and Startup apps are placeholders until tickets 7 and 9), the search in the title bar, ⌘1–⌘4 and Ctrl+Tab, Update Speed, Always on Top, type-select, ←/→ and a row menu. The Processes page is an `NSOutlineView` over `Grouping` and `GroupListing` (`Sources/TaskManKit/Grouping/GroupList.swift`): coalition totals for a group whose coalition is its alone, the heat map in the accent colour, the machine's totals in the headers. CPU is a share of the whole machine on both pages. The running apps are read off the main thread (`LiveModel`), and grouping runs again only when the processes or the apps change. P3 is measured on the Processes page, which reads coalition totals but no thread counts.
 - **Ticket 8:** done for the 0.1 preview. `TaskEnder` ends processes and groups safely (issue #19's rules); `EndTasks` (`App/EndTasks.swift`) runs it from the toolbar, the row menus and the keys, with the sheet and a notice under the list. End Process Tree, Restart and Run New Task come after the 0.1 preview.
+- **Ticket 7:** done for the 0.1 preview: graphs of CPU, memory, each disk and each connected network with their figures, Logical Processors and Copy (`App/Views/PerformancePage.swift`, `App/Graphs`, `Sources/TaskManKit/System`: `PerformanceHistory`, `PerformanceFigures`, `ClockSpeed`, `DiskInfo`). Summary View comes after the preview. The maintainer also approved for after it (2026-12-22): a GPU graph, memory type and composition bar, load by core type, the top apps for a resource, reading a past value by pointing at the graph, and a notice when the Mac slows down against heat.
 - **Ticket 10:** `BackgroundMode` (`App/Hotkey`) turns the hotkey, the menu-bar item and staying open without a window on and off together: the first launch asks, Settings changes it. The closed window is kept, not freed, so the hotkey shows it at once (issue #20); the maintainer raised P2 from 30 to 35 MB for that and approved the space-saving malloc setting (2026-12-22, 31.2 MiB measured). Opened by macOS at login with the hotkey on, TaskMan makes no window until it is asked for.
 - **Ticket 12:** done. `make bench` writes `bench.json`. P3, P4, P5, P6 and P10 are judged (CI checks P10). P1, P2 and P7 are judged since ticket 10.
 - **Ticket 13:** built for the 0.1 preview, not used yet: `scripts/release.sh`, the Release workflow and the cask, which a test install from a local zip checked. Tagging v0.1.0 waits for tickets 7 and 10. The appcast comes with ticket 11.

@@ -102,6 +102,13 @@ final class MainMenu: NSObject, NSMenuItemValidation {
         }
         menu.addItem(submenu(speeds))
         menu.addItem(.separator())
+        let graphs = NSMenu(title: "Change Graph To")
+        for (title, cores) in [("Overall Utilisation", false), ("Logical Processors", true)] {
+            let item = item(title, #selector(changeGraph(_:)), "")
+            item.representedObject = cores
+            graphs.addItem(item)
+        }
+        menu.addItem(submenu(graphs))
         menu.addItem(item("Show Processes as Tree", #selector(toggleTree(_:)), "t", [.command, .option]))
         // AppKit adds Enter Full Screen itself.
         return menu
@@ -161,6 +168,10 @@ final class MainMenu: NSObject, NSMenuItemValidation {
         }
     }
 
+    @objc private func changeGraph(_ sender: NSMenuItem) {
+        if let cores = sender.representedObject as? Bool { window.showsCores = cores }
+    }
+
     @objc private func toggleTree(_ sender: Any?) {
         let tree = ProcessListMode.current == .tree
         UserDefaults.standard.set((tree ? ProcessListMode.flat : .tree).rawValue, forKey: ProcessListMode.defaultsKey)
@@ -175,6 +186,9 @@ final class MainMenu: NSObject, NSMenuItemValidation {
             item.state = (item.representedObject as? String) == window.page.rawValue ? .on : .off
         case #selector(setSpeed(_:)):
             item.state = (item.representedObject as? String) == model.speed.rawValue ? .on : .off
+        case #selector(changeGraph(_:)):
+            item.state = (item.representedObject as? Bool) == window.showsCores ? .on : .off
+            return window.page == .performance && window.shownResource(in: model.snapshot) == .cpu
         case #selector(toggleTree(_:)):
             item.state = ProcessListMode.current == .tree ? .on : .off
             return window.page == .details

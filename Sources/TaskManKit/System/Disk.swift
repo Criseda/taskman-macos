@@ -6,10 +6,16 @@ import IOKit
 public struct DiskCounters: Sendable, Equatable {
     public var bytesRead: UInt64
     public var bytesWritten: UInt64
+    public var operations: UInt64
+    /// The time each operation took, added up. Operations overlap, so this grows by more than a second a second on a busy
+    /// disk (seen: 7 s), and says how long one takes but not how much of the time the disk was busy.
+    public var operationNanos: UInt64
 
-    public init(bytesRead: UInt64, bytesWritten: UInt64) {
+    public init(bytesRead: UInt64, bytesWritten: UInt64, operations: UInt64 = 0, operationNanos: UInt64 = 0) {
         self.bytesRead = bytesRead
         self.bytesWritten = bytesWritten
+        self.operations = operations
+        self.operationNanos = operationNanos
     }
 }
 
@@ -45,7 +51,12 @@ final class DiskReader {
                 let read = (stats["Bytes (Read)"] as? NSNumber)?.uint64Value,
                 let written = (stats["Bytes (Write)"] as? NSNumber)?.uint64Value
             else { continue }
-            counters[id] = DiskCounters(bytesRead: read, bytesWritten: written)
+            func sum(_ key: String) -> UInt64 {
+                ["(Read)", "(Write)"].reduce(0) { $0 &+ ((stats["\(key) \($1)"] as? NSNumber)?.uint64Value ?? 0) }
+            }
+            counters[id] = DiskCounters(
+                bytesRead: read, bytesWritten: written, operations: sum("Operations"), operationNanos: sum("Total Time")
+            )
         }
         isDiskImage = isDiskImage.filter { seen.contains($0.key) }
         return counters

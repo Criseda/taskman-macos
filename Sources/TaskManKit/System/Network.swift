@@ -7,10 +7,13 @@ import IOKit
 public struct NetworkCounters: Sendable, Equatable {
     public var bytesReceived: UInt64
     public var bytesSent: UInt64
+    /// The speed of the connection to the router or switch, in bits per second. 0 if macOS does not say.
+    public var linkSpeed: UInt64
 
-    public init(bytesReceived: UInt64, bytesSent: UInt64) {
+    public init(bytesReceived: UInt64, bytesSent: UInt64, linkSpeed: UInt64 = 0) {
         self.bytesReceived = bytesReceived
         self.bytesSent = bytesSent
+        self.linkSpeed = linkSpeed
     }
 }
 
@@ -57,7 +60,10 @@ final class NetworkReader {
         guard sysctl(&mib, 6, &data, &size, nil, 0) == 0 else { return nil }
         let name = withUnsafeBytes(of: data.ifmd_name) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
         guard !name.isEmpty else { return nil }
-        return (name, NetworkCounters(bytesReceived: data.ifmd_data.ifi_ibytes, bytesSent: data.ifmd_data.ifi_obytes))
+        let counters = NetworkCounters(
+            bytesReceived: data.ifmd_data.ifi_ibytes, bytesSent: data.ifmd_data.ifi_obytes,
+            linkSpeed: UInt64(data.ifmd_data.ifi_baudrate))
+        return (name, counters)
     }
 
     /// The highest interface index in use.

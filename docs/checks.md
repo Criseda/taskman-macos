@@ -49,6 +49,11 @@ Filled in as features land (Phases 1–5).
 | §4.6, §4.7 | The question, closing to the background with sampling stopped, the hotkey, Settings, the menu-bar item, Open at login | M | "Hotkey and background" below | partly, 2026-12-22, driven from inside the app: steps 1–4, 6, 8 and 9 passed; step 5 not run yet; step 7 only with a simulated login launch |
 | §4.1 (D4) | Coalition memory matches Activity Monitor | M | "Coalitions vs Activity Monitor" below | not run yet |
 | §4.3 | Memory numbers match Activity Monitor's Memory tab | M | "System numbers vs Activity Monitor" below | not run yet |
+| §4.3 | Uptime and swap equal `sysctl`'s, process and thread counts agree with `top`'s, interface addresses equal `ifconfig`'s | T | `PerformanceTests` "up time and swap …", "process and thread counts …", "addresses equal …" | pass, 2026-12-22, M3 Pro, macOS 27.3 |
+| §4.3 | 60 s of history in a buffer of fixed size; gaps where nothing was sampled | T | `PerformanceTests` "a ring buffer …", "the buffer holds 60 s …", "time without sampling is a gap …" | pass, 2026-12-22 |
+| §4.3 | The chip's name, core types, caches and clock speeds, on this Mac and for other chips' layouts | T | `ClockTests` | pass, 2026-12-22, M3 Pro, macOS 27.3. The layouts of M4 and later come from published reports: no such Mac was at hand |
+| §4.3 | Each disk's and network's entry and figures; the startup disk's equal `diskutil`'s | T | `PerformanceTests` "each disk and connected network …", "a disk's name …", "the startup disk's …" | pass, 2026-12-22 |
+| §4.3 | The Performance page's layout and graphs | M | "Performance page" below | partly, 2026-12-22, driven from inside the app: steps 1–3 passed; steps 4–6 not run yet |
 | §5 P2, P4 | The window keeps its size and position across launches, though it is not restorable (`AppDelegate`) | M | "Window frame" below | partly: a saved frame is restored at launch, 2026-12-18, M3 Pro, macOS 27.3; saving after a resize not run yet |
 | §3, §5 P10 | The release zip: a valid ad-hoc signature, arm64 only, the right version, no `get-task-allow`, under 10 MiB | T | `scripts/release.sh`, on every release | pass, 2026-12-22, macOS 27.3, Xcode 27.3 (a trial 0.1.0, 0.27 MiB) |
 | §3, §8 | The `taskman` cask installs the zip; macOS blocks the first launch until Open Anyway | M | `brew install --cask criseda/tap/taskman`, then open TaskMan | partly, 2026-12-22: installed from a local zip through a temporary tap, and Gatekeeper rejects the app (`spctl`); the published cask and Open Anyway not run yet |
@@ -81,6 +86,15 @@ swift build -c release --product taskman-bench
 Open Activity Monitor → Memory tab at the same time. Physical Memory must be equal. Memory Used, App Memory, Wired Memory, Compressed and Cached Files must each be within 0.1 GB (both sides move while you read them), and Memory Pressure must have the same colour (normal is green).
 Then the CPU tab: with nothing heavy running, "CPU total" should be close to Activity Monitor's System + User.
 Record the date, the macOS version and the pairs of numbers below.
+
+### Performance page (§4.3)
+
+1. ⌘2: CPU, Memory, each disk and each connected network, each with a small graph and its value. Selecting one shows its large graph and figures. Check light and dark mode, the 720×420 minimum size, and that the second line of a disk or network is dashed. The large graph has a labelled line every 10 % and every 10 s. The CPU's live numbers are on the left, the chip's specifications beside them, or below in a narrow window.
+2. View → Change Graph To → Logical Processors: a graph for each core with its own grid lines, labelled P, E or S. The same command is in the graph's right-click menu, with Copy. The graphs move one step with each sample; Paused holds them still.
+3. Minimise the window for 10 s: the time is a gap in the line.
+4. Plug in a USB stick: it appears as a disk of its own with its name, type and size, and its graph moves while a file is copied to it. Eject it: the entry goes away, and if it was selected, CPU is shown.
+5. Connect Ethernet with Wi-Fi on: both are listed, each with its own graph and addresses.
+6. VoiceOver reads each row's name and value, the large graph's current and highest values, and each row of the core table.
 
 ### Window frame (§5 P2, P4)
 

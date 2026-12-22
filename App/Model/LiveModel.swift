@@ -17,6 +17,8 @@ final class LiveModel {
     /// "App grouping" says). Nil until the first read, which runs off the main thread while the sampler takes its
     /// first pass: on the main thread it took 6–9 ms of the first frame (budget P6).
     private(set) var apps: [RunningApp]?
+    /// The Performance page's last 60 s. Kept on every page, so its graphs are full when it opens.
+    private(set) var history = PerformanceHistory()
     /// View → Update Speed (SPEC 4.0), kept after a relaunch.
     private(set) var speed: UpdateSpeed
 
@@ -25,7 +27,7 @@ final class LiveModel {
     @ObservationIgnored private var task: Task<Void, Never>?
     /// Counts started tasks, so a task that ends on its own clears only its own state.
     @ObservationIgnored private var generation = 0
-    @ObservationIgnored private var visible = true
+    private(set) var visible = true
     /// True until a snapshot with everything the page shows arrives: Paused samples until then.
     @ObservationIgnored private var awaitingData = true
     /// What the visible page shows, so the sampler reads nothing else.
@@ -61,21 +63,27 @@ final class LiveModel {
 
     /// Reads only what `page` shows; on the Details page, thread counts only while the Threads column is shown.
     ///
-    /// A page that shows more than the one before (processes after Performance, thread counts on Details) would
+    /// A page that shows more than the one before (processes after Performance, thread counts on Details, clock speeds on
+    /// Performance) would
     /// otherwise wait for the next tick for it, up to 4 s at Low. So sampling starts again right away; meanwhile the
     /// page shows the snapshot it has, unless that one has no processes to list.
     ///
-    /// Paused holds the numbers across pages: a snapshot with processes is never replaced, and Threads stays blank
-    /// if it was not read. Only without one does Paused sample, once, as at launch.
+    /// Paused holds the numbers across pages: a snapshot with processes is never replaced, nor any by Performance, and
+    /// Threads and the clock speeds stay blank if they were not read. Only without one does Paused sample, once, as at launch.
     func show(_ page: Page, threadCounts: Bool) {
         let needs = page.needs(threadCounts: threadCounts)
         guard needs != self.needs else { return }
         let gainsProcesses = needs.processes && !self.needs.processes
         let gainsThreadCounts = needs.threadCounts && !self.needs.threadCounts
+        // Speeds and rates need two readings.
+        let gainsDevices = needs.devices && !self.needs.devices
         self.needs = needs
         configureSampler { await $0.setNeeds(needs) }
-        guard gainsProcesses || gainsThreadCounts else { return }
-        if speed == .paused, snapshot?.processes.isEmpty == false { return }
+        guard gainsProcesses || gainsThreadCounts || gainsDevices else { return }
+        if speed == .paused {
+            let holds = gainsProcesses || gainsThreadCounts ? snapshot?.processes.isEmpty == false : snapshot != nil
+            if holds { return }
+        }
         stop()
         awaitingData = true
         if gainsProcesses {
@@ -95,7 +103,7 @@ final class LiveModel {
 
     /// The window reports when it starts or stops being visible.
     func setVisible(_ visible: Bool) {
-        self.visible = visible
+        if self.visible != visible { self.visible = visible }
         update()
     }
 
@@ -135,6 +143,10 @@ final class LiveModel {
                         // Cancelled while waiting for the main thread: the page now needs another snapshot.
                         guard let self, !Task.isCancelled else { return false }
                         self.published = snapshot
+                        // Paused holds the graphs still: a list opened meanwhile takes one sample of its own.
+                        if self.speed != .paused || self.history.points.isEmpty {
+                            self.history.append(snapshot, updateInterval: self.speed.interval ?? .seconds(1))
+                        }
                         self.awaitingData = false
                         return self.speed != .paused
                     }
@@ -223,7 +235,8 @@ enum Page: String, CaseIterable, Identifiable {
         switch self {
         case .processes: SamplingNeeds(processes: true, threadCounts: false, coalitions: .all)
         case .details: SamplingNeeds(processes: true, threadCounts: threadCounts, coalitions: .all)
-        case .performance, .startupApps: .systemOnly
+        case .performance: .performance
+        case .startupApps: .systemOnly
         }
     }
 }

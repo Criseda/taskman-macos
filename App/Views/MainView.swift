@@ -53,7 +53,9 @@ struct PageView: View {
                     threadsShown = shown
                     model.show(.details, threadCounts: shown)
                 })
-        case .performance, .startupApps:
+        case .performance:
+            PerformancePage(model: model, window: window)
+        case .startupApps:
             ContentUnavailableView(
                 window.page.title, systemImage: window.page.symbol, description: Text("Not built yet.")
             )

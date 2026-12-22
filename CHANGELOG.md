@@ -24,6 +24,10 @@ Nothing released yet. Work towards v1.0.0 follows the tickets in
   helper (v1.1).
 - End Task and Force End, from the toolbar, a row's menu and the keys (⌫ and ⌘⌫). An app's helpers end with it, and
   TaskMan asks first when that would also end a program of yours, such as a dev server started in Terminal.
+- Performance page: live graphs of the last 60 seconds for CPU, memory, each disk and each network connection. CPU shows
+  the chip's name, the clock speed and caches of each core type, up time, and process and thread counts; right-click the
+  graph for one graph per core. Disks show their name, type, capacity, free space and response time, and appear when you
+  plug them in. Networks show their link speed and addresses. Memory shows its breakdown, pressure and swap.
 - Ctrl+Shift+Esc opens TaskMan from any app, if you turn it on: TaskMan asks once, and Settings (⌘,) changes it. It then
   stays in the menu bar when you close its window, and measures nothing until you open it.
 - Settings → Open at login.

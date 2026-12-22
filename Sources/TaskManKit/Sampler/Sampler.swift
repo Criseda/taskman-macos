@@ -69,7 +69,8 @@ public actor Sampler {
             }
         }
         let snapshot = Snapshot(
-            timeNanos: time, processes: samples, coalitionUsage: usage, system: systemSampler.sample(),
+            timeNanos: time, processes: samples, coalitionUsage: usage,
+            system: systemSampler.sample(devices: needs.devices),
             previous: previous)
         previous = snapshot
         return snapshot
@@ -161,15 +162,21 @@ public struct SamplingNeeds: Sendable, Equatable {
     /// Thread counts, an extra call per process: only while the Threads column is shown.
     public var threadCounts: Bool
     public var coalitions: Coalitions
+    /// What only the Performance page shows: how fast the cores run (about 1 ms a pass) and the space on the disks.
+    public var devices: Bool
 
-    public init(processes: Bool, threadCounts: Bool, coalitions: Coalitions) {
+    public init(processes: Bool, threadCounts: Bool, coalitions: Coalitions, devices: Bool = false) {
         self.processes = processes
         self.threadCounts = threadCounts
         self.coalitions = coalitions
+        self.devices = devices
     }
 
-    /// Everything: the default, and what budget P5 measures.
+    /// Every process number: the default, and what budget P5 measures.
     public static let everything = SamplingNeeds(processes: true, threadCounts: true, coalitions: .all)
-    /// Only the system numbers, for the Performance page.
+    /// Only the system numbers.
     public static let systemOnly = SamplingNeeds(processes: false, threadCounts: false, coalitions: .none)
+    /// For the Performance page.
+    public static let performance = SamplingNeeds(
+        processes: false, threadCounts: false, coalitions: .none, devices: true)
 }
