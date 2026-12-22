@@ -203,6 +203,7 @@ which lets other processes attach to TaskMan. The benches measure the plain buil
   - **An app's main process**, as a row inside its expanded group, stands for the whole app (`EndRequest.row`).
   - **Quitting:** TaskMan quits only once running commands are done (`applicationShouldTerminate`), and never calls `NSApp.terminate` from a main-actor task: a waiting quit would block the tasks it waits for.
 - **Hotkey:** Carbon `RegisterEventHotKey`, `kVK_Escape` (0x35) with `controlKey | shiftKey`. Needs no Accessibility permission. When the last window closes and the hotkey is on, the app delegate switches to `NSApp.setActivationPolicy(.accessory)`.
+  When another app holds the keys exclusively, a shared registration returns `noErr` but is never called, so `HotKey` first tries an exclusive one, which is refused (`eventHotKeyExistsErr`), and lets it go again.
   A process that posts a key event (`taskman-bench post-hotkey`) must stay alive for a moment: events of one that exits at once never arrive.
 - **Space-saving malloc:** `Info.plist` sets `MallocSpaceEfficient=1` through `LSEnvironment`. Three alternating launches a side (2026-12-22, macOS 27.3): 31.2–31.6 MiB against 42.5 MiB with the window closed, 1.79–1.90 % CPU against 1.62–1.70 %, launch and hotkey times within their spread.
   Apple does not document the variable, and only launches through Launch Services get it: an executable started directly from a shell uses more memory.

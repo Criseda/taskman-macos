@@ -14,9 +14,10 @@ final class HotKey {
         self.pressed = pressed
     }
 
-    /// Returns false when macOS refuses, for example because another app has claimed the keys for itself.
+    /// Returns false when another app has claimed the keys for itself, or macOS refuses.
     func register() -> Bool {
         guard key == nil else { return true }
+        guard !Self.isClaimed else { return false }
         var event = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
         let installed = InstallEventHandler(
             GetApplicationEventTarget(),
@@ -29,11 +30,27 @@ final class HotKey {
                 return noErr
             }, 1, &event, Unmanaged.passUnretained(self).toOpaque(), &handler)
         guard installed == noErr else { return false }
+        guard Self.register(&key, options: 0) == noErr else {
+            unregister()
+            return false
+        }
+        return true
+    }
+
+    /// Whether another app holds the keys exclusively. A shared registration then succeeds but is never called; only an
+    /// exclusive one is refused (tested 2026-12-22, macOS 27.3). TaskMan does not keep the exclusive one: that would
+    /// silence other apps in the same way.
+    private static var isClaimed: Bool {
+        var trial: EventHotKeyRef?
+        let status = register(&trial, options: OptionBits(kEventHotKeyExclusive))
+        if let trial { UnregisterEventHotKey(trial) }
+        return status == OSStatus(eventHotKeyExistsErr)
+    }
+
+    private static func register(_ key: inout EventHotKeyRef?, options: OptionBits) -> OSStatus {
         let id = EventHotKeyID(signature: 0x544B_4D4E, id: 1)  // 'TKMN'
-        let status = RegisterEventHotKey(
-            UInt32(kVK_Escape), UInt32(controlKey | shiftKey), id, GetApplicationEventTarget(), 0, &key)
-        if status != noErr { unregister() }
-        return status == noErr
+        return RegisterEventHotKey(
+            UInt32(kVK_Escape), UInt32(controlKey | shiftKey), id, GetApplicationEventTarget(), options, &key)
     }
 
     /// Call before letting go of this object: the handler points to it.

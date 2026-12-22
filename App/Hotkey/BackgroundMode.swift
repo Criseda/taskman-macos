@@ -50,7 +50,7 @@ final class BackgroundMode {
         guard !isOn else { return }
         let hotKey = HotKey(pressed: show)
         guard hotKey.register() else {
-            problem = "macOS did not accept Ctrl+Shift+Esc. Another app may be using it."
+            problem = "Ctrl+Shift+Esc is not available. Another app may be using it."
             return
         }
         problem = nil
