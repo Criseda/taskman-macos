@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import Darwin
 
 /// Owns all sampling (processes, coalitions, the system), off the main thread. Produces one immutable `Snapshot` per tick, only while
 /// someone is iterating `snapshots()`: when the window closes and the UI stops iterating, nothing runs.
@@ -10,11 +9,13 @@ public actor Sampler {
     public private(set) var needs: SamplingNeeds
     /// Whether the last pass read processes. After a pass without them, the next one starts their cache afresh.
     private var processesRead = false
+    private let clock: any SamplerClock
     private let processSampler = ProcessSampler()
     private let coalitionReader = CoalitionReader()
     private let systemSampler = SystemSampler()
     private var previous: Snapshot?
-    private var loop: Task<Void, Never>?
+    /// The current stream's tick loop. Readable for tests, which wait for its end.
+    private(set) var loop: Task<Void, Never>?
     /// Counts started streams, so a replaced stream's cleanup leaves the new one's state alone.
     private var generation = 0
     /// True while the tick loop runs. For tests.
@@ -22,8 +23,14 @@ public actor Sampler {
 
     /// - needs: what the first passes read, so a caller need not wait for `setNeeds` before the first snapshot.
     public init(interval: Duration = .seconds(1), needs: SamplingNeeds = .everything) {
+        self.init(interval: interval, needs: needs, clock: MachClock())
+    }
+
+    /// For tests, which pass a clock of their own.
+    init(interval: Duration = .seconds(1), needs: SamplingNeeds = .everything, clock: any SamplerClock) {
         self.interval = interval
         self.needs = needs
+        self.clock = clock
     }
 
     /// Whether coalition totals passed the startup layout check. When false, `Snapshot.coalitions` is empty.
@@ -45,7 +52,7 @@ public actor Sampler {
 
     /// Takes one pass now. Rates are relative to the previous snapshot this sampler made.
     public func snapshot() -> Snapshot {
-        let time = MachTime.nanos(fromTicks: mach_continuous_time())
+        let time = clock.nowNanos
         var samples: [ProcessSample] = []
         if needs.processes {
             // Pids freed while processes were not read may have been reused.
@@ -90,13 +97,13 @@ public actor Sampler {
         repeat {
             previous = nil
             processSampler.forgetProcesses()
-            let start = (ContinuousClock.now, SuspendingClock.now)
+            let start = (now: clock.now, awake: clock.awake)
             _ = snapshot()
-            try await Task.sleep(for: Self.warmUp)
+            try await clock.sleep(until: clock.now + Self.warmUp, tolerance: nil)
             // A new stream may have started, and taken its own baseline, while this one slept.
             try Task.checkCancellation()
-            // The suspending clock stops while the Mac sleeps: if it slept just now, the baseline is from before.
-            asleep = (ContinuousClock.now - start.0) - (SuspendingClock.now - start.1)
+            // `awake` stops while the Mac sleeps: if it slept just now, the baseline is from before.
+            asleep = (clock.now - start.now) - (clock.awake - start.awake)
         } while asleep > Self.warmUp
     }
 
@@ -109,7 +116,6 @@ public actor Sampler {
                 previous = nil
             }
         }
-        let clock = ContinuousClock()
         do {
             try await startFresh()
             var next = clock.now
@@ -121,7 +127,7 @@ public actor Sampler {
                 // After sleep or a long stall, skip the missed ticks instead of running them back to back.
                 if next < clock.now { next = clock.now + interval }
                 // The tolerance lets macOS coalesce the wake-up with others; rates use the measured interval.
-                try await Task.sleep(until: next, tolerance: interval / 10, clock: clock)
+                try await clock.sleep(until: next, tolerance: interval / 10)
                 try Task.checkCancellation()
             }
         } catch {
