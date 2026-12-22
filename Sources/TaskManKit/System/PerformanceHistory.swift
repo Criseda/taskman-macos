@@ -19,8 +19,11 @@ public struct PerformancePoint: Sendable, Equatable {
 /// The graphs' last 60 seconds, in a buffer of fixed size.
 public struct PerformanceHistory: Sendable {
     public static let spanNanos: UInt64 = 60_000_000_000
-    /// 60 s at the fastest update speed (High, 0.5 s), and the points just outside both edges of the graph.
-    static let capacity = 123
+    /// The parts a dashed line is drawn in, so its dashes stay where they are while the graph moves.
+    static let dashPartNanos: UInt64 = 15_000_000_000
+    /// 60 s at the fastest update speed (High, 0.5 s), the part that is leaving the graph, and the points just outside
+    /// both edges.
+    static let capacity = 155
     /// Shorter breaks are drawn through: opening another page restarts the sampler, which takes about 0.2 s.
     static let longestBreakNanos: UInt64 = 1_000_000_000
 
@@ -47,19 +50,21 @@ public struct PerformanceHistory: Sendable {
                 networkSentBytesPerSecond: rates.networkSentBytesPerSecond))
     }
 
-    /// The points of the 60 s that end at `edge`, in unbroken runs. Each run includes the nearest point outside the
-    /// graph on either side, so its line reaches the edges.
-    public func runs(endingAt edge: UInt64) -> [[PerformancePoint]] {
-        let start = edge > Self.spanNanos ? edge - Self.spanNanos : 0
+    public static func dashPart(_ timeNanos: UInt64) -> UInt64 { timeNanos / dashPartNanos }
+
+    /// The points of the 60 s before `edge`, and those up to `end`, in unbroken runs. They start at the point before
+    /// the first dash part in the graph and end with the first one at or after `end`, so lines reach both edges.
+    public func runs(from edge: UInt64, to end: UInt64) -> [[PerformancePoint]] {
+        let start = Self.dashPart(edge > Self.spanNanos ? edge - Self.spanNanos : 0) * Self.dashPartNanos
         let first = points.lastIndex { $0.timeNanos <= start } ?? 0
         var runs: [[PerformancePoint]] = []
         for point in points[first...] {
             if point.continues, !runs.isEmpty {
                 runs[runs.count - 1].append(point)
-            } else if point.timeNanos <= edge {
+            } else if point.timeNanos <= end {
                 runs.append([point])
             }
-            if point.timeNanos >= edge { break }
+            if point.timeNanos >= end { break }
         }
         return runs
     }

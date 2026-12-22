@@ -53,13 +53,14 @@ struct PerformanceTests {
         #expect(history.points.count == 1)
     }
 
-    @Test("runs reach one point past each edge")
+    @Test("runs start before the first dash part in the graph, and reach one point past the end")
     func edges() {
         var history = PerformanceHistory()
         for i in 0...100 { history.append(snapshot(Double(i), interval: 1)) }
-        let runs = seconds(history.runs(endingAt: UInt64(1_099.5 * 1e9)))
+        let end = UInt64(1_099.5 * 1e9)
+        let runs = seconds(history.runs(from: end, to: end))
         #expect(runs.count == 1)
-        #expect(runs.first?.first == 39 && runs.first?.last == 100)
+        #expect(runs.first?.first == 35 && runs.first?.last == 100, "1,035 s is a multiple of 15")
     }
 
     @Test("time without sampling is a gap; a page change is not")
@@ -69,9 +70,14 @@ struct PerformanceTests {
         history.append(snapshot(3.4, interval: 0.15))  // the sampler restarted for another page
         history.append(snapshot(20, interval: 0.15))  // the window was closed
         history.append(snapshot(21, interval: 1))
-        #expect(seconds(history.runs(endingAt: 1_021 * Self.second)) == [[0, 1, 2, 3, 3.4], [20, 21]])
-        #expect(seconds(history.runs(endingAt: 1_010 * Self.second)) == [[0, 1, 2, 3, 3.4]], "a run past the edge")
-        #expect(seconds(history.runs(endingAt: 1_075 * Self.second)) == [[3.4], [20, 21]])
+        #expect(
+            seconds(history.runs(from: 1_020 * Self.second, to: 1_021 * Self.second)) == [
+                [0, 1, 2, 3, 3.4], [20, 21],
+            ])
+        #expect(
+            seconds(history.runs(from: 1_010 * Self.second, to: 1_010 * Self.second)) == [[0, 1, 2, 3, 3.4]],
+            "a run past the edge")
+        #expect(seconds(history.runs(from: 1_078 * Self.second, to: 1_078 * Self.second)) == [[3.4], [20, 21]])
     }
 
     @Test(

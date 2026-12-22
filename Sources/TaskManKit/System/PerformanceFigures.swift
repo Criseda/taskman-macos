@@ -43,9 +43,9 @@ public enum PerformanceFigures {
             }
                 ?? unknown
         case .disk:
-            "R \(rate(s.systemRates?.diskReadBytesPerSecond))  W \(rate(s.systemRates?.diskWriteBytesPerSecond))"
+            "R \(rate(s.systemRates?.diskReadBytesPerSecond))\nW \(rate(s.systemRates?.diskWriteBytesPerSecond))"
         case .network:
-            "S \(rate(s.systemRates?.networkSentBytesPerSecond))  R \(rate(s.systemRates?.networkReceivedBytesPerSecond))"
+            "S \(rate(s.systemRates?.networkSentBytesPerSecond))\nR \(rate(s.systemRates?.networkReceivedBytesPerSecond))"
         }
     }
 

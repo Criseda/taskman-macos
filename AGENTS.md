@@ -26,7 +26,7 @@ taskman-macos/
 │   ├── Model/                  # LiveModel (snapshots, running apps) and WindowModel (page, search)
 │   ├── Views/                  # SwiftUI views: the sidebar and the pages (MainView); later Settings
 │   ├── Tables/                 # NSTableView and NSOutlineView wrappers (NSViewRepresentable)
-│   ├── Graphs/                 # (ticket 7) Canvas-based graphs and sparklines
+│   ├── Graphs/                 # the Performance page's graphs: Core Animation lines, colours, scales
 │   ├── SettingsWindow.swift    # Settings (⌘,): the hotkey and Open at login
 │   ├── Hotkey/                 # the Carbon hotkey, BackgroundMode, the menu-bar item, Open at login
 │   └── Updates/                # (ticket 11) Sparkle integration + Homebrew detection
@@ -38,7 +38,7 @@ taskman-macos/
 │   │   ├── Grouping/           # process → app grouping
 │   │   ├── Startup/            # (ticket 9) launchd plist listing
 │   │   ├── Control/            # ending tasks: what a row covers, the same-process check, signals
-│   │   ├── Util/               # time conversion, BenchClock, BackgroundLookup; RingBuffer to come with the graphs (ticket 7)
+│   │   ├── Util/               # time conversion, BenchClock, BackgroundLookup, RingBuffer, HotkeySetting
 │   │   └── PrivateAPI.swift    # the ONLY place private symbols are declared
 │   └── taskman-bench/          # CLI: sampler cost (P5, `--json`), coalition totals, the P7 hotkey poster
 ├── Tests/TaskManKitTests/      # unit tests + Fixtures/ (process-tree JSON)
@@ -140,10 +140,10 @@ which lets other processes attach to TaskMan. The benches measure the plain buil
 - Every snapshot the UI gets **has rates**, so CPU and disk never appear after memory: a stream starts with a baseline pass that is not shown, and its first snapshot follows 150 ms later (`Sampler.warmUp`). Before the first frame at launch, this costs P6 nothing.
 - The sampler **stops completely** when no window is visible. Nothing runs on a timer in the background.
 - `Sampler` reads the time and sleeps only through its `SamplerClock`: `MachClock` in the app, `ManualClock` in tests.
-- History lives in fixed-capacity `RingBuffer`s (60 samples). Nothing grows without bound.
+- History lives in a fixed-capacity `RingBuffer` (`PerformanceHistory`: 60 s at High, 155 points). Nothing grows without bound. `LiveModel` adds to it on every page, so the graphs are full when Performance opens; time without sampling is a gap in the line.
 - Process lists use `NSTableView` (Details, diffed by PID) and `NSOutlineView` (Processes, diffed by section, group and member): reload only changed rows, preserve selection and scroll position.
-- Small graphs are drawn in one `Canvas` inside `TimelineView(.animation)`, interpolating between the last two samples. Use Swift Charts only for the large Performance graphs, and only if it stays within budget.
-  Ticket 7 measures the redraw cost. If it threatens P3, cap the redraw rate (for example `.animation(minimumInterval: 1.0 / 30)`) and animate only while the window is visible and key.
+- Graphs are Core Animation layers (`GraphLines`): the line is drawn once per sample, and an animation scrolls it until the next one, one update interval behind the clock. Reduce Motion and Paused hold it still.
+  Not a `Canvas` in a `TimelineView`, as planned before ticket 7. On the Performance page (2026-12-22, one 20 s run each, in a test build where the Processes page used 3.9–4.0 %): Canvas, redrawn once per pixel of movement, 19.1 % CPU and 149 MB; Canvas redrawn once a second, 3.6 % and 146 MB; layers, 3.6 % and 29 MB.
 - `TaskManKit` must not import SwiftUI or AppKit (Foundation, Darwin and IOKit only), so it stays testable and benchmarkable on its own.
 - Ending a task never blocks the UI. Show errors inline.
 - **App shell (decision D3, revised by the maintainer on 2026-12-20):** a plain AppKit application (`main.swift`) whose `AppDelegate` owns the window, the menus, the hotkey and the activation policy. SwiftUI draws the sidebar and the pages, hosted in the window; tables are `NSTableView` and `NSOutlineView` through `NSViewRepresentable`.
@@ -299,6 +299,7 @@ Publisher reads code signatures with the Security framework, which `TaskManKit` 
 - **Ticket 5:** done. The Processes tab, which becomes the Details page in ticket 6 (SPEC 4.0): an `NSTableView` over `ProcessListing` (`Sources/TaskManKit/Processes/ProcessList.swift`), flat or as a tree (View menu), with search above the table. Sampling starts at launch and stops while the window cannot be seen. Each tick re-sorts in about 0.2 ms and redraws only the visible cells whose text changed. P3, P4 and P6 are judged from here on.
 - **Ticket 6:** done. The window follows SPEC 4.0, in the AppKit shell above: sidebar pages (Performance and Startup apps are placeholders until tickets 7 and 9), the search in the title bar, ⌘1–⌘4 and Ctrl+Tab, Update Speed, Always on Top, type-select, ←/→ and a row menu. The Processes page is an `NSOutlineView` over `Grouping` and `GroupListing` (`Sources/TaskManKit/Grouping/GroupList.swift`): coalition totals for a group whose coalition is its alone, the heat map in the accent colour, the machine's totals in the headers. CPU is a share of the whole machine on both pages. The running apps are read off the main thread (`LiveModel`), and grouping runs again only when the processes or the apps change. P3 is measured on the Processes page, which reads coalition totals but no thread counts.
 - **Ticket 8:** done for the 0.1 preview. `TaskEnder` ends processes and groups safely (issue #19's rules); `EndTasks` (`App/EndTasks.swift`) runs it from the toolbar, the row menus and the keys, with the sheet and a notice under the list. End Process Tree, Restart and Run New Task come after the 0.1 preview.
+- **Ticket 7:** done for the 0.1 preview: the four graphs with their figures (`App/Views/PerformancePage.swift`, `App/Graphs`, `Sources/TaskManKit/System/PerformanceHistory.swift` and `PerformanceFigures.swift`). Logical Processors, Summary View and Copy come after the preview.
 - **Ticket 10:** `BackgroundMode` (`App/Hotkey`) turns the hotkey, the menu-bar item and staying open without a window on and off together: the first launch asks, Settings changes it. The closed window is kept, not freed, so the hotkey shows it at once (issue #20); the maintainer raised P2 from 30 to 35 MB for that and approved the space-saving malloc setting (2026-12-22, 31.2 MiB measured). Opened by macOS at login with the hotkey on, TaskMan makes no window until it is asked for.
 - **Ticket 12:** done. `make bench` writes `bench.json`. P3, P4, P5, P6 and P10 are judged (CI checks P10). P1, P2 and P7 are judged since ticket 10.
 - **Ticket 13:** built for the 0.1 preview, not used yet: `scripts/release.sh`, the Release workflow and the cask, which a test install from a local zip checked. Tagging v0.1.0 waits for tickets 7 and 10. The appcast comes with ticket 11.
