@@ -33,7 +33,8 @@ Nothing released yet. Work towards v1.0.0 follows the tickets in
   stays in the menu bar when you close its window, and measures nothing until you open it.
 - Settings → Open at login.
 - Search by name, PID or bundle ID as you type (⌘F).
-- Tree view: View → Show Processes as Tree (⌥⌘T) nests each process under its parent.
+- Tree view: View → Show Processes as Tree (⌥⌘T) nests each process under its parent, with the system's own triangles,
+  keys (←, →; ⌥ for everything under a row) and VoiceOver levels.
 
 ### Fixed
 
