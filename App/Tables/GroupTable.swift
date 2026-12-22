@@ -284,6 +284,9 @@ final class GroupTableCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineV
             table.reloadData()
             return true
         }
+        // `beginUpdates` rebuilds the header's views even when nothing follows it, and AppKit keeps some memory of
+        // each: about 4 key-value dependencies a tick (`malloc_history`, 2026-12-22, macOS 27.3).
+        guard old != tree else { return false }
         NSAnimationContext.beginGrouping()
         NSAnimationContext.current.duration = 0
         defer { NSAnimationContext.endGrouping() }
