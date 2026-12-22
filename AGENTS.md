@@ -15,6 +15,7 @@ taskman-macos/
 ├── Package.swift               # Swift package at the root: TaskManKit, taskman-bench, tests
 ├── TaskMan.xcodeproj           # the app target; links TaskManKit from the root package
 │                               # App/ is a folder-synchronised group: new files need no project edit
+├── Info.plist                  # only the keys Xcode cannot generate: LSEnvironment (space-saving malloc, budget P2)
 ├── App/                        # the macOS app target (UI only)
 │   ├── main.swift              # entry point: a plain AppKit application
 │   ├── AppDelegate.swift       # window control, hotkey handling, activation policy
@@ -26,7 +27,8 @@ taskman-macos/
 │   ├── Views/                  # SwiftUI views: the sidebar and the pages (MainView); later Settings
 │   ├── Tables/                 # NSTableView and NSOutlineView wrappers (NSViewRepresentable)
 │   ├── Graphs/                 # (ticket 7) Canvas-based graphs and sparklines
-│   ├── Hotkey/                 # (ticket 10) Carbon RegisterEventHotKey wrapper
+│   ├── SettingsWindow.swift    # Settings (⌘,): the hotkey and Open at login
+│   ├── Hotkey/                 # the Carbon hotkey, BackgroundMode, the menu-bar item, Open at login
 │   └── Updates/                # (ticket 11) Sparkle integration + Homebrew detection
 ├── Sources/
 │   ├── TaskManKit/             # all system data, no UI
@@ -58,7 +60,7 @@ taskman-macos/
 | Core unit tests | `make test` (`swift test`) | works |
 | Sampler benchmark (P5) | `swift run -c release taskman-bench --json` | works |
 | P5 at the app's 1 s rhythm (information only; P3 budgets this cost) | `make bench-1hz` | works |
-| All budgets | `make bench` (`scripts/bench.sh`, about 5 minutes) → writes `bench.json` and `bench/history/<commit>.json`, exits non-zero on any miss; `scripts/bench.sh P6 P3 P4` runs only the budgets named | works; P1, P2, P7 pending until ticket 10 |
+| All budgets | `make bench` (`scripts/bench.sh`, about 5 minutes) → writes `bench.json` and `bench/history/<commit>.json`, exits non-zero on any miss; `scripts/bench.sh P6 P3 P4` runs only the budgets named | works |
 | Lint | `make lint` (`swift format lint --strict --recursive App Sources Tests Package.swift`, settings in `.swift-format`: 4-space indent, 120 columns); `make format` fixes most findings | works |
 | Release build | `make release VERSION=x.y.z` (`scripts/release.sh`) → `dist/`: the zip, its debug symbols and the notes; publishes nothing | works |
 
@@ -77,7 +79,7 @@ taskman-macos/
 - P6 and P7 give the median as `value` and the slowest of the 5 runs as `max`. P6 also records both of its possible ends, `firstFrame` and `firstData`, each as `{median, max}`; `firstData` is null while the app renders no data.
 - P3 and P4 give the median of their launches as `value`, with `min`, `max` and `runs` (each launch's value, in order). P2 gives the median of 5 `phys_footprint` readings, 2 s apart, with their spread as `min` and `max`.
 - `"pass": null` with `"baseline": true` and a `reason`: P3, P4 and P6 of a build that renders no data (`BenchMode.rendersData` is false). Recorded, not judged; a baseline over its budget is still a miss. The app renders data, so all three are judged.
-- `pending` lists budgets the app cannot be measured on yet, with the reason, and is left out when empty. Only the budgets in `ALLOWED_PENDING` (`scripts/bench.sh`: P1, P2, P7) may be pending. Any other pending budget fails the run, and so does a listed budget that gets measured, so ticket 10 must empty the list. SPEC §8: v1 cannot ship with any budget pending.
+- `pending` lists budgets the app cannot be measured on yet, with the reason, and is left out when empty. Only the budgets in `ALLOWED_PENDING` (`scripts/bench.sh`; empty since ticket 10) may be pending. Any other pending budget fails the run, and so does a listed budget that gets measured. SPEC §8: v1 cannot ship with any budget pending.
 
 A measurement that ran but found no value (for example, no window appeared) is a result with `"value": null, "pass": false` and a `reason`.
 
@@ -144,7 +146,7 @@ which lets other processes attach to TaskMan. The benches measure the plain buil
   Ticket 7 measures the redraw cost. If it threatens P3, cap the redraw rate (for example `.animation(minimumInterval: 1.0 / 30)`) and animate only while the window is visible and key.
 - `TaskManKit` must not import SwiftUI or AppKit (Foundation, Darwin and IOKit only), so it stays testable and benchmarkable on its own.
 - Ending a task never blocks the UI. Show errors inline.
-- **App shell (decision D3, revised by the maintainer on 2026-12-20):** a plain AppKit application (`main.swift`) whose `AppDelegate` owns the window, the menus, and from ticket 10 the hotkey and the activation policy. SwiftUI draws the sidebar and the pages, hosted in the window; tables are `NSTableView` and `NSOutlineView` through `NSViewRepresentable`.
+- **App shell (decision D3, revised by the maintainer on 2026-12-20):** a plain AppKit application (`main.swift`) whose `AppDelegate` owns the window, the menus, the hotkey and the activation policy. SwiftUI draws the sidebar and the pages, hosted in the window; tables are `NSTableView` and `NSOutlineView` through `NSViewRepresentable`.
   The window is built as Apple's own apps build theirs (Notes, Finder): an `NSSplitViewController` with a sidebar item (the system's sidebar material and its Hide Sidebar button and ⌃⌘S) and a unified `NSToolbar` with the standard `NSSearchToolbarItem` in the middle. A hand-drawn title bar hid its own controls under the system's title-bar views, and SwiftUI's `NavigationSplitView` with `.searchable` cost about 25 ms more at launch than this.
   The menu bar is built in AppKit (`MainMenu`) once the window's first frame is on screen: SwiftUI's `Commands` built it before the window, about 20 ms. The default window is 960×640.
   Measured on 2026-12-20 (P6, `scripts/bench.sh`): 317 ms with the grouped Processes page, against 294 ms for ticket 5's window. In an earlier build of this shell, the toolbar cost about 20 ms and the standard search item about 25 ms; a plain search field saved 12 ms but did not look or shrink like Apple's, and the maintainer chose the standard one.
@@ -200,7 +202,11 @@ which lets other processes attach to TaskMan. The benches measure the plain buil
   - **Never in a group:** `kernel_task`, `launchd` and TaskMan. If a group's leader belongs to another user, nothing in the group is ended, also once that leader has exited.
   - **An app's main process**, as a row inside its expanded group, stands for the whole app (`EndRequest.row`).
   - **Quitting:** TaskMan quits only once running commands are done (`applicationShouldTerminate`), and never calls `NSApp.terminate` from a main-actor task: a waiting quit would block the tasks it waits for.
-- **Hotkey:** Carbon `RegisterEventHotKey`, `kVK_Escape` (0x35) with `controlKey | shiftKey`. Needs no Accessibility permission. When the window closes and the hotkey is on, the app delegate switches to `NSApp.setActivationPolicy(.accessory)`.
+- **Hotkey:** Carbon `RegisterEventHotKey`, `kVK_Escape` (0x35) with `controlKey | shiftKey`. Needs no Accessibility permission. When the last window closes and the hotkey is on, the app delegate switches to `NSApp.setActivationPolicy(.accessory)`.
+  When another app holds the keys exclusively, a shared registration returns `noErr` but is never called, so `HotKey` first tries an exclusive one, which is refused (`eventHotKeyExistsErr`), and lets it go again.
+  A process that posts a key event (`taskman-bench post-hotkey`) must stay alive for a moment: events of one that exits at once never arrive.
+- **Space-saving malloc:** `Info.plist` sets `MallocSpaceEfficient=1` through `LSEnvironment`. Three alternating launches a side (2026-12-22, macOS 27.3): 31.2–31.6 MiB against 42.5 MiB with the window closed, 1.79–1.90 % CPU against 1.62–1.70 %, launch and hotkey times within their spread.
+  Apple does not document the variable, and only launches through Launch Services get it: an executable started directly from a shell uses more memory.
 - **Startup list:** read plists from the three launchd folders with `PropertyListSerialization`. Don't shell out to `launchctl` or `sfltool` (slow, and some need admin).
 - **Homebrew detection:** check whether `/opt/homebrew/Caskroom/taskman` exists.
 
@@ -213,7 +219,7 @@ which lets other processes attach to TaskMan. The benches measure the plain buil
   P3 and P4 come from 3 launches, after one untimed launch unless P6 ran: P3 over each launch's first 60 s, P4 right after as the median of 5 `phys_footprint` readings from `footprint <pid>`, 2 s apart; each budget's value is the median of the launches. Several launches, not a longer window: on 2026-12-19 a 60 s average moved by about 0.04–0.08 points within a run, against about 0.23 points between launches of one build, so one 5-minute launch was less certain than three 60 s ones. Memory was flat from 60 s to 300 s; growth is P9's.
   P1, P2 and P7 run in the last launch: P2 is read 70 s after the window closed, whether or not P1 runs.
   The app marks its window non-restorable (`AppDelegate`): otherwise AppKit snapshots the window whenever the app loses focus, and the freed 8.5 MiB buffer stays in the footprint, so P4 read about 20 or 29 MiB depending on whether anything took focus during the run.
-  Then it sends SIGUSR1, on which the app in bench mode closes its window, and repeats for the background numbers (P1, P2). Until ticket 10 the app quits when its window closes, so P1 and P2 are pending.
+  Then it sends SIGUSR1, on which the app in bench mode closes its window, and repeats for the background numbers (P1, P2). In bench mode the hotkey is on, whatever the saved choice, so the app stays.
   The script checks that the PID it measures is this build's TaskMan.
 - **P6, P7:** with `TASKMAN_BENCH=1` the app writes signposts as JSON lines to stdout (`App/BenchMode.swift`), and the script collects them.
   P6 runs over 5 launches, after one untimed launch, from `launch` (the process's creation, from the kernel) to `firstData` (the first frame that shows a snapshot, committed and on screen): median, with the max alongside. `firstFrame` (the window's first frame) is recorded too.
@@ -293,7 +299,8 @@ Publisher reads code signatures with the Security framework, which `TaskManKit` 
 - **Ticket 5:** done. The Processes tab, which becomes the Details page in ticket 6 (SPEC 4.0): an `NSTableView` over `ProcessListing` (`Sources/TaskManKit/Processes/ProcessList.swift`), flat or as a tree (View menu), with search above the table. Sampling starts at launch and stops while the window cannot be seen. Each tick re-sorts in about 0.2 ms and redraws only the visible cells whose text changed. P3, P4 and P6 are judged from here on.
 - **Ticket 6:** done. The window follows SPEC 4.0, in the AppKit shell above: sidebar pages (Performance and Startup apps are placeholders until tickets 7 and 9), the search in the title bar, ⌘1–⌘4 and Ctrl+Tab, Update Speed, Always on Top, type-select, ←/→ and a row menu. The Processes page is an `NSOutlineView` over `Grouping` and `GroupListing` (`Sources/TaskManKit/Grouping/GroupList.swift`): coalition totals for a group whose coalition is its alone, the heat map in the accent colour, the machine's totals in the headers. CPU is a share of the whole machine on both pages. The running apps are read off the main thread (`LiveModel`), and grouping runs again only when the processes or the apps change. P3 is measured on the Processes page, which reads coalition totals but no thread counts.
 - **Ticket 8:** done for the 0.1 preview. `TaskEnder` ends processes and groups safely (issue #19's rules); `EndTasks` (`App/EndTasks.swift`) runs it from the toolbar, the row menus and the keys, with the sheet and a notice under the list. End Process Tree, Restart and Run New Task come after the 0.1 preview.
-- **Ticket 12:** done. `make bench` writes `bench.json`. P3, P4, P5, P6 and P10 are judged (CI checks P10). P1, P2 and P7 are scripted but pending until ticket 10, which runs them for the first time and empties `ALLOWED_PENDING`.
+- **Ticket 10:** `BackgroundMode` (`App/Hotkey`) turns the hotkey, the menu-bar item and staying open without a window on and off together: the first launch asks, Settings changes it. The closed window is kept, not freed, so the hotkey shows it at once (issue #20); the maintainer raised P2 from 30 to 35 MB for that and approved the space-saving malloc setting (2026-12-22, 31.2 MiB measured). Opened by macOS at login with the hotkey on, TaskMan makes no window until it is asked for.
+- **Ticket 12:** done. `make bench` writes `bench.json`. P3, P4, P5, P6 and P10 are judged (CI checks P10). P1, P2 and P7 are judged since ticket 10.
 - **Ticket 13:** built for the 0.1 preview, not used yet: `scripts/release.sh`, the Release workflow and the cask, which a test install from a local zip checked. Tagging v0.1.0 waits for tickets 7 and 10. The appcast comes with ticket 11.
 
 **Next, in order** (the maintainer's decision, 2026-12-21; it replaces the table's order):

@@ -44,6 +44,9 @@ Filled in as features land (Phases 1–5).
 | §4.5 | End task asks first when a group holds programs that are not the app's own; the app's helpers, updaters and editor extensions do not count | T | `OtherProgramsTests` over `Fixtures/*.json`, `EndRulesTests` "only End task on one Processes row …" | pass, 2026-12-21, M3 Pro, macOS 27.3 |
 | §4.5 | ⌫ does nothing just after typing a name | T | `EndRulesTests` "⌫ just after typing a name …" | pass, 2026-12-21, M3 Pro, macOS 27.3 |
 | §4.5 | The toolbar, row menu, keys, sheets and notice | M | "Ending tasks" below | partly, 2026-12-21, M3 Pro, macOS 27.3: steps 1–6 passed. 2026-12-22, driven from inside the app: steps 7, 9, 10 and 11 passed (TaskMan quit between 4 and 5 s after its window closed), and of step 8 the search field and the bar in light mode; the sheet in light mode and VoiceOver not run yet |
+| §4.6 | The hotkey is off until the user accepts; asked once; a login launch with it on opens no window | T | `HotkeySettingTests` | pass, 2026-12-22, M3 Pro, macOS 27.3 |
+| §4.6 | The hotkey needs no Accessibility permission, and shows the window | T (reference machine) | `scripts/bench.sh P7` | see the ticket 10 pull request |
+| §4.6, §4.7 | The question, closing to the background with sampling stopped, the hotkey, Settings, the menu-bar item, Open at login | M | "Hotkey and background" below | partly, 2026-12-22, driven from inside the app: steps 1–4, 6, 8 and 9 passed; step 5 not run yet; step 7 only with a simulated login launch |
 | §4.1 (D4) | Coalition memory matches Activity Monitor | M | "Coalitions vs Activity Monitor" below | not run yet |
 | §4.3 | Memory numbers match Activity Monitor's Memory tab | M | "System numbers vs Activity Monitor" below | not run yet |
 | §5 P2, P4 | The window keeps its size and position across launches, though it is not restorable (`AppDelegate`) | M | "Window frame" below | partly: a saved frame is restored at launch, 2026-12-18, M3 Pro, macOS 27.3; saving after a resize not run yet |
@@ -99,7 +102,7 @@ The window is marked non-restorable, which keeps AppKit's focus-loss snapshot ou
 6. Right-click a row outside the selection: that row is selected and its menu opens. Show in Finder reveals the app (Processes page) or the executable. Select several rows with ⌘-click: Show in Finder reveals them all.
 7. View → Update Speed: High updates twice a second, Low every 4 seconds, Paused stops the numbers changing, also when you switch between Processes and Details; quit and relaunch: the choice is kept. Back on Normal, the numbers change every second again.
 8. Window → Always on Top: the window stays above other apps' windows; quit and relaunch: still on.
-9. File → Close (⌘W) closes the window and quits (until ticket 10). The menus carry check marks for the current page, Update Speed, Show Processes as Tree (Details only) and Always on Top.
+9. File → Close (⌘W) closes the window, and quits unless the hotkey is on. The menus carry check marks for the current page, Update Speed, Show Processes as Tree (Details only) and Always on Top.
 10. VoiceOver (⌘F5): on the Processes page it reads the headers with their totals ("CPU, 12 %"), a group as "Safari (14)" with its level and whether it is expanded, and each cell's value; on the Details page each cell. Turn VoiceOver off with ⌘F5.
 
 ### Processes page (§4.1)
@@ -132,6 +135,20 @@ The window is marked non-restorable, which keeps AppKit's focus-loss snapshot ou
 9. Expand Terminal's group, select its main process and End Task: the same sheet as in step 2. Cancel.
 10. End Task on `loginwindow` (Processes page, macOS): the sheet warns that it can log you out. **Cancel.**
 11. End Task on Terminal, confirm, and close TaskMan's window at once: TaskMan quits by itself within about 5 s (Terminal is asking its own question), not at once and not never.
+
+### Hotkey and background (§4.6, §4.7)
+
+`defaults delete io.github.criseda.taskman hotkey`, then `make run`:
+
+1. A sheet asks "Open TaskMan with Ctrl+Shift+Esc?" while the list behind it updates. Not Now: closing the window quits TaskMan, and the next launch does not ask again. Delete the setting again, relaunch, and choose Turn On.
+2. Close the window: the Dock icon goes, the app used before is in front, and TaskMan's CPU time in Activity Monitor stops growing.
+3. Ctrl+Shift+Esc in another app: the window comes to the front with the keyboard focus on the list, and its numbers update. The same with the window minimised, and when it is open behind another app.
+4. TaskMan → Settings… (⌘,): with Settings open, closing the main window keeps the Dock icon; closing both removes it. Turn the shortcut off: the menu-bar item goes, and closing the window quits.
+5. The menu-bar item offers Show TaskMan or Hide TaskMan, and Quit TaskMan. It is readable on light and dark menu bars. VoiceOver reads it as "TaskMan".
+6. With the window closed, open TaskMan again from Finder or Spotlight: the window comes back; no second copy starts.
+7. Turn on Open at login, log out and in: TaskMan is in the menu bar without a window, and Ctrl+Shift+Esc opens it. With the shortcut off, its window opens at login. Turn it off again: TaskMan is gone from System Settings → General → Login Items.
+8. With another app holding Ctrl+Shift+Esc exclusively, choose Turn On in the first launch's question: Settings opens and says the keys are not available, and closing the window quits. Once the keys are free, the next launch has the hotkey.
+9. With Always on Top, Settings opens above the main window. Hide TaskMan, from the menu-bar item, while Force end asks: nothing is ended, and End task works when the window is back.
 
 ### Details page (§4.2)
 

@@ -195,6 +195,8 @@ if args.first == "post-hotkey" {
     down.post(tap: .cghidEventTap)
     up.post(tap: .cghidEventTap)
     print("{\"signpost\":\"hotkey\",\"t\":\(t)}")
+    // Events posted by a process that exits at once never arrive (seen 2026-12-22, macOS 27.3). `t` is from before.
+    usleep(50_000)
     exit(0)
 }
 

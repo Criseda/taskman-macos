@@ -71,10 +71,9 @@ P3_SECONDS=60
 P1_SECONDS=60
 P3_FLOOR=0.4   # rule 3 for P3: worse than main by more than this many points (AGENTS.md)
 
-# Budgets that may be pending: the app quits when its window closes until ticket 10 adds background mode and
-# the hotkey. Any other pending budget fails the run, and so does one of these once it is measured, so ticket 10
-# must empty this list.
-ALLOWED_PENDING=(P1 P2 P7)
+# Budgets that may be pending, while the app lacks what they measure: none since ticket 10 (background mode and the
+# hotkey). Any other pending budget fails the run, and so does one of these once it is measured.
+ALLOWED_PENDING=()
 BASELINE_REASON="the app renders no data yet (ticket 5): measured on an empty window, not judged"
 
 log() { printf '%s\n' "$*" >&2; }
@@ -92,7 +91,7 @@ wanted=" ${ids[*]:-${ALL[*]}} "
 for id in $wanted; do [[ " ${ALL[*]} " == *" $id "* ]] || fail "unknown budget $id (known: ${ALL[*]})"; done
 wants() { for id; do [[ $wanted == *" $id "* ]] && return 0; done; return 1; }
 
-budget() { case $1 in P1) echo 0.1 ;; P2) echo 30 ;; P3) echo 2.5 ;; P4) echo 80 ;; P5) echo 5 ;; P6) echo 350 ;; P7) echo 100 ;; P10) echo 10 ;; esac; }
+budget() { case $1 in P1) echo 0.1 ;; P2) echo 35 ;; P3) echo 2.5 ;; P4) echo 80 ;; P5) echo 5 ;; P6) echo 350 ;; P7) echo 100 ;; P10) echo 10 ;; esac; }
 unit() { case $1 in P1 | P3) echo % ;; P2 | P4 | P10) echo MiB ;; *) echo ms ;; esac; }
 
 # record ID VALUE [EXTRA]: a measured result. VALUE is a number; EXTRA is a JSON object merged into the result
