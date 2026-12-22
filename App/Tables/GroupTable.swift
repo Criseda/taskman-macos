@@ -58,6 +58,7 @@ struct GroupTable: NSViewRepresentable {
         table.menu = rowMenu
         coordinator.table = table
         ProcessIcons.shared.observe(coordinator) { [weak coordinator] in coordinator?.iconsChanged() }
+        BundleIDs.shared.lookup.observe(coordinator) { [weak coordinator] in coordinator?.bundleIDsArrived() }
         coordinator.updateTitles()
         coordinator.adoptSort(from: table)
 
@@ -127,7 +128,6 @@ final class GroupTableCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineV
     private var applyingSelection = false
     private var dataShown = false
     private let stability = GroupStability(cores: ProcessInfo.processInfo.activeProcessorCount)
-    private let bundleIDs = BundleIDs()
     private let cores = ProcessInfo.processInfo.activeProcessorCount
     private let defaults = UserDefaults.standard
 
@@ -173,9 +173,14 @@ final class GroupTableCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineV
         format.memoryAsPercent = defaults.bool(forKey: Self.memoryPercentKey)
         format.diskAsPercent = defaults.bool(forKey: Self.diskPercentKey)
 
+        var unread = false
         let listing = GroupListing(
             grouping: grouping!, snapshot: snapshot, sort: sort, query: query, expanded: expanded,
-            bundleID: query.isEmpty ? { _ in nil } : bundleIDs.id, stability: stability)
+            bundleID: { p in
+                if let id = BundleIDs.shared.known(of: p) { return id }
+                unread = true
+                return nil
+            }, stability: stability)
         self.listing = listing
         let oldTree = tree
         let oldRowByID = rowByID
@@ -186,7 +191,8 @@ final class GroupTableCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineV
         for row in rows { rowByID[row.id] = row }
         self.rowByID = rowByID
         items = items.filter { rowByID[$0.key] != nil }
-        selected = selected.filter { rowByID[$0] != nil }
+        // While bundle IDs are still being read, the search may yet find a selected row: it stays selected.
+        if !unread { selected = selected.filter { rowByID[$0] != nil } }
         applyingSelection = true
         let reloaded = applyTree(from: oldTree)
         if !reloaded, let table {
@@ -366,7 +372,8 @@ final class GroupTableCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineV
         guard let table else { return }
         var indexes = IndexSet()
         for id in selected {
-            let index = table.row(forItem: items[id])
+            guard let item = items[id] else { continue }
+            let index = table.row(forItem: item)
             if index >= 0 { indexes.insert(index) }
         }
         guard indexes != table.selectedRowIndexes else { return }
@@ -465,6 +472,11 @@ final class GroupTableCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineV
     private func selectedIDs() -> [GroupRowID] {
         guard let table else { return [] }
         return table.selectedRowIndexes.compactMap { (table.item(atRow: $0) as? RowItem)?.id }
+    }
+
+    /// Bundle IDs were read in the background: only a search uses them.
+    func bundleIDsArrived() {
+        if !query.isEmpty { refresh() }
     }
 
     /// When icons arrive or the registered apps change.

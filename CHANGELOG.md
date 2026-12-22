@@ -27,5 +27,7 @@ Nothing released yet. Work towards v1.0.0 follows the tickets in
 
 ### Fixed
 
+- The first search no longer holds up the window while it opens every running app's bundle, and the Details page no
+  longer waits for user names: both are read in the background.
 - CPU and disk numbers appear together with memory: at launch, when the window is shown again, and when switching
   from Details to Processes, where CPU was blank for a second.

@@ -28,6 +28,7 @@ Filled in as features land (Phases 1–5).
 | §4.2 | Search filters by name, PID or bundle ID as you type | T | `ProcessListTests` "search filters by name, PID or bundle ID, ignoring case", "tree mode nests by parent pid; a search keeps the matches' ancestors" | pass, 2026-12-18 |
 | §4.2 | Sorting by each column; tree rows nest by parent pid and collapse | T | `ProcessListTests` "sorting: …", "tree rows run depth first, …", "a process whose parent is gone is a root in tree mode" | pass, 2026-12-18 |
 | §4.2 | Flat list and tree toggle; the eight columns, sortable; the "—" tooltip on screen; search as you type | M | "Details page" below | pass, 2026-12-21, M3 Pro, macOS 27.3 (the maintainer) |
+| §4.1, §4.2 | User names and bundle IDs read in the background (#22): names on Details, the first search, Go to Details and the selection during it | M | "Processes page" 5 and 8, "Details page" 1 and 4 below | pass, 2026-12-22, M3 Pro, macOS 27.3, driven from inside the app (Finder and Raycast; also with updates paused): the first search held the main thread for 58 ms, later ones for 30–53 ms |
 | §4.1, §4.2 | CPU is a share of the whole machine: the per-core figure over the logical cores | T | `ProcessListTests` "CPU % is a share of the whole machine …", `GroupListTests` "text in Windows' units …" | pass, 2026-12-20 |
 | §4.1 | Group rows show their coalition's totals only while the coalition is the group's alone; otherwise the sum of their members; a lone process of another user shows "—" unless alone in its coalition | T | `GroupListTests` "a group shows its coalition's totals only while …", "without coalition totals …" | pass, 2026-12-20 |
 | §4.1 | Sections in order (Apps, Background processes, macOS), sortable, members under expanded groups; search by name, PID or bundle ID | T | `GroupListTests` "sections in order …", "search keeps a group …", "sorting by name …" | pass, 2026-12-20 |
@@ -108,8 +109,10 @@ The window is marked non-restorable, which keeps AppKit's focus-loss snapshot ou
    After the CPU, Memory and Disk titles, in bold and ending where the numbers below end, the machine's totals: CPU about the same as Activity Monitor's System + User, Memory used % as Activity Monitor's Memory Used over Physical Memory, and disk MB/s.
 4. Each app's row expands (disclosure triangle, double-click, or →; ⌥-click also works) to its processes: Safari to its WebContent and other helpers. Groups of one process have no disclosure button.
 5. Right-click → Go to Details on Safari: the Details page opens with Safari's process selected and scrolled into view. With a search that hides it, the search is cleared first.
+   Quit and relaunch, search "com.apple.Safari" and choose Go to Details on Safari: the process is selected and the search stays.
 6. Right-click → Resource Values → Memory → Percents: Memory shows percentages of the Mac's memory; Disk likewise. The choice is kept after a relaunch.
 7. Type "safari" in the search field: only Safari's group remains, with all its processes. Type "webkit": Safari's group, expanded to the matching processes only.
+8. Quit and relaunch, select a menu-bar app under Background processes and paste its bundle ID into the search field: the row is found within a moment and is still selected.
 
 ### Details page (§4.2)
 
@@ -119,7 +122,7 @@ The window is marked non-restorable, which keeps AppKit's focus-loss snapshot ou
 2. Click each column header: the rows sort by it; click again to reverse. Quit and relaunch: the sort and the column widths and order are kept.
    Right-click the header: the menu hides and shows each column except Name, and a hidden column stays hidden after a relaunch.
 3. Rows of other users (root, `_windowserver`, …) show "—" in CPU %, Memory, Threads and both Disk columns. Hovering a "—" shows "Needs admin helper (v1.1)".
-4. On the Details page, ⌘F focuses the search field. Typing "safari", a PID, or a bundle ID such as "com.apple.Safari" narrows the list with each key; clearing it brings every row back.
+4. On the Details page, ⌘F focuses the search field. Typing "safari", a PID, or a bundle ID such as "com.apple.Safari" narrows the list with each key; clearing it brings every row back. The first search after a launch does not hold up typing; matches by bundle ID may follow a moment later.
 5. View → Show Processes as Tree (⌥⌘T): processes nest under their parents (`launchd` near the top), each parent with a disclosure button that collapses and expands it. A search in tree mode keeps each match's parents. The choice is kept after a relaunch.
 
 ## Manual records

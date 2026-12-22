@@ -65,6 +65,12 @@ struct ProcessTable: NSViewRepresentable {
         ProcessIcons.shared.observe(context.coordinator) { [weak coordinator = context.coordinator] in
             coordinator?.iconsChanged()
         }
+        UserNames.shared.lookup.observe(context.coordinator) { [weak coordinator = context.coordinator] in
+            coordinator?.userNamesArrived()
+        }
+        BundleIDs.shared.lookup.observe(context.coordinator) { [weak coordinator = context.coordinator] in
+            coordinator?.bundleIDsArrived()
+        }
         context.coordinator.threadsShown = threadsShown
         context.coordinator.adoptSort(from: table)
         context.coordinator.reportThreadsShown()
@@ -80,12 +86,21 @@ struct ProcessTable: NSViewRepresentable {
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         context.coordinator.update(snapshot: snapshot, mode: mode, query: query)
-        if let select {
-            switch context.coordinator.reveal(select) {
-            // An exited process ends the request as a shown one does.
-            case .shown, .gone: DispatchQueue.main.async { [selected] in selected() }
-            case .hiddenBySearch: DispatchQueue.main.async { [hiddenBySearch] in hiddenBySearch() }
-            case .notYet: break
+        reveal(in: context.coordinator)
+    }
+
+    /// Go to Details: selects the process, now or once the list has it.
+    private func reveal(in coordinator: ProcessTableCoordinator) {
+        coordinator.retryReveal = nil
+        guard let select else { return }
+        switch coordinator.reveal(select) {
+        // An exited process ends the request as a shown one does.
+        case .shown, .gone: DispatchQueue.main.async { [selected] in selected() }
+        case .hiddenBySearch: DispatchQueue.main.async { [hiddenBySearch] in hiddenBySearch() }
+        // The next snapshot tries again, but with updates paused there is none.
+        case .notYet:
+            coordinator.retryReveal = { [weak coordinator] in
+                if let coordinator { reveal(in: coordinator) }
             }
         }
     }
@@ -126,8 +141,14 @@ final class ProcessTableCoordinator: NSObject, NSTableViewDataSource, NSTableVie
     private var drawnMode = ProcessListMode.flat
     private var drawnCollapsed = Set<pid_t>()
     private var dataShown = false
-    private let bundleIDs = BundleIDs()
-    private let userName = UserNames.shared.name
+    /// Set when user names arrive: every User cell on hand is drawn again.
+    private var userNamesChanged = false
+    /// Processes the search may still find: their bundle IDs were not read yet when the rows were made.
+    private var unreadBundleIDs = Set<pid_t>()
+    /// Tries Go to Details again, while it waits for a bundle ID.
+    var retryReveal: (() -> Void)?
+    /// Blank until the name is looked up, a moment after a user is first seen.
+    private let userName: (uid_t) -> String = { UserNames.shared.known($0) ?? "" }
     private let cores = ProcessInfo.processInfo.activeProcessorCount
 
     func update(snapshot: Snapshot?, mode: ProcessListMode, query: String) {
@@ -155,9 +176,15 @@ final class ProcessTableCoordinator: NSObject, NSTableViewDataSource, NSTableVie
         collapsed.formIntersection(byPID.keys)
         selected.formIntersection(byPID.keys)
 
+        var unread = Set<pid_t>()
         let listing = ProcessListing(
             processes: snapshot.processes, mode: mode, sort: sort, query: query, userName: userName,
-            bundleID: query.isEmpty ? { _ in nil } : bundleIDs.id, stability: stability)
+            bundleID: { p in
+                if let id = BundleIDs.shared.known(of: p) { return id }
+                unread.insert(p.pid)
+                return nil
+            }, stability: stability)
+        unreadBundleIDs = unread
         let old = rows
         rows = listing.rows(collapsed: mode == .tree ? collapsed : [])
         // Moving and removing rows shifts the table's selection; it is put back by pid below.
@@ -168,7 +195,8 @@ final class ProcessTableCoordinator: NSObject, NSTableViewDataSource, NSTableVie
         // Rows keep their views as they move, so only rows whose own numbers changed are drawn again. Every row
         // the table has a view for counts, not only those on screen: it keeps a few ready just outside the visible
         // area, and shows them as they are when they scroll in.
-        let redrawAll = mode != drawnMode || collapsed != drawnCollapsed
+        let redrawAll = mode != drawnMode || collapsed != drawnCollapsed || userNamesChanged
+        userNamesChanged = false
         drawnMode = mode
         drawnCollapsed = collapsed
         var oldRow: [pid_t: ProcessRow] = [:]
@@ -284,7 +312,7 @@ final class ProcessTableCoordinator: NSObject, NSTableViewDataSource, NSTableVie
             if opened { refresh() }
         }
         guard let row = rows.firstIndex(where: { $0.pid == pid }) else {
-            return query.isEmpty ? .notYet : .hiddenBySearch
+            return query.isEmpty || unreadBundleIDs.contains(pid) ? .notYet : .hiddenBySearch
         }
         selected = [pid]
         applySelection()
@@ -382,6 +410,19 @@ final class ProcessTableCoordinator: NSObject, NSTableViewDataSource, NSTableVie
                 expanded: !collapsed.contains(r.pid))
             cell.showIcon(ProcessIcons.shared.icon(forPID: r.pid), reserve: true)
         }
+    }
+
+    /// User names were looked up in the background: shows them, and sorts by them if the list is sorted by user.
+    func userNamesArrived() {
+        userNamesChanged = true
+        refresh()
+    }
+
+    /// Bundle IDs were read in the background: only a search uses them.
+    func bundleIDsArrived() {
+        guard !query.isEmpty else { return }
+        refresh()
+        retryReveal?()
     }
 
     /// When icons arrive or the registered apps change, the name cells on hand are drawn again.
