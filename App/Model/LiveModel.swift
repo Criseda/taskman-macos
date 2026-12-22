@@ -173,14 +173,18 @@ final class LiveModel {
         task = nil
     }
 
-    /// Reads the running apps on a background thread (`NSWorkspace.runningApplications` may be read from any
-    /// thread) and publishes them if they changed: those with a Dock icon for grouping, and every registered
-    /// app's bundle for the icons.
+    /// Reads the running apps and publishes them if they changed: those with a Dock icon for grouping, and every
+    /// registered app's bundle for the icons.
+    ///
+    /// The list itself is read here, on the main thread (about 0.7 ms the first time, then 0.01 ms). Apple's header
+    /// calls it safe on any thread, but AppKit changes it on the main thread without a lock, and a background read
+    /// while an app started crashed TaskMan (2026-12-22, macOS 27.3). The apps' names and paths, the slow part (about
+    /// 10 ms), are read in the background.
     private func readApps() {
+        let running = NSWorkspace.shared.runningApplications
         appReads += 1
         let read = appReads
         Task.detached(priority: .userInitiated) { [weak self] in
-            let running = NSWorkspace.shared.runningApplications
             // TaskMan always counts: it has a Dock icon whenever its window shows, but not while a read runs in the
             // background, and coming back changes no list that would start another read.
             let own = getpid()
