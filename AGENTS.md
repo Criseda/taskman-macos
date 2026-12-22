@@ -35,7 +35,7 @@ taskman-macos/
 │   │   ├── Grouping/           # process → app grouping
 │   │   ├── Startup/            # (ticket 9) launchd plist listing
 │   │   ├── Control/            # ending tasks: what a row covers, the same-process check, signals
-│   │   ├── Util/               # time conversion, BenchClock; RingBuffer to come with the graphs (ticket 7)
+│   │   ├── Util/               # time conversion, BenchClock, BackgroundLookup; RingBuffer to come with the graphs (ticket 7)
 │   │   └── PrivateAPI.swift    # the ONLY place private symbols are declared
 │   └── taskman-bench/          # CLI: sampler cost (P5, `--json`), coalition totals, the P7 hotkey poster
 ├── Tests/TaskManKitTests/      # unit tests + Fixtures/ (process-tree JSON)
@@ -132,6 +132,7 @@ which lets other processes attach to TaskMan. The benches measure the plain buil
 ## Architecture rules
 
 - **No system calls on the main thread.** All sampling happens in `actor Sampler`.
+  What a table needs beyond the snapshot is looked up in the background and drawn when it arrives: icons (`ProcessIcons`), user names and bundle IDs (`BackgroundLookup`). On the main thread use `UserNames.known`; `UserNames.name` waits for the answer.
 - The sampler produces **one immutable `Snapshot` per tick** (default 1 s). The UI observes a single `@Observable` model that swaps in the new snapshot once per tick. No per-row publishers.
 - Every snapshot the UI gets **has rates**, so CPU and disk never appear after memory: a stream starts with a baseline pass that is not shown, and its first snapshot follows 150 ms later (`Sampler.warmUp`). Before the first frame at launch, this costs P6 nothing.
 - The sampler **stops completely** when no window is visible. Nothing runs on a timer in the background.
@@ -295,7 +296,6 @@ Publisher reads code signatures with the Security framework, which `TaskManKit` 
 1. For the 0.1 preview (SPEC §8, GitHub milestone "0.1 preview"): ticket 8 (End task and Force end; rules in issue #19), ticket 10 (hotkey and background; issue #20), ticket 7 (the four graphs), ticket 13 (zip and cask, no appcast yet).
 2. For v1: issue #21 (one table implementation, before any new columns), the rest of tickets 7 and 8, then 9, 15, 16, 11, 14, and the appcast part of 13.
 
-- Issue #22 (system calls on the main thread) is small and can go in at any time.
 - TaskMan stays ad-hoc signed: no Developer ID for now (the maintainer's decision, 2026-12-21).
 - P6 uses about 91 % of its 350 ms budget (317 ms, 2026-12-20). Ticket 7 adds graphs to the window: keep them off the
   launch path (draw after the first frame), measure P6 and P3, and follow rule 4 if they still miss.

@@ -282,40 +282,44 @@ public enum ProcessFormat {
     }
 }
 
-/// User names by uid, looked up once each.
-public final class UserNames: @unchecked Sendable {
+/// User names by uid, looked up once each. On a managed Mac a lookup can wait on a directory server.
+public final class UserNames: Sendable {
     public static let shared = UserNames()
-    private let lock = NSLock()
-    private var names: [uid_t: String] = [:]
 
-    public func name(_ uid: uid_t) -> String {
-        lock.lock()
-        defer { lock.unlock() }
-        if let name = names[uid] { return name }
+    public let lookup = BackgroundLookup<uid_t, String> { uid in
         var pwd = passwd()
         var result: UnsafeMutablePointer<passwd>?
         var buffer = [CChar](repeating: 0, count: 1024)
-        let name =
-            getpwuid_r(uid, &pwd, &buffer, buffer.count, &result) == 0 && result != nil
+        return getpwuid_r(uid, &pwd, &buffer, buffer.count, &result) == 0 && result != nil
             ? String(cString: pwd.pw_name) : String(uid)
-        names[uid] = name
-        return name
+    }
+
+    /// The name, or nil until it is looked up in the background. For the main thread.
+    public func known(_ uid: uid_t) -> String? { lookup.known(uid) }
+
+    /// The name, waiting for it if need be. Not for the main thread.
+    public func name(_ uid: uid_t) -> String { lookup.value(uid) }
+
+    /// Starts looking up the users of `processes`, so their names are there when the Details page opens.
+    public func prepare(for processes: [ProcessSample]) {
+        for uid in Set(processes.lazy.map(\.uid)) { _ = lookup.known(uid) }
     }
 }
 
-/// The bundle ID of the innermost `.app` bundle an executable is in, read once per bundle.
-public final class BundleIDs {
-    private var byBundle: [Substring: String?] = [:]
+/// The bundle ID of the innermost `.app` bundle an executable is in, read once per bundle, in the background:
+/// opening the bundles of 110 running apps took 170 ms the first time and 18 ms once macOS had them cached
+/// (2026-12-22). Both pages share one, so a search that follows the user to Details finds the same processes.
+public final class BundleIDs: Sendable {
+    public static let shared = BundleIDs()
+
+    public let lookup = BackgroundLookup<String, String?> { Bundle(path: $0)?.bundleIdentifier }
 
     public init() {}
 
-    public func id(of p: ProcessSample) -> String? {
+    /// The bundle ID; nil without a bundle, and until it is read.
+    public func known(of p: ProcessSample) -> String? {
         guard let path = p.path, let range = path.range(of: ".app/", options: .backwards) else { return nil }
-        let bundle = path[..<range.upperBound].dropLast()
-        if let known = byBundle[bundle] { return known }
-        let id = Bundle(path: String(bundle))?.bundleIdentifier
-        byBundle[bundle] = id
-        return id
+        return lookup.known(String(path[..<range.upperBound].dropLast())) ?? nil
     }
 }
 

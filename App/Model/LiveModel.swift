@@ -138,6 +138,8 @@ final class LiveModel {
                         self.awaitingData = false
                         return self.speed != .paused
                     }
+                    // After the hand-over, so at launch it comes after the window's first frame.
+                    UserNames.shared.prepare(for: snapshot.processes)
                     if !more { break }
                 }
                 if await MainActor.run(body: { self?.speed == .paused }) { break }

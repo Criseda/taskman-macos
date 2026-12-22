@@ -190,12 +190,16 @@ struct ProcessListTests {
     }
 
     @Test("bundle IDs come from the innermost .app around the executable", .tags(.liveSystem))
-    func bundleIDs() {
+    func bundleIDs() async throws {
         let ids = BundleIDs()
         let finder = Self.process(1, "Finder", path: "/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder")
-        #expect(ids.id(of: finder) == "com.apple.finder")
-        #expect(ids.id(of: Self.process(2, "zsh", path: "/bin/zsh")) == nil)
-        #expect(ids.id(of: Self.process(3, "x", path: nil)) == nil)
+        let deadline = ContinuousClock.now + .seconds(10)
+        while ids.known(of: finder) == nil, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(ids.known(of: finder) == "com.apple.finder")
+        #expect(ids.known(of: Self.process(2, "zsh", path: "/bin/zsh")) == nil)
+        #expect(ids.known(of: Self.process(3, "x", path: nil)) == nil)
     }
 
     @Test("user names come from the system's user database", .tags(.liveSystem))

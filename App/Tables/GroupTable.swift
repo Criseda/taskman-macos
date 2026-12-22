@@ -58,6 +58,7 @@ struct GroupTable: NSViewRepresentable {
         table.menu = rowMenu
         coordinator.table = table
         ProcessIcons.shared.observe(coordinator) { [weak coordinator] in coordinator?.iconsChanged() }
+        BundleIDs.shared.lookup.observe(coordinator) { [weak coordinator] in coordinator?.bundleIDsArrived() }
         coordinator.updateTitles()
         coordinator.adoptSort(from: table)
 
@@ -127,7 +128,6 @@ final class GroupTableCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineV
     private var applyingSelection = false
     private var dataShown = false
     private let stability = GroupStability(cores: ProcessInfo.processInfo.activeProcessorCount)
-    private let bundleIDs = BundleIDs()
     private let cores = ProcessInfo.processInfo.activeProcessorCount
     private let defaults = UserDefaults.standard
 
@@ -175,7 +175,7 @@ final class GroupTableCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineV
 
         let listing = GroupListing(
             grouping: grouping!, snapshot: snapshot, sort: sort, query: query, expanded: expanded,
-            bundleID: query.isEmpty ? { _ in nil } : bundleIDs.id, stability: stability)
+            bundleID: query.isEmpty ? { _ in nil } : BundleIDs.shared.known, stability: stability)
         self.listing = listing
         let oldTree = tree
         let oldRowByID = rowByID
@@ -465,6 +465,11 @@ final class GroupTableCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineV
     private func selectedIDs() -> [GroupRowID] {
         guard let table else { return [] }
         return table.selectedRowIndexes.compactMap { (table.item(atRow: $0) as? RowItem)?.id }
+    }
+
+    /// Bundle IDs were read in the background: only a search uses them.
+    func bundleIDsArrived() {
+        if !query.isEmpty { refresh() }
     }
 
     /// When icons arrive or the registered apps change.
