@@ -16,6 +16,10 @@ struct SidebarView: View {
                     Image(systemName: page.symbol)
                 }
                 .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                // VoiceOver leaves out a text that is not visible, so the row names itself.
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(page.title)
+                .accessibilityAddTraits(.isStaticText)
                 .help(window.sidebarShowsIcons ? page.title : "")
                 .tag(page)
             }
