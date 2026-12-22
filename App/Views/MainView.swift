@@ -28,7 +28,8 @@ struct SidebarView: View {
         List {
             Button(action: window.showSettings) {
                 SidebarRow(title: "Settings", symbol: "gearshape", iconOnly: window.sidebarShowsIcons)
-                    .contentShape(.rect)
+                    // The whole row takes the click, as the pages' rows do, not only the icon and name.
+                    .contentShape(Rectangle().inset(by: -6))
             }
             .buttonStyle(.plain)
         }
