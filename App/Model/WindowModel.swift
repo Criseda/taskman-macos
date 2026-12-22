@@ -14,6 +14,8 @@ final class WindowModel {
     var query = ""
     /// A process for the Details page to select and scroll to (Go to Details, SPEC 4.1).
     var detailsSelection: pid_t?
+    /// The sidebar shows icons without names (`MainSplitViewController`).
+    var sidebarShowsIcons = false
     /// The Performance page's selected graph.
     var resource: PerformanceResource = .cpu
     /// Change Graph To → Logical Processors (SPEC 4.3), kept after a relaunch.

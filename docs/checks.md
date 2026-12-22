@@ -89,10 +89,10 @@ Record the date, the macOS version and the pairs of numbers below.
 
 ### Performance page (§4.3)
 
-1. ⌘2: CPU, Memory, each disk and each connected network, each with a small graph and its value. Selecting one shows its large graph and figures. Check light and dark mode, the 720×420 minimum size, and that the second line of a disk or network is dashed. The large graph has a labelled line every 10 % and every 10 s. The CPU's live numbers are on the left, the chip's specifications beside them, or below in a narrow window.
+1. ⌘2: CPU, Memory, each disk and each connected network, each with a small graph and its value. Selecting one shows its large graph and figures. Check light and dark mode, the smallest window size, and that the second line of a disk or network is dashed. The large graph has a labelled line every 10 % and every 10 s. The CPU's live numbers are on the left, the chip's specifications beside them, or below in a narrow window.
 2. View → Change Graph To → Logical Processors: a graph for each core with its own grid lines, labelled P, E or S. The same command is in the graph's right-click menu, with Copy. The graphs move one step with each sample; Paused holds them still.
 3. Minimise the window for 10 s: the time is a gap in the line.
-4. Plug in a USB stick: it appears as a disk of its own with its name, type and size, and its graph moves while a file is copied to it. Eject it: the entry goes away, and if it was selected, CPU is shown.
+4. Plug in a USB stick: it appears as a disk of its own with its name, type and size, and its graph moves while a file is copied to it. Eject it: the entry goes away, and if it was selected, CPU is shown. (Pass, 2026-12-22, M3 Pro, macOS 27.3, the maintainer.)
 5. Connect Ethernet with Wi-Fi on: both are listed, each with its own graph and addresses.
 6. VoiceOver reads each row's name and value, the large graph's current and highest values, and each row of the core table.
 
@@ -110,7 +110,7 @@ The window is marked non-restorable, which keeps AppKit's focus-loss snapshot ou
 
 1. The window opens on Processes. The sidebar lists Processes, Performance, Startup apps and Details, in that order; the search field is in the middle of the toolbar, level with the window's buttons. The window opens at 960×640 the first time. The list, not the search field, has the keyboard focus.
 2. ⌘1 to ⌘4 show each page; Ctrl+Tab goes to the next page and Ctrl+Shift+Tab to the previous one, wrapping around.
-3. The toolbar's sidebar button hides the sidebar and shows it again; it stays beside the window's buttons either way, as in Notes. ⌃⌘S and View → Hide Sidebar do the same; quit and relaunch: the choice is kept. Narrow the window: the search field shrinks, then becomes a magnifier button that opens it.
+3. The toolbar's sidebar button narrows the sidebar to its icons, which stay where they are while the names fade, with each page's name as a tooltip, and widens it again. ⌃⌘S, View → Collapse Sidebar and dragging the sidebar's edge shut do the same. The button stays beside the window's buttons at every size; quit and relaunch: the choice is kept, and so is the width with names. Narrow the window: icons under 720 points, no sidebar under 640; widen it: your choice is back. (2026-12-22: the button, dragging with mouse events, the animation, the widths and the relaunch checked from inside the app, and by the maintainer with the mouse; each icon's tooltip text and accessibility label read through the accessibility API. Not yet: listening with VoiceOver.) Narrow the window: the search field shrinks, then becomes a magnifier button that opens it.
 4. Drag the window by the empty part of the title bar: it moves.
 5. On either list, type the first letters of a name: the first row that starts with them is selected. On the Processes page, → expands the selected group, ← collapses it, and ← on a process inside a group selects the group. On the Details page in tree mode the same keys work on parents.
 6. Right-click a row outside the selection: that row is selected and its menu opens. Show in Finder reveals the app (Processes page) or the executable. Select several rows with ⌘-click: Show in Finder reveals them all.

@@ -29,8 +29,6 @@ struct PerformancePage: View {
             ResourceDetail(
                 resource: shown, title: Self.title(shown, snapshot), model: model, window: window)
         }
-        // A list that touches the title bar extends its background under it, and its edge would cut the bar in two.
-        .padding(.top, 1)
     }
 
     static func title(_ resource: PerformanceResource, _ snapshot: Snapshot?, inList: Bool = false) -> String {

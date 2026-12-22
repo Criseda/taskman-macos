@@ -3,17 +3,30 @@ import AppKit
 import SwiftUI
 import TaskManKit
 
-/// The sidebar of pages, in Windows 11's order (SPEC 4.0).
+/// The sidebar of pages, in Windows 11's order (SPEC 4.0). Narrow, it shows the icons alone, in the same places.
 struct SidebarView: View {
     let window: WindowModel
 
     var body: some View {
         List(selection: Binding<Page?>(get: { window.page }, set: { if let page = $0 { window.page = page } })) {
             ForEach(Page.allCases) { page in
-                Label(page.title, systemImage: page.symbol).tag(page)
+                Label {
+                    Text(page.title).lineLimit(1).fixedSize().opacity(window.sidebarShowsIcons ? 0 : 1)
+                } icon: {
+                    Image(systemName: page.symbol)
+                }
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                // VoiceOver leaves out a text that is not visible, so the row names itself.
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(page.title)
+                .accessibilityAddTraits(.isStaticText)
+                .help(window.sidebarShowsIcons ? page.title : "")
+                .tag(page)
             }
         }
         .listStyle(.sidebar)
+        .scrollDisabled(true)
+        .animation(.easeInOut(duration: MainSplitViewController.slideDuration), value: window.sidebarShowsIcons)
     }
 }
 

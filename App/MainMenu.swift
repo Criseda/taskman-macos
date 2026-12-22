@@ -91,9 +91,9 @@ final class MainMenu: NSObject, NSMenuItemValidation {
         menu.addItem(item("Next Page", #selector(nextPage(_:)), "\t", [.control]))
         menu.addItem(item("Previous Page", #selector(previousPage(_:)), "\t", [.control, .shift]))
         menu.addItem(.separator())
-        // The split view controller handles it and names it Show Sidebar or Hide Sidebar.
+        // `MainSplitViewController` handles it and names it Collapse Sidebar or Expand Sidebar.
         menu.addItem(
-            chained("Hide Sidebar", #selector(NSSplitViewController.toggleSidebar(_:)), "s", [.control, .command]))
+            chained("Collapse Sidebar", #selector(NSSplitViewController.toggleSidebar(_:)), "s", [.control, .command]))
         let speeds = NSMenu(title: "Update Speed")
         for speed in UpdateSpeed.allCases {
             let item = item(speed.title, #selector(setSpeed(_:)), "")
