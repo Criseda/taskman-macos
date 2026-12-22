@@ -71,10 +71,9 @@ P3_SECONDS=60
 P1_SECONDS=60
 P3_FLOOR=0.4   # rule 3 for P3: worse than main by more than this many points (AGENTS.md)
 
-# Budgets that may be pending: the app quits when its window closes until ticket 10 adds background mode and
-# the hotkey. Any other pending budget fails the run, and so does one of these once it is measured, so ticket 10
-# must empty this list.
-ALLOWED_PENDING=(P1 P2 P7)
+# Budgets that may be pending, while the app lacks what they measure: none since ticket 10 (background mode and the
+# hotkey). Any other pending budget fails the run, and so does one of these once it is measured.
+ALLOWED_PENDING=()
 BASELINE_REASON="the app renders no data yet (ticket 5): measured on an empty window, not judged"
 
 log() { printf '%s\n' "$*" >&2; }

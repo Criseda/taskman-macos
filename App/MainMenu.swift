@@ -10,11 +10,15 @@ final class MainMenu: NSObject, NSMenuItemValidation {
     private let window: WindowModel
     private let model: LiveModel
     private let findSearch: () -> Void
+    private let showSettings: () -> Void
 
-    init(window: WindowModel, model: LiveModel, findSearch: @escaping () -> Void) {
+    init(
+        window: WindowModel, model: LiveModel, findSearch: @escaping () -> Void, showSettings: @escaping () -> Void
+    ) {
         self.window = window
         self.model = model
         self.findSearch = findSearch
+        self.showSettings = showSettings
     }
 
     func build() -> NSMenu {
@@ -40,6 +44,8 @@ final class MainMenu: NSObject, NSMenuItemValidation {
         menu.addItem(
             withTitle: "About \(name)", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
             keyEquivalent: "")
+        menu.addItem(.separator())
+        menu.addItem(item("Settings…", #selector(settings(_:)), ","))
         menu.addItem(.separator())
         let services = NSMenu(title: "Services")
         menu.addItem(submenu(services))
@@ -140,6 +146,7 @@ final class MainMenu: NSObject, NSMenuItemValidation {
     // MARK: Actions
 
     @objc private func find(_ sender: Any?) { findSearch() }
+    @objc private func settings(_ sender: Any?) { showSettings() }
 
     @objc private func showPage(_ sender: NSMenuItem) {
         if let raw = sender.representedObject as? String, let page = Page(rawValue: raw) { window.page = page }
