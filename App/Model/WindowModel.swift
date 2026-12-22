@@ -43,7 +43,7 @@ final class WindowModel {
 
     /// Ctrl+Tab and Ctrl+Shift+Tab: the next or previous page, wrapping around.
     func step(_ offset: Int) {
-        let pages = Page.allCases
+        let pages = Page.built
         let index = pages.firstIndex(of: page)!
         page = pages[(index + offset + pages.count) % pages.count]
     }

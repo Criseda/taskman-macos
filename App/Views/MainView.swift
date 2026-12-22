@@ -9,7 +9,7 @@ struct SidebarView: View {
 
     var body: some View {
         List(selection: Binding<Page?>(get: { window.page }, set: { if let page = $0 { window.page = page } })) {
-            ForEach(Page.allCases) { page in
+            ForEach(Page.built) { page in
                 Label {
                     Text(page.title).lineLimit(1).fixedSize().opacity(window.sidebarShowsIcons ? 0 : 1)
                 } icon: {

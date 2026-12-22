@@ -208,6 +208,10 @@ final class LiveModel {
 enum Page: String, CaseIterable, Identifiable {
     case processes, performance, startupApps, details
 
+    /// The pages the window offers. Ticket 9 builds Startup apps and removes this list: until then the page is left out of
+    /// the sidebar, the menu and the keys (SPEC §8).
+    static let built: [Page] = [.processes, .performance, .details]
+
     var id: Self { self }
 
     var title: String {

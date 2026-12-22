@@ -108,8 +108,8 @@ The window is marked non-restorable, which keeps AppKit's focus-loss snapshot ou
 
 `make run`, then:
 
-1. The window opens on Processes. The sidebar lists Processes, Performance, Startup apps and Details, in that order; the search field is in the middle of the toolbar, level with the window's buttons. The window opens at 960×640 the first time. The list, not the search field, has the keyboard focus.
-2. ⌘1 to ⌘4 show each page; Ctrl+Tab goes to the next page and Ctrl+Shift+Tab to the previous one, wrapping around.
+1. The window opens on Processes. The sidebar lists Processes, Performance and Details, in that order (Startup apps joins them with ticket 9); the search field is in the middle of the toolbar, level with the window's buttons. The window opens at 960×640 the first time. The list, not the search field, has the keyboard focus.
+2. ⌘1 to ⌘3 show each page; Ctrl+Tab goes to the next page and Ctrl+Shift+Tab to the previous one, wrapping around.
 3. The toolbar's sidebar button narrows the sidebar to its icons, which stay where they are while the names fade, with each page's name as a tooltip, and widens it again. ⌃⌘S, View → Collapse Sidebar and dragging the sidebar's edge shut do the same. The button stays beside the window's buttons at every size; quit and relaunch: the choice is kept, and so is the width with names. Narrow the window: icons under 720 points, no sidebar under 640; widen it: your choice is back. (2026-12-22: the button, dragging with mouse events, the animation, the widths and the relaunch checked from inside the app, and by the maintainer with the mouse; each icon's tooltip text and accessibility label read through the accessibility API. Not yet: listening with VoiceOver.) Narrow the window: the search field shrinks, then becomes a magnifier button that opens it.
 4. Drag the window by the empty part of the title bar: it moves.
 5. On either list, type the first letters of a name: the first row that starts with them is selected. On the Processes page, → expands the selected group, ← collapses it, and ← on a process inside a group selects the group. On the Details page in tree mode the same keys work on parents.
@@ -179,7 +179,7 @@ The window is marked non-restorable, which keeps AppKit's focus-loss snapshot ou
 
 ### P8 — scrolling 1,000 rows during live updates (Instruments, Hitches)
 
-Method: build the release app (`make build`) and open it, with the Details page (⌘4) sorted by CPU so rows move every second. In Instruments, choose the Animation Hitches template and attach to the running TaskMan. Record for 30 s while scrolling the whole table up and down with the trackpad, fast and slow. Pass: no hitch is reported and no frame in the Frame Lifetimes track takes longer than 16 ms. Record the date, the macOS version, the number of rows and the longest frame.
+Method: build the release app (`make build`) and open it, with the Details page (⌘3) sorted by CPU so rows move every second. In Instruments, choose the Animation Hitches template and attach to the running TaskMan. Record for 30 s while scrolling the whole table up and down with the trackpad, fast and slow. Pass: no hitch is reported and no frame in the Frame Lifetimes track takes longer than 16 ms. Record the date, the macOS version, the number of rows and the longest frame.
 
 _Not run yet._
 
