@@ -68,8 +68,8 @@ final class LiveModel {
     /// otherwise wait for the next tick for it, up to 4 s at Low. So sampling starts again right away; meanwhile the
     /// page shows the snapshot it has, unless that one has no processes to list.
     ///
-    /// Paused holds the numbers across pages: a snapshot with processes is never replaced, and Threads stays blank
-    /// if it was not read. Only without one does Paused sample, once, as at launch.
+    /// Paused holds the numbers across pages: a snapshot with processes is never replaced, nor any by Performance, and
+    /// Threads and the clock speeds stay blank if they were not read. Only without one does Paused sample, once, as at launch.
     func show(_ page: Page, threadCounts: Bool) {
         let needs = page.needs(threadCounts: threadCounts)
         guard needs != self.needs else { return }
@@ -80,7 +80,10 @@ final class LiveModel {
         self.needs = needs
         configureSampler { await $0.setNeeds(needs) }
         guard gainsProcesses || gainsThreadCounts || gainsDevices else { return }
-        if speed == .paused, snapshot?.processes.isEmpty == false { return }
+        if speed == .paused {
+            let holds = gainsProcesses || gainsThreadCounts ? snapshot?.processes.isEmpty == false : snapshot != nil
+            if holds { return }
+        }
         stop()
         awaitingData = true
         if gainsProcesses {

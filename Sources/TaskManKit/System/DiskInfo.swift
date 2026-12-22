@@ -31,12 +31,18 @@ public struct DiskInfo: Sendable, Equatable {
 
 /// Finds what each disk is and which volumes are on it. Not thread-safe: `SystemSampler` owns it.
 final class DiskInfoReader {
-    /// Which driver a mounted device ("/dev/disk3s5") belongs to; it stays the same while the device is there.
+    /// Which driver a mounted device ("/dev/disk3s5") belongs to. Forgotten when a disk comes or goes: macOS gives the
+    /// next disk the same device names.
     private var drivers: [String: UInt64] = [:]
+    private var known: Set<UInt64> = []
 
     /// By the driver's registry entry ID, as `DiskReader` gives them. A driver without a disk, such as an empty card
     /// reader's, is left out.
     func read(_ ids: some Sequence<UInt64>) -> [UInt64: DiskInfo] {
+        if Set(ids) != known {
+            known = Set(ids)
+            drivers = [:]
+        }
         var disks: [UInt64: DiskInfo] = [:]
         for id in ids {
             let driver = IOServiceGetMatchingService(kIOMainPortDefault, IORegistryEntryIDMatching(id))

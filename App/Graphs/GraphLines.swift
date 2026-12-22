@@ -85,27 +85,39 @@ final class GraphLinesView: NSView {
         stroke: CGMutablePath
     ) {
         let size = bounds.size
-        let points = run.compactMap { p -> (time: UInt64, at: CGPoint)? in
-            guard let value = line.value(p) else { return nil }
+        var points: [(time: UInt64, at: CGPoint)] = []
+        for p in run {
+            // Not there at the time, such as an unplugged network adapter: a gap, not a line across it.
+            guard let value = line.value(p) else {
+                add(points, dashed: line.dashed, area: area, stroke: stroke)
+                points = []
+                continue
+            }
             let age = Double(edge - min(edge, p.timeNanos)) / Double(PerformanceHistory.spanNanos)
             let share = min(1, max(0, value / graph.top))
             // Half the line's width inside, so 0 and 100 % are not cut off.
-            return (
-                p.timeNanos,
-                CGPoint(x: size.width * (1 - age), y: graph.width / 2 + (size.height - graph.width) * share)
-            )
+            points.append(
+                (
+                    p.timeNanos,
+                    CGPoint(x: size.width * (1 - age), y: graph.width / 2 + (size.height - graph.width) * share)
+                ))
         }
+        add(points, dashed: line.dashed, area: area, stroke: stroke)
+    }
+
+    private func add(_ points: [(time: UInt64, at: CGPoint)], dashed: Bool, area: CGMutablePath, stroke: CGMutablePath)
+    {
         guard let first = points.first, let last = points.last, points.count > 1 else { return }
         stroke.move(to: first.at)
         for (before, point) in zip(points, points.dropFirst()) {
             // Dashes start over at fixed moments. Counted from the oldest point, they would all jump along the line
             // each time that point leaves the graph.
-            if line.dashed, PerformanceHistory.dashPart(before.time) != PerformanceHistory.dashPart(point.time) {
+            if dashed, PerformanceHistory.dashPart(before.time) != PerformanceHistory.dashPart(point.time) {
                 stroke.move(to: before.at)
             }
             stroke.addLine(to: point.at)
         }
-        guard !line.dashed else { return }
+        guard !dashed else { return }
         area.move(to: CGPoint(x: first.at.x, y: 0))
         for point in points { area.addLine(to: point.at) }
         area.addLine(to: CGPoint(x: last.at.x, y: 0))
