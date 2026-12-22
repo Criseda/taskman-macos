@@ -16,8 +16,6 @@ final class WindowModel {
     var detailsSelection: pid_t?
     /// The sidebar shows icons without names (`MainSplitViewController`).
     var sidebarShowsIcons = false
-    /// Opens the Settings window, from the sidebar's button.
-    @ObservationIgnored var showSettings: () -> Void = {}
     /// The Performance page's selected graph.
     var resource: PerformanceResource = .cpu
     /// Change Graph To → Logical Processors (SPEC 4.3), kept after a relaunch.
@@ -43,10 +41,10 @@ final class WindowModel {
         PerformanceResource.all(in: snapshot?.system).contains(resource) ? resource : .cpu
     }
 
-    /// Ctrl+Tab and Ctrl+Shift+Tab: the next or previous page, wrapping around.
+    /// Ctrl+Tab and Ctrl+Shift+Tab: the next or previous page, wrapping around. From Settings, the first or the last.
     func step(_ offset: Int) {
         let pages = Page.built
-        let index = pages.firstIndex(of: page)!
+        let index = pages.firstIndex(of: page) ?? (offset > 0 ? -1 : 0)
         page = pages[(index + offset + pages.count) % pages.count]
     }
 

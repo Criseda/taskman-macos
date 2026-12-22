@@ -9,33 +9,20 @@ struct SidebarView: View {
     let window: WindowModel
 
     var body: some View {
-        List(selection: Binding<Page?>(get: { window.page }, set: { if let page = $0 { window.page = page } })) {
-            ForEach(Page.built) { page in
-                SidebarRow(title: page.title, symbol: page.symbol, iconOnly: window.sidebarShowsIcons)
-                    .accessibilityAddTraits(.isStaticText)
-                    .tag(page)
-            }
-        }
-        .listStyle(.sidebar)
-        .scrollDisabled(true)
-        .safeAreaInset(edge: .bottom, spacing: 0) { settings }
-        .animation(.easeInOut(duration: MainSplitViewController.slideDuration), value: window.sidebarShowsIcons)
+        list(Page.built)
+            // Settings at the bottom, as in Windows: a list of its own, so macOS draws both alike.
+            .safeAreaInset(edge: .bottom, spacing: 0) { list([.settings]).frame(height: 52) }
+            .animation(.easeInOut(duration: MainSplitViewController.slideDuration), value: window.sidebarShowsIcons)
     }
 
-    /// Settings, at the bottom as in Windows. A list of its own, so macOS draws it as it draws the pages (its icon's
-    /// blue is not the accent colour's), but a button: it opens a window and is never the selected page.
-    private var settings: some View {
-        List {
-            Button(action: window.showSettings) {
-                SidebarRow(title: "Settings", symbol: "gearshape", iconOnly: window.sidebarShowsIcons)
-                    // The whole row takes the click, as the pages' rows do, not only the icon and name.
-                    .contentShape(Rectangle().inset(by: -6))
+    private func list(_ pages: [Page]) -> some View {
+        List(selection: Binding<Page?>(get: { window.page }, set: { if let page = $0 { window.page = page } })) {
+            ForEach(pages) { page in
+                SidebarRow(title: page.title, symbol: page.symbol, iconOnly: window.sidebarShowsIcons).tag(page)
             }
-            .buttonStyle(.plain)
         }
         .listStyle(.sidebar)
         .scrollDisabled(true)
-        .frame(height: 52)
     }
 }
 
@@ -55,6 +42,7 @@ private struct SidebarRow: View {
         // VoiceOver leaves out a text that is not visible, so the row names itself.
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
+        .accessibilityAddTraits(.isStaticText)
         .help(iconOnly ? title : "")
     }
 }
@@ -65,6 +53,8 @@ struct PageView: View {
     let model: LiveModel
     let window: WindowModel
     let endTasks: EndTasks
+    let background: BackgroundMode
+    @State private var login = LoginItem()
     /// Whether the Details page's Threads column is shown; thread counts cost the sampler a call per process.
     @State private var threadsShown = true
 
@@ -102,6 +92,8 @@ struct PageView: View {
                 window.page.title, systemImage: window.page.symbol, description: Text("Not built yet.")
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+        case .settings:
+            SettingsPage(background: background, login: login)
         }
     }
 }

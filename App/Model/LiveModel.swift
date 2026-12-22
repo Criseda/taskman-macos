@@ -204,12 +204,12 @@ final class LiveModel {
     }
 }
 
-/// The sidebar's pages, in Windows 11's order (SPEC 4.0).
+/// The sidebar's pages, in Windows 11's order, and Settings at its bottom (SPEC 4.0).
 enum Page: String, CaseIterable, Identifiable {
-    case processes, performance, startupApps, details
+    case processes, performance, startupApps, details, settings
 
-    /// The pages the window offers. Ticket 9 builds Startup apps and removes this list: until then the page is left out of
-    /// the sidebar, the menu and the keys (SPEC §8).
+    /// The pages in the list, the View menu and Ctrl+Tab. Settings is not among them: it has a place and a key of its
+    /// own. Startup apps is left out until ticket 9 builds it (SPEC §8).
     static let built: [Page] = [.processes, .performance, .details]
 
     var id: Self { self }
@@ -220,6 +220,7 @@ enum Page: String, CaseIterable, Identifiable {
         case .performance: "Performance"
         case .startupApps: "Startup apps"
         case .details: "Details"
+        case .settings: "Settings"
         }
     }
 
@@ -229,6 +230,7 @@ enum Page: String, CaseIterable, Identifiable {
         case .performance: "waveform.path.ecg"
         case .startupApps: "power"
         case .details: "list.bullet"
+        case .settings: "gearshape"
         }
     }
 
@@ -240,7 +242,7 @@ enum Page: String, CaseIterable, Identifiable {
         case .processes: SamplingNeeds(processes: true, threadCounts: false, coalitions: .all)
         case .details: SamplingNeeds(processes: true, threadCounts: threadCounts, coalitions: .all)
         case .performance: .performance
-        case .startupApps: .systemOnly
+        case .startupApps, .settings: .systemOnly
         }
     }
 }
