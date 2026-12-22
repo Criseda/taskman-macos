@@ -134,17 +134,17 @@ Added by the maintainer, 2026-12-20, as in Windows' Task Manager, where both can
 ## 5. Performance budgets
 
 Reference machine: the maintainer's MacBook Pro 14-inch (Mac15,6, Nov 2023): Apple M3 Pro, 11-core CPU (5 performance + 6 efficiency), 14-core GPU, 18 GB memory; about 1,000 processes running, release build.
-`make bench` measures every row and exits non-zero if any budget is missed.
+`make bench` measures every automated row, once before each release, and exits non-zero if any budget is missed.
 P5 is measured on back-to-back passes (warm caches); the cost of the app's real 1 s rhythm is covered by P3.
 
 | ID | Metric | Budget | Measured with |
 |---|---|---|---|
 | P1 | Background (window closed, hotkey on): CPU | < 0.1 % average over 60 s | `top -l` on the TaskMan PID |
 | P2 | Background: memory footprint | < 35 MB | `footprint` |
-| P3 | Window open, 1 s sampling: CPU | < 2.5 %, median of 3 launches, each averaged over 60 s (6 launches near a threshold) | CPU time used (`proc_pid_rusage`) |
+| P3 | Window open, 1 s sampling: CPU | < 2.5 %, median of 3 launches, each averaged over 60 s (6 launches near the budget) | CPU time used (`proc_pid_rusage`) |
 | P4 | Window open: memory footprint | < 80 MB, median of P3's launches, read after each one's 60 s | `footprint` |
 | P5 | One sampler pass (all processes + system) | < 5 ms p95 | `taskman-bench` (signposts) |
-| P6 | Launch to first data rendered | < 350 ms | signpost `launch` → `firstRender` |
+| P6 | Launch to first data rendered | < 400 ms | signpost `launch` → `firstRender` |
 | P7 | Hotkey to window visible | < 100 ms | signpost `hotkey` → `windowVisible` |
 | P8 | Scrolling 1,000 rows during live updates | no frame > 16 ms | Instruments, Hitches template (manual) |
 | P9 | Memory growth over 24 h with the window open | < 2 MB | `footprint` at start and end (manual soak) |
@@ -153,6 +153,7 @@ P5 is measured on back-to-back passes (warm caches); the cost of the app's real 
 P3 was 1.5 % until ticket 5, when the maintainer raised it to 2.5 %: on the reference machine, Activity Monitor updating every 1 s used 4.5 % CPU, and 8.4 % counting `sysmond`, the daemon that gathers its data (two 5-minute runs with the same `top` method, quiet machine).
 
 P6 was 300 ms until ticket 6, when the maintainer raised it to 350 ms (2026-12-20): `main` already measured 297.4 ms (99 % of the budget), and SPEC 4.0's window with the grouped Processes page measured 320.5 ms after the launch path was trimmed (the first sampler pass no longer waits for the main thread, the window kept at 900×600).
+It is 400 ms since 2026-12-22 (the maintainer's decision): one version took about 296 ms with a processor core busy and 325–365 ms on a quiet Mac, so a good build could miss 350 ms by chance.
 
 ## 6. Accuracy budgets
 

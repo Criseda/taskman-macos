@@ -26,7 +26,7 @@ lint:
 format:
 	$(SWIFT) format --in-place --recursive --parallel $(LINT_PATHS)
 
-## Every automated budget (P1–P7, P10): writes bench.json and fails on a miss; about 5 minutes.
+## Every automated budget (P1–P7, P10): writes bench.json and fails on a miss; about 6 minutes, before each release.
 ## `scripts/bench.sh P6 P3 P4` runs only the budgets named.
 bench:
 	scripts/bench.sh

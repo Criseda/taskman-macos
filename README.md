@@ -84,7 +84,7 @@ Requires Xcode 26 or later on an Apple Silicon Mac.
 make run          # build the app and open it
 make test         # unit tests
 make lint         # formatting check (make format fixes it)
-make bench        # the performance budgets (SPEC.md §5); writes bench.json, about 5 minutes
+make bench        # the performance budgets (SPEC.md §5); about 6 minutes, before each release
 make bench-1hz    # sampler passes at the app's 1 s rhythm, for information
 ```
 
