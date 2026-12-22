@@ -18,12 +18,16 @@ public struct EndTarget: Sendable, Equatable {
     public var uid: uid_t
     /// In Mach ticks; nil when the list had none (other users' processes). Without one nothing is ended.
     public var startTime: UInt64?
+    public var ppid: pid_t
+    public var path: String?
 
     public init(_ process: ProcessSample) {
         pid = process.pid
         name = process.name
         uid = process.uid
         startTime = process.usage?.startTime
+        ppid = process.ppid
+        path = process.path
     }
 }
 
@@ -32,8 +36,10 @@ public struct EndTarget: Sendable, Equatable {
 public struct EndRequest: Sendable, Equatable {
     /// The row's name: the app's, or the process's.
     public var name: String
-    /// True for an app with its group: the rest of the group is ended only once the app has quit.
+    /// True for an app, menu-bar apps included, with its group: the rest of the group is ended only once the app has quit.
     public var isApp: Bool
+    /// The app's bundle, without a trailing slash.
+    public var bundlePath: String?
     /// The process the row stands for.
     public var leader: EndTarget
     /// The rest of the group; empty for a single process.
@@ -57,7 +63,9 @@ public struct EndRequest: Sendable, Equatable {
         for p in processes where wanted.contains(p.pid) { byPID[p.pid] = p }
         guard let leader = byPID[group.leader] else { return nil }
         name = group.name
-        isApp = group.app != nil
+        // Menu-bar apps are grouped without an app (only apps with a Dock icon have one), but end like one.
+        bundlePath = group.app?.bundlePath ?? leader.path.flatMap(Self.appBundle)
+        isApp = group.app != nil || bundlePath != nil
         self.leader = EndTarget(leader)
         members = group.members.compactMap { pid in
             guard pid != group.leader, pid > 1, pid != ownPID else { return nil }
@@ -65,9 +73,41 @@ public struct EndRequest: Sendable, Equatable {
         }
     }
 
+    /// A selected row of the Processes page. `groups` are the listing's, by leader; `byPID` is `processes` by pid.
+    ///
+    /// An app's main process, listed inside its expanded group, stands for the whole app: ending it ends the app, so
+    /// the same question comes first. Without an app the leader is only the lowest pid, and is ended alone.
+    public static func row(
+        _ id: GroupRowID, groups: [pid_t: ProcessGroup], processes: [ProcessSample], byPID: [pid_t: ProcessSample]
+    ) -> EndRequest? {
+        switch id {
+        case .section: return nil
+        case .group(let leader): return groups[leader].flatMap { EndRequest(group: $0, processes: processes) }
+        case .member(let pid):
+            if let group = groups[pid], let app = EndRequest(group: group, processes: processes), app.isApp {
+                return app
+            }
+            return byPID[pid].map(EndRequest.init(process:))
+        }
+    }
+
+    /// True when it covers `loginwindow`, which runs as the user and holds the login session.
+    public var endsSession: Bool {
+        ([leader] + members).contains {
+            $0.path == "/System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow"
+        }
+    }
+
+    /// The outermost `.app` bundle an executable is in. Not one inside a framework: Homebrew's `python3` runs from
+    /// `Python.framework/…/Python.app`, and is no app.
+    static func appBundle(of path: String) -> String? {
+        guard let app = path.range(of: ".app/"), !path[..<app.lowerBound].contains(".framework/") else { return nil }
+        return path[..<app.upperBound].dropLast().description
+    }
+
     /// Several selected rows, with each process in one request only. A group and its own leader are one request;
     /// a member selected beside its group keeps a request of its own, so it ends even if the app does not quit.
-    static func withoutOverlap(_ requests: [EndRequest]) -> [EndRequest] {
+    public static func withoutOverlap(_ requests: [EndRequest]) -> [EndRequest] {
         var groupLeaders = Set<pid_t>()
         for r in requests where !r.members.isEmpty { groupLeaders.insert(r.leader.pid) }
         var leaders = Set<pid_t>()

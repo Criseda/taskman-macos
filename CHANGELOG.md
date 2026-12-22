@@ -22,6 +22,8 @@ Nothing released yet. Work towards v1.0.0 follows the tickets in
 - Process list (the Details page from ticket 6): every process with Name, PID, User, CPU %, Memory, Threads and disk read and write rates, updated
   every second and sortable by any column. Other users' processes show "—" where their numbers need the admin
   helper (v1.1).
+- End Task and Force End, from the toolbar, a row's menu and the keys (⌫ and ⌘⌫). An app's helpers end with it, and
+  TaskMan asks first when that would also end a program of yours, such as a dev server started in Terminal.
 - Search by name, PID or bundle ID as you type (⌘F).
 - Tree view: View → Show Processes as Tree (⌥⌘T) nests each process under its parent.
 

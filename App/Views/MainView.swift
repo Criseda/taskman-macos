@@ -22,29 +22,33 @@ struct SidebarView: View {
 struct PageView: View {
     let model: LiveModel
     let window: WindowModel
+    let endTasks: EndTasks
     /// Whether the Details page's Threads column is shown; thread counts cost the sampler a call per process.
     @State private var threadsShown = true
 
     var body: some View {
-        page
-            // The sampler stops while the window cannot be seen.
-            .background(WindowVisibilityReader { model.setVisible($0) })
-            .onAppear {
-                model.setVisible(true)
-                BenchMode.contentAppeared()
-            }
-            .onDisappear { model.setVisible(false) }
-            .onChange(of: window.page) { _, page in model.show(page, threadCounts: threadsShown) }
+        VStack(spacing: 0) {
+            page
+            EndNotice(endTasks: endTasks)
+        }
+        // The sampler stops while the window cannot be seen.
+        .background(WindowVisibilityReader { model.setVisible($0) })
+        .onAppear {
+            model.setVisible(true)
+            BenchMode.contentAppeared()
+        }
+        .onDisappear { model.setVisible(false) }
+        .onChange(of: window.page) { _, page in model.show(page, threadCounts: threadsShown) }
     }
 
     /// Each page is its own view, so a new snapshot re-evaluates only the page.
     @ViewBuilder private var page: some View {
         switch window.page {
         case .processes:
-            ProcessesPage(model: model, window: window)
+            ProcessesPage(model: model, window: window, endTasks: endTasks)
         case .details:
             DetailsPage(
-                model: model, window: window,
+                model: model, window: window, endTasks: endTasks,
                 threadsShown: { shown in
                     threadsShown = shown
                     model.show(.details, threadCounts: shown)
@@ -58,14 +62,36 @@ struct PageView: View {
     }
 }
 
+/// What could not be ended, in a bar under the list (SPEC 4.5), so the list stays in use.
+struct EndNotice: View {
+    let endTasks: EndTasks
+
+    var body: some View {
+        if let notice = endTasks.notice {
+            Divider()
+            HStack(alignment: .firstTextBaseline) {
+                Image(systemName: "exclamationmark.triangle").foregroundStyle(.secondary).accessibilityHidden(true)
+                Text(notice).textSelection(.enabled)
+                Spacer()
+                Button("Dismiss", systemImage: "xmark") { endTasks.notice = nil }
+                    .labelStyle(.iconOnly).buttonStyle(.borderless)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+        }
+    }
+}
+
 /// The Processes page (SPEC 4.1).
 struct ProcessesPage: View {
     let model: LiveModel
     let window: WindowModel
+    let endTasks: EndTasks
 
     var body: some View {
         GroupTable(
-            snapshot: model.snapshot, apps: model.apps, query: window.query, goToDetails: { window.goToDetails($0) })
+            snapshot: model.snapshot, apps: model.apps, query: window.query, endTasks: endTasks,
+            goToDetails: { window.goToDetails($0) })
     }
 }
 
@@ -73,12 +99,14 @@ struct ProcessesPage: View {
 struct DetailsPage: View {
     let model: LiveModel
     let window: WindowModel
+    let endTasks: EndTasks
     let threadsShown: (Bool) -> Void
     @AppStorage(ProcessListMode.defaultsKey) private var mode: ProcessListMode = .flat
 
     var body: some View {
         ProcessTable(
-            snapshot: model.snapshot, mode: mode, query: window.query, select: window.detailsSelection,
+            snapshot: model.snapshot, mode: mode, query: window.query, endTasks: endTasks,
+            select: window.detailsSelection,
             selected: { window.detailsSelection = nil }, hiddenBySearch: { window.query = "" },
             threadsShown: threadsShown)
     }
