@@ -55,12 +55,12 @@ struct PerformanceTests {
         #expect(history.points.count == 1)
     }
 
-    @Test("runs start before the first dash part in the graph, and reach one point past the end")
+    @Test("runs start before the first dash part on the graph")
     func edges() {
         var history = PerformanceHistory()
+        #expect(history.runs().isEmpty)
         for i in 0...100 { history.append(snapshot(Double(i), interval: 1), updateInterval: .seconds(1)) }
-        let end = UInt64(1_099.5 * 1e9)
-        let runs = seconds(history.runs(from: end, to: end))
+        let runs = seconds(history.runs())
         #expect(runs.count == 1)
         #expect(runs.first?.first == 35 && runs.first?.last == 100, "1,035 s is a multiple of 15")
     }
@@ -71,16 +71,12 @@ struct PerformanceTests {
         for i in 0...3 { history.append(snapshot(Double(i), interval: 1), updateInterval: .seconds(1)) }
         // the sampler restarted for another page
         history.append(snapshot(3.4, interval: 0.15), updateInterval: .seconds(1))
+        #expect(seconds(history.runs()) == [[0, 1, 2, 3, 3.4]])
         history.append(snapshot(20, interval: 0.15), updateInterval: .seconds(1))  // the window was closed
         history.append(snapshot(21, interval: 1), updateInterval: .seconds(1))
-        #expect(
-            seconds(history.runs(from: 1_020 * Self.second, to: 1_021 * Self.second)) == [
-                [0, 1, 2, 3, 3.4], [20, 21],
-            ])
-        #expect(
-            seconds(history.runs(from: 1_010 * Self.second, to: 1_010 * Self.second)) == [[0, 1, 2, 3, 3.4]],
-            "a run past the edge")
-        #expect(seconds(history.runs(from: 1_078 * Self.second, to: 1_078 * Self.second)) == [[3.4], [20, 21]])
+        #expect(seconds(history.runs()) == [[0, 1, 2, 3, 3.4], [20, 21]])
+        history.append(snapshot(78, interval: 1), updateInterval: .seconds(1))
+        #expect(seconds(history.runs()) == [[3.4], [20, 21], [78]])
     }
 
     @Test("at Low, a page change just before the next sample is no gap; a closed window is")
@@ -92,27 +88,11 @@ struct PerformanceTests {
         #expect(history.points.map(\.continues) == [false, true, true, true, false])
     }
 
-    @Test("a graph keeps its distance after a change to a faster speed, until samples come faster")
-    func delay() {
-        var history = PerformanceHistory()
-        func milliseconds(_ update: Duration) -> UInt64 { history.delayNanos(updateInterval: update) / 1_000_000 }
-        #expect(milliseconds(.seconds(1)) == 1_100)
-        history.append(snapshot(0, interval: 4), updateInterval: .seconds(4))
-        #expect(milliseconds(.milliseconds(500)) == 4_100)
-        history.append(snapshot(0.53, interval: 0.53), updateInterval: .milliseconds(500))
-        #expect(milliseconds(.milliseconds(500)) == 600, "a timer 30 ms late does not move the graph")
-        history.append(snapshot(9_000, interval: 800), updateInterval: .seconds(1))
-        #expect(milliseconds(.seconds(1)) == 4_100, "the Mac slept")
-    }
-
-    @Test("the scale covers every point still on the delayed graph, and no older ones")
+    @Test("the scale covers every point on the graph, and no older ones")
     func visible() {
         var history = PerformanceHistory()
         for i in 0...100 { history.append(snapshot(Double(i), interval: 1), updateInterval: .seconds(1)) }
-        func oldest(_ delay: UInt64) -> [Double] { seconds([[history.visible(delayNanos: delay).first!]])[0] }
-        #expect(oldest(0) == [40])
-        #expect(oldest(1_100_000_000) == [38])
-        #expect(oldest(2_000 * Self.second) == [0])
+        #expect(seconds([Array(history.visible)])[0].first == 40)
     }
 
     @Test(
@@ -138,20 +118,136 @@ struct PerformanceTests {
             pressure: .normal, swapUsedBytes: 0)
         let system = SystemSample(memory: memory, counts: SystemCounts(processes: 5, threads: 70), bootTime: 100)
         let s = Snapshot(timeNanos: 1, processes: [], coalitionUsage: [:], system: system, previous: nil)
-        #expect(PerformanceFigures.summary(.memory, s) == "8 GB of 16 GB (50%)")
-        #expect(PerformanceFigures.summary(.cpu, s) == "—")
+        #expect(PerformanceFigures.summary(.memory, s) == ["8 GB of 16 GB", "50%"])
+        #expect(PerformanceFigures.summary(.cpu, s) == ["—"])
         let cpu = PerformanceFigures.figures(.cpu, s, now: 160)
         #expect(cpu.map(\.value) == ["—", "5", "70", "0:00:01:00"])
         #expect(
             PerformanceFigures.figures(.memory, s, now: 0).map(\.value)
                 == ["8.00 GB", "4.00 GB", "2.00 GB", "2.00 GB", "3.00 GB", "0 KB"])
         let nothing = Snapshot(timeNanos: 1, processes: [], coalitionUsage: [:], previous: nil)
-        for resource in PerformanceResource.allCases {
+        for resource in [PerformanceResource.cpu, .memory, .disk(1), .network("en0")] {
             #expect(PerformanceFigures.figures(resource, nothing, now: 0).allSatisfy { $0.value == "—" })
         }
     }
 
+    private let ssd = DiskInfo(
+        number: 0, model: "APPLE SSD AP0512Z", isSolidState: true, connection: "Apple Fabric", isExternal: false,
+        capacityBytes: 500_277_792_768, volumes: ["Macintosh HD"], availableBytes: 115_000_000_000)
+    private let stick = DiskInfo(
+        number: 4, model: "Ultra", isSolidState: nil, connection: "USB", isExternal: true,
+        capacityBytes: 2_000_398_934_016, volumes: ["PHOTOS", "BOOT"], availableBytes: nil)
+
+    @Test("each disk and connected network is listed, in a fixed order")
+    func resources() {
+        var system = SystemSample(
+            interfaces: [
+                "en10": NetworkCounters(bytesReceived: 0, bytesSent: 0, linkSpeed: 1_000_000_000),
+                "en4": NetworkCounters(bytesReceived: 0, bytesSent: 0),  // no cable
+                "en0": NetworkCounters(bytesReceived: 0, bytesSent: 0),
+            ], addresses: ["en0": InterfaceAddresses(ipv4: ["192.0.2.1"])], diskInfo: [7: stick, 9: ssd])
+        #expect(
+            PerformanceResource.all(in: system) == [
+                .cpu, .memory, .disk(9), .disk(7), .network("en0"), .network("en10"),
+            ])
+        system.diskInfo[7] = nil
+        #expect(!PerformanceResource.all(in: system).contains(.disk(7)))
+        #expect(PerformanceResource.all(in: nil) == [.cpu, .memory])
+    }
+
+    @Test("a disk's name, type, size and rates")
+    func disk() {
+        func sample(_ bytes: UInt64, _ operations: UInt64) -> SystemSample {
+            SystemSample(
+                disks: [
+                    7: DiskCounters(
+                        bytesRead: bytes, bytesWritten: 0, operations: operations, operationNanos: operations * 250_000)
+                ], diskInfo: [7: stick, 9: ssd])
+        }
+        let first = Snapshot(timeNanos: 1, processes: [], coalitionUsage: [:], system: sample(0, 0), previous: nil)
+        let s = Snapshot(
+            timeNanos: 1 + 2 * Self.second, processes: [], coalitionUsage: [:], system: sample(4_000_000, 100),
+            previous: first)
+        #expect(s.systemRates?.disks[7]?.readBytesPerSecond == 2_000_000)
+        #expect(PerformanceFigures.title(.disk(9), s) == "Disk 0 (Macintosh HD)")
+        #expect(PerformanceFigures.title(.disk(9), s, inList: true) == "Disk 0")
+        #expect(PerformanceFigures.summary(.disk(7), s)[0] == "PHOTOS · USB drive")
+        #expect(
+            PerformanceFigures.scaleRate(200_000) == "200 KB/s" && PerformanceFigures.scaleRate(4.5e9) == "4.5 GB/s")
+        #expect(PerformanceFigures.hardware(.disk(9), s) == "APPLE SSD AP0512Z")
+        let figures = Dictionary(
+            uniqueKeysWithValues: PerformanceFigures.figures(.disk(7), s, now: 0).map { ($0.label, $0.value) })
+        #expect(figures["Average response time"] == "0.25 ms")
+        #expect(figures["Type"] == "USB drive" && figures["Capacity"] == "2 TB" && figures["Available"] == "—")
+        #expect(figures["Volumes"] == "PHOTOS, BOOT")
+        #expect(PerformanceFigures.diskSize(ssd.capacityBytes) == "500 GB")
+    }
+
+    @Test("disk types")
+    func diskTypes() {
+        func type(_ solid: Bool?, _ connection: String, external: Bool) -> String {
+            var disk = ssd
+            (disk.isSolidState, disk.connection, disk.isExternal) = (solid, connection, external)
+            return disk.type
+        }
+        #expect(type(true, "Apple Fabric", external: false) == "SSD")
+        #expect(type(false, "SATA", external: false) == "Hard drive")
+        #expect(type(false, "USB", external: true) == "Hard drive (USB)")
+        #expect(type(true, "PCI-Express", external: true) == "SSD (external)")
+        #expect(type(nil, "Secure Digital", external: false) == "SD card")
+    }
+
+    @Test(
+        "link speeds", arguments: [(1_536_000_000, "1.5 Gbps"), (1_000_000_000, "1 Gbps"), (866_700_000, "867 Mbps")])
+    func linkSpeed(bits: UInt64, text: String) { #expect(PerformanceFigures.linkSpeed(bits) == text) }
+
+    @Test("the core table, and Copy's text")
+    func cores() throws {
+        let levels = [
+            CoreLevel(
+                kind: .performance, cores: 5, l1InstructionBytes: 196_608, l1DataBytes: 131_072, l2Bytes: 16_777_216,
+                coresPerL2: 5, maxMegahertz: 4_056),
+            CoreLevel(kind: .efficiency, cores: 6, l2Bytes: 4_194_304, coresPerL2: 6),
+        ]
+        func sample(_ fast: [UInt64]) -> SystemSample {
+            SystemSample(
+                cpu: CPUInfo(name: "Apple M3 Pro", levels: levels),
+                speedTimes: [.performance: fast, .efficiency: [5, 5]],
+                speeds: [.performance: [1_000, 4_000], .efficiency: [700, 2_700]])
+        }
+        let first = Snapshot(timeNanos: 1, processes: [], coalitionUsage: [:], system: sample([0, 0]), previous: nil)
+        let s = Snapshot(
+            timeNanos: 1 + Self.second, processes: [], coalitionUsage: [:], system: sample([10, 30]), previous: first)
+        let table = try #require(PerformanceFigures.cores(s))
+        #expect(table.types == ["Performance", "Efficiency"])
+        let rows = Dictionary(uniqueKeysWithValues: table.rows.map { ($0.label, $0.values) })
+        #expect(rows["Speed"] == ["3.25 GHz", "Idle"])
+        #expect(rows["Maximum speed"] == ["4.06 GHz", "—"])
+        #expect(rows["L1 instruction cache"] == ["192 KB per core", "—"])
+        #expect(rows["L2 cache"] == ["16 MB per 5 cores", "4 MB per 6 cores"])
+        let text = PerformanceFigures.text(.cpu, s, now: 0)
+        #expect(text.hasPrefix("CPU\nApple M3 Pro\n\nUtilisation\t"))
+        #expect(text.contains("\nSpeed\t3.25 GHz\tIdle\n"))
+    }
+
     // MARK: The live system
+
+    @Test("the startup disk's size and volume equal diskutil's", .tags(.liveSystem))
+    func startupDisk() throws {
+        let disks = SystemSampler().sample().diskInfo.values
+        let startup = try #require(disks.first { $0.volumes.contains(where: { _ in true }) && !$0.isExternal })
+        let plist = try run("/usr/sbin/diskutil", ["info", "-plist", "disk\(startup.number)"])
+        let info = try #require(
+            PropertyListSerialization.propertyList(from: Data(plist.utf8), format: nil) as? [String: Any])
+        #expect((info["TotalSize"] as? NSNumber)?.uint64Value == startup.capacityBytes)
+        #expect((info["SolidState"] as? Bool) == startup.isSolidState)
+        let root = try run("/usr/sbin/diskutil", ["info", "-plist", "/"])
+        let volume = try #require(
+            PropertyListSerialization.propertyList(from: Data(root.utf8), format: nil) as? [String: Any])
+        #expect(startup.volumes.contains(try #require(volume["VolumeName"] as? String)))
+        let free = try #require((volume["APFSContainerFree"] as? NSNumber)?.doubleValue)
+        #expect(abs(Double(try #require(startup.availableBytes)) - free) < 5e9)
+    }
 
     @Test("up time and swap equal sysctl's", .tags(.liveSystem))
     func bootAndSwap() throws {

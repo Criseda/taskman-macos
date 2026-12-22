@@ -12,12 +12,12 @@ final class InterfaceNames {
     private var names: [String: String] = [:]
     @ObservationIgnored private var asked: Set<String> = []
 
-    /// "Wi-Fi (en0)", or "en0" until the name is known or if there is none.
-    func title(_ interface: String) -> String {
+    /// Nil until the name is known, or if there is none.
+    func name(_ interface: String) -> String? {
         if names[interface] == nil, asked.insert(interface).inserted {
             Task { names.merge(await Self.read()) { $1 } }
         }
-        return names[interface].map { "\($0) (\(interface))" } ?? interface
+        return names[interface]
     }
 
     @concurrent

@@ -79,14 +79,14 @@ Every process, one row each (Windows' Details page).
 - Search filters by name, PID or bundle ID as you type. (T)
 
 ### 4.3 Performance page
-Laid out as in Windows: a list of CPU, Memory, Disk and Network, each with a small live graph and its current value; selecting one shows its large graph with its figures below. (M)
-- **CPU:** total graph; Change Graph To → Logical Processors (in the graph's right-click menu and the View menu) shows a per-core grid with each core labelled P or E. Below it: uptime and the number of processes and threads. (T for labelling, uptime and counts; M for the grid)
+Laid out as in Windows: a list of CPU, Memory, each disk and each connected network, each with a small live graph and its current value; selecting one shows its large graph with its figures below, and what the hardware is at the top right. (M) Extended by the maintainer on 2026-12-22, who found one generic "Disk" and "Network" too bare.
+- **CPU:** total graph; Change Graph To → Logical Processors (in the graph's right-click menu and the View menu) shows a per-core grid with each core labelled with its type: P, E, or S for the super cores of M5 and later. Below it: uptime and the number of processes and threads, and for each core type the number of cores, the current and maximum clock speed, and the L1 and L2 caches. At the top right: the chip's name. All of it is read from macOS, never from a list of chips; what macOS does not report, such as the system level cache, is not shown. (T for labelling, uptime, counts, speeds and caches; M for the grid)
 - **Memory:** used/total, memory pressure (normal, warning, critical), breakdown into App, Wired, Compressed and Cached, and swap used. (T)
-- **Disk:** total read and write throughput graph. (M)
-- **Network:** total send and receive throughput graph across physical interfaces, with each interface's name and IPv4/IPv6 addresses, read from the Mac itself (no network request). (T for the addresses, M for the graph)
+- **Disks:** one entry for each physical disk, appearing and disappearing as disks are plugged in and removed: read and write throughput graph, average response time, volume names, type (SSD, hard drive, USB drive, SD card), capacity and free space, with the model at the top right. No active time: macOS adds up overlapping operations, so it cannot be told. (T for the figures, M for plugging in)
+- **Networks:** one entry for each connected physical interface, by the name System Settings gives it: send and receive throughput graph, link speed and IPv4/IPv6 addresses, read from the Mac itself (no network request). (T for the addresses, M for the graph)
 - Edit → Copy (⌘C) copies the selected resource's figures as text, as in Windows. (T)
 - Summary View (View menu, or double-clicking the list, as in Windows) shrinks the window to the graphs alone; the same again restores it. (M)
-- All graphs keep 60 s of history in fixed-size ring buffers and scroll smoothly between samples. (T for buffers, M for smoothness)
+- All graphs keep 60 s of history in fixed-size ring buffers and move on by one step with each sample, as Windows' and Activity Monitor's do: smooth scrolling was built and rejected (the maintainer's decision, 2026-12-22). The large graph has a labelled line every 10 % and every 10 seconds. (T for buffers, M for the graphs)
 
 ### 4.4 Startup apps page
 - Read-only list of plists in `~/Library/LaunchAgents`, `/Library/LaunchAgents` and `/Library/LaunchDaemons`, with columns as close to Windows' as macOS allows (T):
@@ -182,7 +182,7 @@ Before v1, a preview for other people to try (the maintainer's decision, 2026-12
 - the Processes and Details pages as built;
 - End task and Force end (§4.5), without Run New Task, Restart and End Process Tree;
 - the global hotkey and background mode (§4.6) and the menu-bar item (§4.7);
-- the Performance page's four graphs with their figures (§4.3), without Summary View, Logical Processors and Copy;
+- the Performance page (§4.3), without Summary View;
 - a zip on GitHub Releases and the cask, without Sparkle: updates come from `brew upgrade` or a new zip.
 
 `make test` and `make bench` pass, with no budget pending. A page that is not built yet is left out of the sidebar. Everything else in section 4 follows for v1.

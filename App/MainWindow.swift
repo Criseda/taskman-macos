@@ -140,7 +140,14 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
     @objc private func endTask(_ sender: Any?) { endTasks.end(.end) }
     @objc private func forceEnd(_ sender: Any?) { endTasks.end(.force) }
 
-    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool { endTasks.canEnd }
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(copy(_:)) { return windowModel.page == .performance && model.snapshot != nil }
+        return endTasks.canEnd
+    }
+
+    /// Edit → Copy on the Performance page: the selected resource's figures as text (SPEC 4.3). A text field with the
+    /// focus copies its own selection first.
+    @objc func copy(_ sender: Any?) { PerformancePage.copyFigures(model: model, window: windowModel) }
 
     // MARK: Search
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import Darwin
+import Foundation
 
 /// Every macOS call TaskMan uses that is not in the public SDK, in one place so it is easy to audit.
 ///
@@ -13,14 +14,16 @@ public enum PrivateAPI {
 
     /// Every symbol looked up below, with the feature that is lost without it. `PrivateAPITests` checks
     /// that all of them resolve; add each new symbol here.
-    public static let allSymbols: [(name: String, feature: String)] = [
-        (responsibleSymbol, "grouping step 1: responsible pid"),
-        (coalitionUsageSymbol, "coalition totals on Apps-tab rows"),
-    ]
+    public static let allSymbols: [(name: String, feature: String)] =
+        [
+            (responsibleSymbol, "grouping step 1: responsible pid"),
+            (coalitionUsageSymbol, "coalition totals on Apps-tab rows"),
+        ] + IOReport.symbols.map { ($0, "clock speed on the Performance page") }
 
     /// True when `name` can be found in the loaded system libraries.
     public static func resolves(_ name: String) -> Bool {
-        dlsym(rtldDefault, name) != nil
+        _ = IOReport.library
+        return dlsym(rtldDefault, name) != nil
     }
 
     // MARK: Responsibility
@@ -73,6 +76,55 @@ public enum PrivateAPI {
     public static func coalitionUsageWords(_ id: UInt64, into words: inout [UInt64]) -> Bool {
         guard let fn = coalitionUsageFn, words.count >= CoalitionWord.count else { return false }
         return words.withUnsafeMutableBytes { fn(id, $0.baseAddress, $0.count) } == 0
+    }
+
+    // MARK: Core speeds
+
+    /// `libIOReport`, which `powermetrics` reads too. Without privileges it gives the time each core spent at each of its
+    /// speeds. Loaded only when a speed is first asked for.
+    enum IOReport {
+        nonisolated(unsafe) fileprivate static let library = dlopen("/usr/lib/libIOReport.dylib", RTLD_LAZY)
+        fileprivate static let symbols = [
+            "IOReportCopyChannelsInGroup", "IOReportCreateSubscription", "IOReportCreateSamples",
+            "IOReportChannelGetChannelName", "IOReportStateGetCount", "IOReportStateGetNameForIndex",
+            "IOReportStateGetResidency",
+        ]
+
+        typealias CopyChannels =
+            @convention(c) (CFString?, CFString?, UInt64, UInt64, UInt64) -> Unmanaged<CFMutableDictionary>?
+        typealias Subscribe =
+            @convention(c) (
+                UnsafeRawPointer?, CFMutableDictionary, UnsafeMutablePointer<Unmanaged<CFMutableDictionary>?>, UInt64,
+                CFTypeRef?
+            ) -> Unmanaged<CFTypeRef>?
+        typealias CreateSamples =
+            @convention(c) (CFTypeRef, CFMutableDictionary, CFTypeRef?) -> Unmanaged<CFDictionary>?
+        typealias ChannelName = @convention(c) (CFDictionary) -> Unmanaged<CFString>?
+        typealias StateCount = @convention(c) (CFDictionary) -> Int32
+        typealias StateName = @convention(c) (CFDictionary, Int32) -> Unmanaged<CFString>?
+        typealias StateResidency = @convention(c) (CFDictionary, Int32) -> Int64
+
+        struct Functions {
+            let copyChannels: CopyChannels
+            let subscribe: Subscribe
+            let createSamples: CreateSamples
+            let channelName: ChannelName
+            let stateCount: StateCount
+            let stateName: StateName
+            let stateResidency: StateResidency
+        }
+
+        /// Nil if macOS no longer has any one of them.
+        static func functions() -> Functions? {
+            guard library != nil, let copyChannels: CopyChannels = symbol(symbols[0]),
+                let subscribe: Subscribe = symbol(symbols[1]), let createSamples: CreateSamples = symbol(symbols[2]),
+                let channelName: ChannelName = symbol(symbols[3]), let stateCount: StateCount = symbol(symbols[4]),
+                let stateName: StateName = symbol(symbols[5]), let residency: StateResidency = symbol(symbols[6])
+            else { return nil }
+            return Functions(
+                copyChannels: copyChannels, subscribe: subscribe, createSamples: createSamples,
+                channelName: channelName, stateCount: stateCount, stateName: stateName, stateResidency: residency)
+        }
     }
 
     // MARK: Lookup

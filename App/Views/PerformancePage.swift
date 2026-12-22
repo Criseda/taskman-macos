@@ -2,47 +2,73 @@
 import SwiftUI
 import TaskManKit
 
-/// The Performance page (SPEC 4.3), laid out as in Windows: the resources with a small graph each, and the selected
-/// one's large graph with its figures below.
+/// The Performance page (SPEC 4.3), laid out as in Windows: the processor, the memory, each disk and each network with a
+/// small graph, and the selected one's large graph with its figures below.
 struct PerformancePage: View {
     let model: LiveModel
     let window: WindowModel
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let motion = GraphMotion(model: model, reduceMotion: reduceMotion)
+        let snapshot = model.snapshot
+        let shown = window.shownResource(in: snapshot)
         HStack(spacing: 0) {
             List(
                 selection: Binding<PerformanceResource?>(
-                    get: { window.resource }, set: { if let resource = $0 { window.resource = resource } })
+                    get: { shown }, set: { if let resource = $0 { window.resource = resource } })
             ) {
-                ForEach(PerformanceResource.allCases) { resource in
-                    ResourceRow(resource: resource, model: model, motion: motion).tag(resource)
+                ForEach(PerformanceResource.all(in: snapshot?.system)) { resource in
+                    ResourceRow(
+                        resource: resource, title: Self.title(resource, snapshot, inList: true), snapshot: snapshot,
+                        history: model.history
+                    ).tag(resource)
                 }
             }
             .listStyle(.inset)
             .frame(width: 240)
             Divider()
-            ResourceDetail(resource: window.resource, model: model, motion: motion)
+            ResourceDetail(
+                resource: shown, title: Self.title(shown, snapshot), model: model, window: window)
         }
+    }
+
+    static func title(_ resource: PerformanceResource, _ snapshot: Snapshot?, inList: Bool = false) -> String {
+        PerformanceFigures.title(resource, snapshot, networkName: networkName(resource), inList: inList)
+    }
+
+    private static func networkName(_ resource: PerformanceResource) -> String? {
+        guard case .network(let interface) = resource else { return nil }
+        return InterfaceNames.shared.name(interface)
+    }
+
+    /// Copy, in the Edit menu and the graph's (SPEC 4.3).
+    static func copyFigures(model: LiveModel, window: WindowModel) {
+        guard let snapshot = model.snapshot else { return }
+        let resource = window.shownResource(in: snapshot)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(
+            PerformanceFigures.text(
+                resource, snapshot, now: Int(Date.now.timeIntervalSince1970), networkName: networkName(resource)),
+            forType: .string)
     }
 }
 
 private struct ResourceRow: View {
     let resource: PerformanceResource
-    let model: LiveModel
-    let motion: GraphMotion
+    let title: String
+    let snapshot: Snapshot?
+    let history: PerformanceHistory
 
     var body: some View {
         HStack(spacing: 10) {
-            HistoryGraph(resource: resource, history: model.history, motion: motion)
-                .frame(width: 64, height: 44)
+            HistoryGraph(title: title, resource: resource, history: history)
+                .frame(width: 60, height: 44)
                 .accessibilityHidden(true)  // the large graph and the text beside it say the same
             VStack(alignment: .leading, spacing: 2) {
-                Text(resource.title).font(.headline)
-                Text(model.snapshot.map { PerformanceFigures.summary(resource, $0) } ?? " ")
-                    .font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
-                    .lineLimit(2)
+                Text(title).font(.headline).lineLimit(1).truncationMode(.tail).help(title)
+                ForEach(snapshot.map { PerformanceFigures.summary(resource, $0) } ?? [" "], id: \.self) { line in
+                    Text(line).font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                }
             }
         }
         .padding(.vertical, 4)
@@ -52,8 +78,9 @@ private struct ResourceRow: View {
 
 private struct ResourceDetail: View {
     let resource: PerformanceResource
+    let title: String
     let model: LiveModel
-    let motion: GraphMotion
+    @Bindable var window: WindowModel
 
     /// Scrolls when the figures do not fit, as in a small window or with many addresses; otherwise the graph takes the
     /// space that is left.
@@ -66,18 +93,41 @@ private struct ResourceDetail: View {
         }
     }
 
+    private var showsCores: Bool { resource == .cpu && window.showsCores }
+
     private var content: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
-                Text(resource.title).font(.title2.bold())
-                Spacer()
-                if resource.lines.count > 1 { legend }
+                Text(title).font(.title2.bold()).lineLimit(1)
+                Spacer(minLength: 12)
+                if let hardware = model.snapshot.flatMap({ PerformanceFigures.hardware(resource, $0) }) {
+                    Text(hardware).font(.title3).lineLimit(1).textSelection(.enabled)
+                }
             }
-            VStack(spacing: 4) {
-                caption(axisName, resource.format(resource.top(model.history, motion)))
-                HistoryGraph(resource: resource, history: model.history, motion: motion, isLarge: true)
-                    .frame(minHeight: 120)
-                caption("60 seconds", "0")
+            VStack(spacing: 6) {
+                HStack {
+                    Text(showsCores ? "% Utilisation of each core over 60 seconds" : axisName)
+                        .font(.caption).foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                    Spacer()
+                    if resource.lines.count > 1 { legend.padding(.trailing, labelWidth + 6) }
+                }
+                if showsCores, let snapshot = model.snapshot {
+                    CoreGraphs(snapshot: snapshot, history: model.history).frame(minHeight: 240)
+                } else {
+                    largeGraph
+                }
+            }
+            .contextMenu {
+                if resource == .cpu {
+                    Picker("Change Graph To", selection: $window.showsCores) {
+                        Text("Overall Utilisation").tag(false)
+                        Text("Logical Processors").tag(true)
+                    }
+                    .pickerStyle(.menu)
+                    Divider()
+                }
+                Button("Copy") { PerformancePage.copyFigures(model: model, window: window) }
             }
             if let snapshot = model.snapshot { figures(snapshot) }
         }
@@ -85,22 +135,30 @@ private struct ResourceDetail: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
-    private var axisName: String {
-        switch resource {
-        case .cpu: "% Utilisation"
-        case .memory: "% Memory used"
-        case .disk, .network: "Throughput"
+    private var largeGraph: some View {
+        VStack(spacing: 4) {
+            HStack(spacing: 6) {
+                HistoryGraph(title: title, resource: resource, history: model.history, isLarge: true)
+                ValueLabels(resource: resource, top: resource.top(model.history)).frame(width: labelWidth)
+            }
+            .frame(minHeight: 160)
+            TimeLabels().padding(.trailing, labelWidth + 6)
         }
     }
 
-    private func caption(_ left: String, _ right: String) -> some View {
-        HStack {
-            Text(left)
-            Spacer()
-            Text(right).monospacedDigit()
+    private var labelWidth: CGFloat {
+        switch resource {
+        case .cpu, .memory: 32
+        case .disk, .network: 56
         }
-        .font(.caption).foregroundStyle(.secondary)
-        .accessibilityHidden(true)
+    }
+
+    private var axisName: String {
+        switch resource {
+        case .cpu: "% Utilisation over 60 seconds"
+        case .memory: "% Memory used over 60 seconds"
+        case .disk, .network: "Throughput over 60 seconds"
+        }
     }
 
     private var legend: some View {
@@ -123,10 +181,13 @@ private struct ResourceDetail: View {
     @ViewBuilder private func figures(_ snapshot: Snapshot) -> some View {
         let now = Int(Date.now.timeIntervalSince1970)
         LazyVGrid(
-            columns: [GridItem(.adaptive(minimum: 120), alignment: .topLeading)], alignment: .leading, spacing: 12
+            columns: [GridItem(.adaptive(minimum: 130), alignment: .topLeading)], alignment: .leading, spacing: 12
         ) {
             ForEach(PerformanceFigures.figures(resource, snapshot, now: now)) { figure in
-                FigureView(label: figure.label) { Text(figure.value).monospacedDigit() }
+                // An IPv6 address does not fit a column: it gets a row of its own below.
+                if figure.label != Self.wide {
+                    FigureView(label: figure.label) { Text(figure.value).monospacedDigit() }
+                }
             }
             if resource == .memory, let pressure = snapshot.system.memory?.pressure {
                 FigureView(label: "Memory pressure") {
@@ -136,23 +197,40 @@ private struct ResourceDetail: View {
                 }
             }
         }
-        if resource == .network { addresses(snapshot.system.addresses) }
+        .textSelection(.enabled)
+        if let figure = PerformanceFigures.figures(resource, snapshot, now: now).first(where: { $0.label == Self.wide })
+        {
+            FigureView(label: figure.label) { Text(figure.value).monospacedDigit() }.textSelection(.enabled)
+        }
+        if resource == .cpu, let table = PerformanceFigures.cores(snapshot) { CoreTypes(table: table) }
     }
 
-    @ViewBuilder private func addresses(_ all: [String: InterfaceAddresses]) -> some View {
-        ForEach(all.sorted { $0.key.localizedStandardCompare($1.key) == .orderedAscending }, id: \.key) {
-            name, address in
-            HStack(alignment: .top, spacing: 24) {
-                FigureView(label: "Interface") { Text(InterfaceNames.shared.title(name)) }
-                if !address.ipv4.isEmpty {
-                    FigureView(label: "IPv4 address") { Text(address.ipv4.joined(separator: "\n")) }
-                }
-                if !address.ipv6.isEmpty {
-                    FigureView(label: "IPv6 address") { Text(address.ipv6.joined(separator: "\n")) }
-                }
+    private static let wide = "IPv6 address"
+}
+
+/// The chip's core types side by side: how many, how fast, and their caches.
+private struct CoreTypes: View {
+    let table: CoreTable
+
+    var body: some View {
+        Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 4) {
+            GridRow {
+                Text("Core type").foregroundStyle(.secondary)
+                ForEach(table.types, id: \.self) { Text($0).fontWeight(.semibold) }
             }
-            .textSelection(.enabled)
+            Divider().gridCellUnsizedAxes(.horizontal)
+            ForEach(table.rows) { row in
+                GridRow {
+                    Text(row.label).foregroundStyle(.secondary)
+                    ForEach(Array(row.values.enumerated()), id: \.offset) { Text($0.element).monospacedDigit() }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(row.label)
+                .accessibilityValue(zip(table.types, row.values).map { "\($0) \($1)" }.joined(separator: ", "))
+            }
         }
+        .lineLimit(1)
+        .textSelection(.enabled)
     }
 }
 
@@ -170,14 +248,6 @@ private struct FigureView<Value: View>: View {
 }
 
 extension MemoryPressure {
-    fileprivate var title: String {
-        switch self {
-        case .normal: "Normal"
-        case .warning: "Warning"
-        case .critical: "Critical"
-        }
-    }
-
     /// A shape for each, so the level does not depend on its colour.
     fileprivate var symbol: String {
         switch self {

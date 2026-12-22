@@ -3,16 +3,15 @@ import AppKit
 import SwiftUI
 import TaskManKit
 
-/// A graph's lines, drawn once per sample and moved by Core Animation in between.
+/// A graph's lines, as Core Animation shapes that change once per sample.
 ///
-/// Not a `Canvas` in a `TimelineView`: redrawn once per pixel of movement it took about 19 % CPU with the page's five
-/// graphs, and even without movement the app's footprint was 146 MB (2026-12-22, budgets P3 and P4).
+/// Not a `Canvas`: with the page's graphs in canvases the app's footprint was 146 MB, against 29 MB with these
+/// (2026-12-22, budget P4).
 struct GraphLines: NSViewRepresentable {
     let lines: [GraphLine]
     let color: NSColor
     let top: Double
     let history: PerformanceHistory
-    let motion: GraphMotion
     let width: CGFloat
 
     func makeNSView(context: Context) -> GraphLinesView { GraphLinesView() }
@@ -21,7 +20,6 @@ struct GraphLines: NSViewRepresentable {
 
 final class GraphLinesView: NSView {
     var graph: GraphLines? { didSet { draw() } }
-    /// Holds the lines, and is what moves.
     private let plot = CALayer()
 
     override init(frame: NSRect) {
@@ -33,6 +31,9 @@ final class GraphLinesView: NSView {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    /// Clicks go to the SwiftUI view around it, which has the menu.
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     override func layout() {
         super.layout()
@@ -50,34 +51,13 @@ final class GraphLinesView: NSView {
         defer { CATransaction.commit() }
         CATransaction.setDisableActions(true)
 
-        // The graph's right edge in time, now and as it moves on.
-        let start = CACurrentMediaTime()
-        let edge = graph.motion.delayNanos.map { BenchClock.now() - $0 } ?? graph.history.points.last?.timeNanos ?? 0
-        effectiveAppearance.performAsCurrentDrawingAppearance { setLines(graph, edge: edge) }
-
-        plot.removeAnimation(forKey: "scroll")
-        guard let delay = graph.motion.delayNanos else { return }
-        // Longer than until the next sample, which starts a new movement from where this one is by then.
-        let duration = 3 * Double(delay) / 1e9
-        let scroll = CABasicAnimation(keyPath: "position.x")
-        scroll.fromValue = 0
-        scroll.toValue = -bounds.width * duration / Self.span
-        scroll.beginTime = start
-        scroll.duration = duration
-        scroll.timingFunction = CAMediaTimingFunction(name: .linear)
-        scroll.fillMode = .forwards
-        scroll.isRemovedOnCompletion = false
-        // The line moves about 20 pixels a second; more frames than this show no difference.
-        scroll.preferredFrameRateRange = CAFrameRateRange(minimum: 15, maximum: 30, preferred: 30)
-        plot.add(scroll, forKey: "scroll")
+        effectiveAppearance.performAsCurrentDrawingAppearance { setLines(graph) }
     }
 
-    private static let span = Double(PerformanceHistory.spanNanos) / 1e9
-
-    private func setLines(_ graph: GraphLines, edge: UInt64) {
-        // Every point known by now, the ones still to scroll in included.
-        let newest = graph.history.points.last?.timeNanos ?? edge
-        let runs = graph.history.runs(from: edge, to: max(edge, newest))
+    private func setLines(_ graph: GraphLines) {
+        // The newest point is at the right edge.
+        let edge = graph.history.points.last?.timeNanos ?? 0
+        let runs = graph.history.runs()
         while plot.sublayers?.count ?? 0 < graph.lines.count * 2 { plot.addSublayer(CAShapeLayer()) }
         let layers = plot.sublayers as? [CAShapeLayer] ?? []
         for layer in layers[(graph.lines.count * 2)...] { layer.path = nil }
@@ -107,7 +87,7 @@ final class GraphLinesView: NSView {
         let size = bounds.size
         let points = run.compactMap { p -> (time: UInt64, at: CGPoint)? in
             guard let value = line.value(p) else { return nil }
-            let age = (Double(edge) - Double(p.timeNanos)) / Double(PerformanceHistory.spanNanos)
+            let age = Double(edge - min(edge, p.timeNanos)) / Double(PerformanceHistory.spanNanos)
             let share = min(1, max(0, value / graph.top))
             // Half the line's width inside, so 0 and 100 % are not cut off.
             return (

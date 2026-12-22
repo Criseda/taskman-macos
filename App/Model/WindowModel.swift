@@ -16,6 +16,10 @@ final class WindowModel {
     var detailsSelection: pid_t?
     /// The Performance page's selected graph.
     var resource: PerformanceResource = .cpu
+    /// Change Graph To → Logical Processors (SPEC 4.3), kept after a relaunch.
+    var showsCores: Bool {
+        didSet { UserDefaults.standard.set(showsCores, forKey: Self.showsCoresKey) }
+    }
 
     /// Window → Always on Top.
     var alwaysOnTop: Bool {
@@ -23,9 +27,16 @@ final class WindowModel {
     }
 
     private static let alwaysOnTopKey = "alwaysOnTop"
+    private static let showsCoresKey = "performance.logicalProcessors"
 
     init() {
+        showsCores = UserDefaults.standard.bool(forKey: Self.showsCoresKey)
         alwaysOnTop = UserDefaults.standard.bool(forKey: Self.alwaysOnTopKey)
+    }
+
+    /// The selected graph, or CPU once its disk or network is gone.
+    func shownResource(in snapshot: Snapshot?) -> PerformanceResource {
+        PerformanceResource.all(in: snapshot?.system).contains(resource) ? resource : .cpu
     }
 
     /// Ctrl+Tab and Ctrl+Shift+Tab: the next or previous page, wrapping around.

@@ -63,7 +63,8 @@ final class LiveModel {
 
     /// Reads only what `page` shows; on the Details page, thread counts only while the Threads column is shown.
     ///
-    /// A page that shows more than the one before (processes after Performance, thread counts on Details) would
+    /// A page that shows more than the one before (processes after Performance, thread counts on Details, clock speeds on
+    /// Performance) would
     /// otherwise wait for the next tick for it, up to 4 s at Low. So sampling starts again right away; meanwhile the
     /// page shows the snapshot it has, unless that one has no processes to list.
     ///
@@ -74,9 +75,11 @@ final class LiveModel {
         guard needs != self.needs else { return }
         let gainsProcesses = needs.processes && !self.needs.processes
         let gainsThreadCounts = needs.threadCounts && !self.needs.threadCounts
+        // Speeds and rates need two readings.
+        let gainsDevices = needs.devices && !self.needs.devices
         self.needs = needs
         configureSampler { await $0.setNeeds(needs) }
-        guard gainsProcesses || gainsThreadCounts else { return }
+        guard gainsProcesses || gainsThreadCounts || gainsDevices else { return }
         if speed == .paused, snapshot?.processes.isEmpty == false { return }
         stop()
         awaitingData = true
@@ -229,7 +232,8 @@ enum Page: String, CaseIterable, Identifiable {
         switch self {
         case .processes: SamplingNeeds(processes: true, threadCounts: false, coalitions: .all)
         case .details: SamplingNeeds(processes: true, threadCounts: threadCounts, coalitions: .all)
-        case .performance, .startupApps: .systemOnly
+        case .performance: .performance
+        case .startupApps: .systemOnly
         }
     }
 }

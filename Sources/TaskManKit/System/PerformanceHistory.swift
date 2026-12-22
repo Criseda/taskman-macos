@@ -12,19 +12,20 @@ public struct PerformancePoint: Sendable, Equatable {
     /// 0–100. Nil if it could not be read.
     public var cpuPercent: Double?
     public var memoryPercent: Double?
-    public var diskReadBytesPerSecond: Double
-    public var diskWriteBytesPerSecond: Double
-    public var networkReceivedBytesPerSecond: Double
-    public var networkSentBytesPerSecond: Double
+    /// Each core's, in `SystemSample.cores`' order.
+    public var corePercents: [Double]
+    /// By the keys of `SystemSample.disks` and `interfaces`.
+    public var disks: [UInt64: DiskRates]
+    public var interfaces: [String: NetworkRates]
 }
 
 /// The graphs' last 60 seconds, in a buffer of fixed size.
 public struct PerformanceHistory: Sendable {
     public static let spanNanos: UInt64 = 60_000_000_000
-    /// The parts a dashed line is drawn in, so its dashes stay where they are while the graph moves.
+    /// The parts a dashed line is drawn in, so its dashes keep their places along the line as it moves on.
     static let dashPartNanos: UInt64 = 15_000_000_000
-    /// 60 s at the fastest update speed (High, 0.5 s), the part that is leaving the graph, and the points just outside
-    /// both edges.
+    /// 60 s at the fastest update speed (High, 0.5 s), the dash part that is leaving the graph, and a few points more
+    /// for page changes, which take a sample of their own.
     static let capacity = 155
     /// Beyond the update interval, shorter breaks are drawn through: opening another page restarts the sampler, which
     /// takes about 0.2 s.
@@ -49,45 +50,27 @@ public struct PerformanceHistory: Sendable {
             PerformancePoint(
                 timeNanos: time, intervalNanos: interval, continues: continues, cpuPercent: rates.totalCPUPercent,
                 memoryPercent: snapshot.system.memory?.usedPercent,
-                diskReadBytesPerSecond: rates.diskReadBytesPerSecond,
-                diskWriteBytesPerSecond: rates.diskWriteBytesPerSecond,
-                networkReceivedBytesPerSecond: rates.networkReceivedBytesPerSecond,
-                networkSentBytesPerSecond: rates.networkSentBytesPerSecond))
+                corePercents: rates.corePercents, disks: rates.disks, interfaces: rates.interfaces))
     }
 
     public static func dashPart(_ timeNanos: UInt64) -> UInt64 { timeNanos / dashPartNanos }
 
-    /// The points of the 60 s before `edge`, and those up to `end`, in unbroken runs. They start at the point before
-    /// the first dash part in the graph and end with the first one at or after `end`, so lines reach both edges.
-    public func runs(from edge: UInt64, to end: UInt64) -> [[PerformancePoint]] {
-        let start = Self.dashPart(edge > Self.spanNanos ? edge - Self.spanNanos : 0) * Self.dashPartNanos
-        let first = points.lastIndex { $0.timeNanos <= start } ?? 0
+    /// The points of the last 60 s, in unbroken runs. They start at the point before the first dash part on the graph, so
+    /// lines reach its left edge.
+    public func runs() -> [[PerformancePoint]] {
+        guard let newest = points.last?.timeNanos else { return [] }
+        let start = Self.dashPart(newest > Self.spanNanos ? newest - Self.spanNanos : 0) * Self.dashPartNanos
         var runs: [[PerformancePoint]] = []
-        for point in points[first...] {
-            if point.continues, !runs.isEmpty {
-                runs[runs.count - 1].append(point)
-            } else if point.timeNanos <= end {
-                runs.append([point])
-            }
-            if point.timeNanos >= end { break }
+        for point in points[(points.lastIndex { $0.timeNanos <= start } ?? 0)...] {
+            if point.continues, !runs.isEmpty { runs[runs.count - 1].append(point) } else { runs.append([point]) }
         }
         return runs
     }
 
-    /// How far behind the clock a moving graph runs, so its newest point is known before it scrolls in: the time until
-    /// the next sample, and 0.1 s for the pass itself and a late timer. After a change to a faster speed the sampler
-    /// still finishes its current wait, so the graph keeps the old distance until samples come faster.
-    public func delayNanos(updateInterval: Duration) -> UInt64 {
-        let interval = Self.nanos(updateInterval)
-        let late: UInt64 = 100_000_000
-        let last = min(points.last?.intervalNanos ?? 0, Self.nanos(UpdateSpeed.low.interval!))
-        return (last > interval + late ? last : interval) + late
-    }
-
-    /// The points on a graph that runs `delay` behind the clock, with the one whose line still reaches into it.
-    public func visible(delayNanos delay: UInt64) -> RingBuffer<PerformancePoint>.SubSequence {
-        guard let newest = points.last?.timeNanos, newest > Self.spanNanos + delay else { return points[...] }
-        return points[(points.lastIndex { $0.timeNanos <= newest - Self.spanNanos - delay } ?? 0)...]
+    /// The points on the graph, with the one whose line still reaches into it.
+    public var visible: RingBuffer<PerformancePoint>.SubSequence {
+        guard let newest = points.last?.timeNanos, newest > Self.spanNanos else { return points[...] }
+        return points[(points.lastIndex { $0.timeNanos <= newest - Self.spanNanos } ?? 0)...]
     }
 
     private static func nanos(_ duration: Duration) -> UInt64 { UInt64(max(0, duration / .nanoseconds(1))) }
