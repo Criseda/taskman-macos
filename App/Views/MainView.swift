@@ -17,6 +17,31 @@ struct SidebarView: View {
     }
 }
 
+/// The pages' icons, at the left of the page while the sidebar is shrunk (`MainSplitViewController`).
+struct IconStrip: View {
+    let window: WindowModel
+
+    var body: some View {
+        List(selection: Binding<Page?>(get: { window.page }, set: { if let page = $0 { window.page = page } })) {
+            ForEach(Page.allCases) { page in
+                Label(page.title, systemImage: page.symbol)
+                    .labelStyle(.iconOnly).imageScale(.large)
+                    .frame(maxWidth: .infinity)
+                    .help(page.title)
+                    .tag(page)
+            }
+        }
+        .listStyle(.sidebar)
+        .scrollDisabled(true)
+        // The window's own background: the sidebar's, without the window's edge around it, is a heavy grey.
+        .scrollContentBackground(.hidden)
+        .frame(width: 56)
+        // A list that touches the title bar extends its background under it, and its edge would cut between the
+        // window's buttons.
+        .padding(.top, 1)
+    }
+}
+
 /// The page shown beside the sidebar. It also tells the sampler what the page needs and whether the window can
 /// be seen.
 struct PageView: View {
@@ -27,9 +52,15 @@ struct PageView: View {
     @State private var threadsShown = true
 
     var body: some View {
-        VStack(spacing: 0) {
-            page
-            EndNotice(endTasks: endTasks)
+        HStack(spacing: 0) {
+            if window.sidebarShowsIcons {
+                IconStrip(window: window)
+                Divider()
+            }
+            VStack(spacing: 0) {
+                page
+                EndNotice(endTasks: endTasks)
+            }
         }
         // The sampler stops while the window cannot be seen.
         .background(WindowVisibilityReader { model.setVisible($0) })

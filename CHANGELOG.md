@@ -9,7 +9,7 @@ Nothing released yet. Work towards v1.0.0 follows the tickets in
 
 - A window laid out like Windows 11's Task Manager: pages in a sidebar (Processes, Performance, Startup apps,
   Details), the search in the middle of the toolbar, ⌘1–⌘4 and Ctrl+Tab between pages. The toolbar's sidebar
-  button (or ⌃⌘S) hides and shows the sidebar, as in Notes and Finder.
+  button (or ⌃⌘S) shrinks the sidebar to icons, as in Windows 11; a narrow window does so by itself.
 - VoiceOver reads every list: each cell, the totals in the column headers, and the Processes page's groups.
 - Processes page: apps with their helpers grouped underneath, expanded and collapsed as in Finder's lists, then background processes and macOS, with CPU,
   memory, disk and process count. Busy cells are tinted in your accent colour, and the column headers show the

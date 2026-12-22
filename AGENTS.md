@@ -20,6 +20,7 @@ taskman-macos/
 │   ├── main.swift              # entry point: a plain AppKit application
 │   ├── AppDelegate.swift       # window control, hotkey handling, activation policy
 │   ├── MainWindow.swift        # the window: NSSplitViewController sidebar, toolbar with the search
+│   ├── MainSplitViewController.swift  # the sidebar with names, as icons, or hidden
 │   ├── MainMenu.swift          # the menu bar, built in AppKit after the first frame
 │   ├── EndTasks.swift          # End task and Force end: the sheet, the notice, the keys
 │   ├── BenchMode.swift         # TASKMAN_BENCH=1: signposts for scripts/bench.sh
@@ -147,7 +148,9 @@ which lets other processes attach to TaskMan. The benches measure the plain buil
 - `TaskManKit` must not import SwiftUI or AppKit (Foundation, Darwin and IOKit only), so it stays testable and benchmarkable on its own.
 - Ending a task never blocks the UI. Show errors inline.
 - **App shell (decision D3, revised by the maintainer on 2026-12-20):** a plain AppKit application (`main.swift`) whose `AppDelegate` owns the window, the menus, the hotkey and the activation policy. SwiftUI draws the sidebar and the pages, hosted in the window; tables are `NSTableView` and `NSOutlineView` through `NSViewRepresentable`.
-  The window is built as Apple's own apps build theirs (Notes, Finder): an `NSSplitViewController` with a sidebar item (the system's sidebar material and its Hide Sidebar button and ⌃⌘S) and a unified `NSToolbar` with the standard `NSSearchToolbarItem` in the middle. A hand-drawn title bar hid its own controls under the system's title-bar views, and SwiftUI's `NavigationSplitView` with `.searchable` cost about 25 ms more at launch than this.
+  The window is built as Apple's own apps build theirs (Notes, Finder): an `NSSplitViewController` with a sidebar item (the system's sidebar material; its button and ⌃⌘S shrink it to icons, as in Windows 11, see below) and a unified `NSToolbar` with the standard `NSSearchToolbarItem` in the middle. A hand-drawn title bar hid its own controls under the system's title-bar views, and SwiftUI's `NavigationSplitView` with `.searchable` cost about 25 ms more at launch than this.
+  `MainSplitViewController` shows the sidebar with names, as icons, or not at all, as `SidebarLayout` (TaskManKit) decides: the button never hides it in a window with room for the icons (the maintainer's decision, 2026-12-22). The icons are a strip in the page (`IconStrip`), not a narrow sidebar: the split view's sidebar is then collapsed, so the window's buttons, the sidebar button and the title keep their usual places. A narrow sidebar ended right beside the green button and pushed the sidebar button into the toolbar's overflow menu (rejected by the maintainer, 2026-12-22).
+  A SwiftUI `List` that touches the title bar extends its background under it, so its edge cuts the bar: `.padding(.top, 1)` prevents it.
   The menu bar is built in AppKit (`MainMenu`) once the window's first frame is on screen: SwiftUI's `Commands` built it before the window, about 20 ms. The default window is 960×640.
   Measured on 2026-12-20 (P6, `scripts/bench.sh`): 317 ms with the grouped Processes page, against 294 ms for ticket 5's window. In an earlier build of this shell, the toolbar cost about 20 ms and the standard search item about 25 ms; a plain search field saved 12 ms but did not look or shrink like Apple's, and the maintainer chose the standard one.
   Put commands for a page (ticket 8's End task) in the page's header row or the toolbar, as Apple's apps do.

@@ -16,7 +16,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
     private let windowModel: WindowModel
     private let model: LiveModel
     let endTasks = EndTasks()
-    private let splitViewController = NSSplitViewController()
+    private let splitViewController: MainSplitViewController
     private weak var searchField: NSSearchField?
     private weak var searchToolbarItem: NSSearchToolbarItem?
 
@@ -30,28 +30,21 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
             contentRect: NSRect(x: 0, y: 0, width: 960, height: 640),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered, defer: true)
-        window.minSize = NSSize(width: 720, height: 420)
+        window.minSize = NSSize(width: 600, height: 420)
         window.toolbarStyle = .unified
         // See `AppDelegate`: a restorable window keeps a snapshot of its pixels in memory (budget P4).
         window.isRestorable = false
         window.isReleasedWhenClosed = false
+        let size = NSSize(width: 960, height: 640)
+        let opened = window.setFrameUsingName("main") ? window.frame.width : size.width
+        splitViewController = MainSplitViewController(
+            windowModel: windowModel, page: PageView(model: model, window: windowModel, endTasks: endTasks),
+            width: opened)
         super.init(window: window)
         endTasks.window = window
 
-        let sidebar = NSSplitViewItem(
-            sidebarWithViewController: NSHostingController(rootView: SidebarView(window: windowModel)))
-        sidebar.minimumThickness = 160
-        sidebar.maximumThickness = 260
-        sidebar.canCollapse = true
-        let page = NSSplitViewItem(
-            viewController: NSHostingController(
-                rootView: PageView(model: model, window: windowModel, endTasks: endTasks)))
-        splitViewController.addSplitViewItem(sidebar)
-        splitViewController.addSplitViewItem(page)
-        // Keeps the sidebar's width and whether it is shown after a relaunch.
-        splitViewController.splitView.autosaveName = "main"
         window.contentViewController = splitViewController
-        window.setContentSize(NSSize(width: 960, height: 640))
+        window.setContentSize(size)
 
         let toolbar = NSToolbar(identifier: "main")
         toolbar.delegate = self
@@ -62,11 +55,17 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
 
         window.setFrameAutosaveName("main")
         if !window.setFrameUsingName("main") { window.center() }
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(resized(_:)), name: NSWindow.didResizeNotification, object: window)
         follow()
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    @objc private func resized(_ note: Notification) {
+        if let window { splitViewController.resized(to: window.frame.width) }
+    }
 
     /// Keeps the title, the search text and the window level in step with the model.
     private func follow() {
@@ -111,6 +110,13 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
         searchField = field
         searchToolbarItem = item
         return item
+    }
+
+    /// The sidebar button stays in a narrow window: there it is the way to the other pages.
+    func toolbarWillAddItem(_ notification: Notification) {
+        guard let item = notification.userInfo?["item"] as? NSToolbarItem, item.itemIdentifier == .toggleSidebar
+        else { return }
+        item.visibilityPriority = .user
     }
 
     /// Adds End task once the window's first frame is on screen, as the menu bar is built: made with the window, it
