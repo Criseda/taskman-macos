@@ -74,6 +74,11 @@ struct ClockTests {
             try run("/usr/sbin/sysctl", ["-n", name]).trimmingCharacters(in: .whitespacesAndNewlines)
         }
         #expect(info.name == (try sysctl("machdep.cpu.brand_string")))
+        guard let fastest = sysctlString("hw.perflevel0.name"), CoreKind(name: fastest) != nil else {
+            // Virtual machines, such as CI's, do not name their cores: then no core types are shown.
+            #expect(info.levels.isEmpty)
+            return
+        }
         try #require(!info.levels.isEmpty)
         #expect(info.levels.map(\.cores).reduce(0, +) == Int(try sysctl("hw.logicalcpu")))
         #expect(info.levels[0].kind.name == (try sysctl("hw.perflevel0.name")))
