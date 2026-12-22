@@ -64,10 +64,10 @@ final class TableCell: NSTableCellView {
 
     override func draw(_ dirtyRect: NSRect) {
         let selected = backgroundStyle == .emphasized
-        if let heat, !selected {
-            NSColor.controlAccentColor.withAlphaComponent(Self.heatAlpha[min(heat, Heat.levels)]).setFill()
-            bounds.fill()
-        }
+        // The tint is the layer's background, not part of the drawing: macOS keeps a drawing of grey text in far less
+        // memory than one with colour (budget P2). Set here, it follows the accent colour and the appearance.
+        let tint = selected ? nil : heat.map { Self.heatAlpha[min($0, Heat.levels)] }
+        layer?.backgroundColor = tint.map { NSColor.controlAccentColor.withAlphaComponent($0).cgColor }
         if let icon {
             let y = ((bounds.height - Self.iconSize) / 2).rounded()
             icon.draw(in: NSRect(x: textX, y: y, width: Self.iconSize, height: Self.iconSize))

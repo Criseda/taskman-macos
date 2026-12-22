@@ -273,6 +273,8 @@ file.
     `translatesAutoresizingMaskIntoConstraints` gets an engine of its own (`TableCell`);
   - a header cell ignores its font for plain titles and draws the sorted title in its own small bold
     (`HeaderTitle`).
+  - a cell that draws any colour is kept in memory in full colour, and one with only grey text in far less: painting the
+    lightest tint behind every number cost about 5 MB, so `TableCell` sets its tint as the layer's background.
 
 ## Tickets (order: "Next, in order" below)
 
