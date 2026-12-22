@@ -51,8 +51,9 @@ final class EndTasks {
             let quits = mode == .end && requests.contains { $0.leader.pid == getpid() }
             running += 1
             let results = await ender.end(quits ? requests.filter { $0.leader.pid != getpid() } : requests, mode: mode)
+            let problems = await Self.notice(results)
             running -= 1
-            if let problems = EndText.notice(results) { show(problems) }
+            if let problems { show(problems) }
             if running == 0 && quitWaits {
                 NSApp.reply(toApplicationShouldTerminate: true)
             } else if quits {
@@ -94,6 +95,10 @@ final class EndTasks {
     private nonisolated static func otherPrograms(in requests: [EndRequest]) async -> [EndTarget] {
         requests.flatMap { OtherPrograms.find(in: $0) }
     }
+
+    /// "Owned by …" looks up the user's name, which can wait on a directory server, so off the main thread.
+    @concurrent
+    private nonisolated static func notice(_ results: [EndResult]) async -> String? { EndText.notice(results) }
 
     /// Below what another command, running at the same time, has shown since this one started.
     private func show(_ problems: String) {
