@@ -314,15 +314,9 @@ final class ProcessTableCoordinator: NSObject, NSTableViewDataSource, NSTableVie
         guard let table else { return .notYet }
         guard byPID[pid] != nil else { return byPID.isEmpty ? .notYet : .gone }
         if mode == .tree {
-            // Parent pids are cached, so a stale one can lead round in a circle: each pid is visited once.
-            var visited: Set<pid_t> = [pid]
-            var parent = byPID[pid]?.ppid
-            var opened = false
-            while let up = parent, visited.insert(up).inserted, let p = byPID[up] {
-                if collapsed.remove(up) != nil { opened = true }
-                parent = p.ppid
-            }
-            if opened { refresh() }
+            let closed = collapsed.intersection(ProcessListing.ancestors(of: pid, in: byPID))
+            collapsed.subtract(closed)
+            if !closed.isEmpty { refresh() }
         }
         guard let row = rows.firstIndex(where: { $0.pid == pid }) else {
             return query.isEmpty || unreadBundleIDs.contains(pid) ? .notYet : .hiddenBySearch

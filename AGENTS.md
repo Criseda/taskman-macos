@@ -38,7 +38,7 @@ taskman-macos/
 │   │   ├── Grouping/           # process → app grouping
 │   │   ├── Startup/            # (ticket 9) launchd plist listing
 │   │   ├── Control/            # ending tasks: what a row covers, the same-process check, signals
-│   │   ├── Util/               # time conversion, BenchClock, BackgroundLookup, RingBuffer, HotkeySetting
+│   │   ├── Util/               # RowTree (rows as a tree, table updates), time conversion, BenchClock, BackgroundLookup, RingBuffer, HotkeySetting
 │   │   └── PrivateAPI.swift    # the ONLY place private symbols are declared
 │   └── taskman-bench/          # CLI: sampler cost (P5, `--json`), coalition totals, the P7 hotkey poster
 ├── Tests/TaskManKitTests/      # unit tests + Fixtures/ (process-tree JSON)
@@ -142,6 +142,7 @@ which lets other processes attach to TaskMan. The benches measure the plain buil
 - `Sampler` reads the time and sleeps only through its `SamplerClock`: `MachClock` in the app, `ManualClock` in tests.
 - History lives in a fixed-capacity `RingBuffer` (`PerformanceHistory`: 60 s at High, 155 points). Nothing grows without bound. `LiveModel` adds to it on every page, so the graphs are full when Performance opens; time without sampling is a gap in the line.
 - Process lists use `NSTableView` (Details, diffed by PID) and `NSOutlineView` (Processes, diffed by section, group and member): reload only changed rows, preserve selection and scroll position.
+  What to move, insert and reload is worked out in `RowTree` and `RowMoves` (`TaskManKit/Util`, tested); the tables only apply it.
 - Graphs are Core Animation layers (`GraphLines`), redrawn once per sample: they step, as Windows' and Activity Monitor's do. Smooth scrolling was built and looked odd to the maintainer (2026-12-22): do not bring it back.
   Not a `Canvas`: with the page's graphs in canvases the app's footprint was 146 MB, against 29 MB with layers, at the same 3.6 % CPU (2026-12-22, one 20 s run each).
 - `TaskManKit` must not import SwiftUI or AppKit (Foundation, Darwin and IOKit only), so it stays testable and benchmarkable on its own.
