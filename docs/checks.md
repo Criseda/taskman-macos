@@ -89,8 +89,8 @@ Record the date, the macOS version and the pairs of numbers below.
 
 ### Performance page (§4.3)
 
-1. ⌘2: CPU, Memory, each disk and each connected network, each with a small graph and its value. Selecting one shows its large graph and figures. Check light and dark mode, the 720×420 minimum size, and that the second line of a disk or network is dashed. The large graph has a labelled line every 10 % and every 10 s.
-2. View → Change Graph To → Logical Processors: a graph for each core, labelled P, E or S. The same command is in the graph's right-click menu, with Copy. The graphs move one step with each sample; Paused holds them still.
+1. ⌘2: CPU, Memory, each disk and each connected network, each with a small graph and its value. Selecting one shows its large graph and figures. Check light and dark mode, the 720×420 minimum size, and that the second line of a disk or network is dashed. The large graph has a labelled line every 10 % and every 10 s. The CPU's live numbers are on the left, the chip's specifications beside them, or below in a narrow window.
+2. View → Change Graph To → Logical Processors: a graph for each core with its own grid lines, labelled P, E or S. The same command is in the graph's right-click menu, with Copy. The graphs move one step with each sample; Paused holds them still.
 3. Minimise the window for 10 s: the time is a gap in the line.
 4. Plug in a USB stick: it appears as a disk of its own with its name, type and size, and its graph moves while a file is copied to it. Eject it: the entry goes away, and if it was selected, CPU is shown.
 5. Connect Ethernet with Wi-Fi on: both are listed, each with its own graph and addresses.
