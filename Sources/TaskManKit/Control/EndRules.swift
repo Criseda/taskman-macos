@@ -13,9 +13,11 @@ public enum EndTrigger: Sendable {
 /// When to ask before ending (SPEC 4.5).
 public enum EndRules {
     /// Only End task on one row of the Processes page acts at once, as in Windows, and only when it ends nothing
-    /// besides the app and its helpers.
-    public static func asks(mode: EndMode, trigger: EndTrigger, rows: Int, otherPrograms: Int) -> Bool {
-        mode == .force || trigger != .processesPage || rows > 1 || otherPrograms > 0
+    /// besides the app and its helpers, and cannot log the user out.
+    public static func asks(
+        mode: EndMode, trigger: EndTrigger, rows: Int, otherPrograms: Int, endsSession: Bool
+    ) -> Bool {
+        mode == .force || trigger != .processesPage || rows > 1 || otherPrograms > 0 || endsSession
     }
 }
 

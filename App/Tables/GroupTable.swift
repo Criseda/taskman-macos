@@ -463,13 +463,8 @@ final class GroupTableCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineV
     /// A group row stands for its whole group, also while a search shows only some of its processes.
     func endRequests() -> [EndRequest] {
         guard let snapshot else { return [] }
-        return selectedIDs().compactMap { id in
-            switch id {
-            case .group(let leader):
-                listing?.groups[leader].flatMap { EndRequest(group: $0, processes: snapshot.processes) }
-            case .member(let pid): byPID[pid].map(EndRequest.init(process:))
-            case .section: nil
-            }
+        return selectedIDs().compactMap {
+            EndRequest.row($0, groups: listing?.groups ?? [:], processes: snapshot.processes, byPID: byPID)
         }
     }
 

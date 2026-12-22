@@ -129,8 +129,9 @@ public struct TaskEnder: Sendable {
         let refused = send(to: request.leader, mode: mode)
         switch refused {
         case nil: break
-        // Without an app, the leader is only the group's lowest pid: the others do not depend on it.
-        case .alreadyExited where !request.isApp: break
+        // Without an app, the leader is only the group's lowest pid: the others do not depend on it. But nothing
+        // in a group led by another user is ended, also once that leader has exited: nobody was asked about it.
+        case .alreadyExited where !request.isApp && request.leader.uid == currentUID: break
         case .some(let outcome): return leaderOnly(outcome)
         }
 

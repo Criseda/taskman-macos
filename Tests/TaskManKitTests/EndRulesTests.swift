@@ -97,6 +97,28 @@ struct OtherProgramsTests {
                 == ["vim"])
     }
 
+    @Test("without an app: a second server on the same interpreter is another program, with a terminal or not")
+    func sameInterpreter() throws {
+        let python =
+            "/opt/homebrew/Frameworks/Python.framework/Versions/3.13/Resources/Python.app/Contents/MacOS/Python"
+        for path in ["/opt/homebrew/bin/node", python] {
+            for terminal in [true, false] {
+                let found = try Self.others([(101, 1, path, terminal)], leader: path, app: false)
+                #expect(found == [String(path.split(separator: "/").last!)])
+            }
+        }
+    }
+
+    @Test("a program whose executable was deleted has no path, and is named; a shell without one is not")
+    func deletedExecutable() throws {
+        var server = TaskEnderRuleTests.process(6), shell = TaskEnderRuleTests.process(7)
+        server.path = nil
+        shell.path = nil
+        shell.name = "zsh"
+        let request = try TaskEnderRuleTests.group([TaskEnderRuleTests.process(5), server, shell])
+        #expect(OtherPrograms.find(in: request) { _ in false }.map(\.pid) == [6])
+    }
+
     @Test("a menu-bar app, grouped without an app, ends like one: its helpers are its own, and wait for it")
     func menuBarApp() async throws {
         func sample(_ pid: pid_t, _ path: String) -> ProcessSample {
@@ -139,12 +161,27 @@ struct OtherProgramsTests {
 struct EndRulesTests {
     @Test("only End task on one Processes row without other programs acts at once")
     func asks() {
-        #expect(!EndRules.asks(mode: .end, trigger: .processesPage, rows: 1, otherPrograms: 0))
-        #expect(EndRules.asks(mode: .end, trigger: .processesPage, rows: 1, otherPrograms: 1))
-        #expect(EndRules.asks(mode: .end, trigger: .processesPage, rows: 2, otherPrograms: 0))
-        #expect(EndRules.asks(mode: .end, trigger: .detailsPage, rows: 1, otherPrograms: 0))
-        #expect(EndRules.asks(mode: .end, trigger: .keys, rows: 1, otherPrograms: 0))
-        #expect(EndRules.asks(mode: .force, trigger: .processesPage, rows: 1, otherPrograms: 0))
+        #expect(!EndRules.asks(mode: .end, trigger: .processesPage, rows: 1, otherPrograms: 0, endsSession: false))
+        #expect(EndRules.asks(mode: .end, trigger: .processesPage, rows: 1, otherPrograms: 1, endsSession: false))
+        #expect(EndRules.asks(mode: .end, trigger: .processesPage, rows: 2, otherPrograms: 0, endsSession: false))
+        #expect(EndRules.asks(mode: .end, trigger: .detailsPage, rows: 1, otherPrograms: 0, endsSession: false))
+        #expect(EndRules.asks(mode: .end, trigger: .keys, rows: 1, otherPrograms: 0, endsSession: false))
+        #expect(EndRules.asks(mode: .force, trigger: .processesPage, rows: 1, otherPrograms: 0, endsSession: false))
+        #expect(EndRules.asks(mode: .end, trigger: .processesPage, rows: 1, otherPrograms: 0, endsSession: true))
+    }
+
+    @Test("loginwindow: the sheet warns about being logged out")
+    func session() {
+        var process = TaskEnderRuleTests.process(5)
+        #expect(!EndRequest(process: process).endsSession)
+        process.path = "/System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow"
+        let request = EndRequest(process: process)
+        #expect(request.endsSession)
+        for mode in [EndMode.end, .force] {
+            #expect(
+                EndText.question(mode: mode, requests: [request], otherPrograms: []).detail
+                    == "This can log you out. Unsaved work in every app would be lost.")
+        }
     }
 
     @Test("⌫ just after typing a name does nothing, however often; after a pause it works")

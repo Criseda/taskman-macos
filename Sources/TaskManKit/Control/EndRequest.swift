@@ -73,9 +73,36 @@ public struct EndRequest: Sendable, Equatable {
         }
     }
 
-    /// The outermost `.app` bundle an executable is in.
+    /// A selected row of the Processes page. `groups` are the listing's, by leader; `byPID` is `processes` by pid.
+    ///
+    /// An app's main process, listed inside its expanded group, stands for the whole app: ending it ends the app, so
+    /// the same question comes first. Without an app the leader is only the lowest pid, and is ended alone.
+    public static func row(
+        _ id: GroupRowID, groups: [pid_t: ProcessGroup], processes: [ProcessSample], byPID: [pid_t: ProcessSample]
+    ) -> EndRequest? {
+        switch id {
+        case .section: return nil
+        case .group(let leader): return groups[leader].flatMap { EndRequest(group: $0, processes: processes) }
+        case .member(let pid):
+            if let group = groups[pid], let app = EndRequest(group: group, processes: processes), app.isApp {
+                return app
+            }
+            return byPID[pid].map(EndRequest.init(process:))
+        }
+    }
+
+    /// True when it covers `loginwindow`, which runs as the user and holds the login session.
+    public var endsSession: Bool {
+        ([leader] + members).contains {
+            $0.path == "/System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow"
+        }
+    }
+
+    /// The outermost `.app` bundle an executable is in. Not one inside a framework: Homebrew's `python3` runs from
+    /// `Python.framework/…/Python.app`, and is no app.
     static func appBundle(of path: String) -> String? {
-        path.range(of: ".app/").map { path[..<$0.upperBound].dropLast().description }
+        guard let app = path.range(of: ".app/"), !path[..<app.lowerBound].contains(".framework/") else { return nil }
+        return path[..<app.upperBound].dropLast().description
     }
 
     /// Several selected rows, with each process in one request only. A group and its own leader are one request;

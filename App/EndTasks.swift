@@ -27,6 +27,10 @@ final class EndTasks {
     @ObservationIgnored weak var window: NSWindow?
     /// From the command until its sheet is answered: a second command meanwhile does nothing.
     @ObservationIgnored private var asking = false
+    /// Commands still ending something. TaskMan quits only once they are done (`finishesBeforeQuit`): an app's group
+    /// is ended after the app has quit, and would otherwise be left running.
+    @ObservationIgnored private var running = 0
+    @ObservationIgnored private var quitWaits = false
     @ObservationIgnored private let ender = TaskEnder(quitApp: EndTasks.quitApp)
 
     var canEnd: Bool { !asking && source?.endRequests().isEmpty == false }
@@ -43,9 +47,26 @@ final class EndTasks {
             let go = await confirm(requests, mode: mode, trigger: trigger, window: window)
             asking = false
             guard go else { return }
-            let results = await ender.end(requests, mode: mode)
-            show(EndText.notice(results))
+            // TaskMan itself, if selected, quits after the rest, as from its menu. Force end kills it in `ender`.
+            let quits = mode == .end && requests.contains { $0.leader.pid == getpid() }
+            running += 1
+            let results = await ender.end(quits ? requests.filter { $0.leader.pid != getpid() } : requests, mode: mode)
+            running -= 1
+            if let problems = EndText.notice(results) { show(problems) }
+            if running == 0 && quitWaits {
+                NSApp.reply(toApplicationShouldTerminate: true)
+            } else if quits {
+                // From the run loop, not from this task: while a quit waits, AppKit runs a loop of its own inside
+                // `terminate`, and tasks on the main actor could not finish if one of them had called it.
+                RunLoop.main.perform { MainActor.assumeIsolated { NSApp.terminate(nil) } }
+            }
         }
+    }
+
+    /// For `applicationShouldTerminate`: true when a command is still running. It then answers AppKit when done.
+    func finishesBeforeQuit() -> Bool {
+        quitWaits = running > 0
+        return quitWaits
     }
 
     private func confirm(
@@ -54,9 +75,11 @@ final class EndTasks {
         // Nothing to ask when nothing can be ended: the notice says why.
         guard requests.contains(where: { $0.leader.uid == getuid() }) else { return true }
         let others = await Self.otherPrograms(in: requests)
-        guard EndRules.asks(mode: mode, trigger: trigger, rows: requests.count, otherPrograms: others.count) else {
-            return true
-        }
+        guard
+            EndRules.asks(
+                mode: mode, trigger: trigger, rows: requests.count, otherPrograms: others.count,
+                endsSession: requests.contains(where: \.endsSession))
+        else { return true }
         let (title, detail) = EndText.question(mode: mode, requests: requests, otherPrograms: others)
         let alert = NSAlert()
         alert.messageText = title
@@ -72,22 +95,17 @@ final class EndTasks {
         requests.flatMap { OtherPrograms.find(in: $0) }
     }
 
-    private func show(_ notice: String?) {
-        self.notice = notice
-        guard let notice else { return }
+    /// Below what another command, running at the same time, has shown since this one started.
+    private func show(_ problems: String) {
+        notice = [notice, problems].compactMap { $0 }.joined(separator: "\n")
         NSAccessibility.post(
             element: NSApp as Any, notification: .announcementRequested,
-            userInfo: [.announcement: notice, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+            userInfo: [.announcement: problems, .priority: NSAccessibilityPriorityLevel.high.rawValue])
     }
 
     /// Apps are asked to quit, or killed, through AppKit; anything else gets a signal from `TaskEnder`. Helpers that
     /// macOS registers as apps without a face (`.prohibited`) are left to signals: they do not answer a quit request.
     private nonisolated static func quitApp(_ pid: pid_t, _ mode: EndMode) -> Bool? {
-        if pid == getpid() {
-            guard mode == .end else { return nil }
-            DispatchQueue.main.async { NSApp.terminate(nil) }
-            return true
-        }
         guard let app = NSRunningApplication(processIdentifier: pid), app.activationPolicy != .prohibited else {
             return nil
         }

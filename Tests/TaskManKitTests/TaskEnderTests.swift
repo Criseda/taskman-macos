@@ -224,6 +224,34 @@ struct TaskEnderRuleTests {
         #expect(kept[0].members.map(\.pid) == [6])
     }
 
+    @Test("an app's main process inside its group stands for the app; without an app, the leader is ended alone")
+    func leaderRow() throws {
+        let processes = [5, 6].map { Self.process($0) }
+        let byPID = Dictionary(uniqueKeysWithValues: processes.map { ($0.pid, $0) })
+        func row(_ id: GroupRowID, app: Bool) -> EndRequest? {
+            let group = ProcessGroup(
+                section: app ? .apps : .background, name: "A", app: app ? RunningApp(pid: 5, name: "A") : nil,
+                leader: 5, members: [5, 6], coalitionID: 7)
+            return EndRequest.row(id, groups: [5: group], processes: processes, byPID: byPID)
+        }
+        let app = try #require(row(.group(5), app: true))
+        #expect(app.members.map(\.pid) == [6])
+        #expect(row(.member(5), app: true) == app)
+        #expect(row(.member(6), app: true) == EndRequest(process: processes[1]))
+        #expect(row(.member(5), app: false) == EndRequest(process: processes[0]))
+        #expect(row(.group(5), app: false)?.members.map(\.pid) == [6])
+        #expect(row(.section(.apps), app: true) == nil)
+    }
+
+    @Test("Homebrew's Python runs from an .app inside a framework, but is no app; Chrome's helpers are Chrome's")
+    func bundleInFramework() {
+        let python =
+            "/opt/homebrew/Frameworks/Python.framework/Versions/3.13/Resources/Python.app/Contents/MacOS/Python"
+        #expect(EndRequest.appBundle(of: python) == nil)
+        let helper = "/Applications/C.app/Contents/Frameworks/C.framework/Helpers/H.app/Contents/MacOS/H"
+        #expect(EndRequest.appBundle(of: helper) == "/Applications/C.app")
+    }
+
     // MARK: Apps
 
     @Test("an app is asked to quit first; its helpers are ended once it has")
@@ -292,6 +320,18 @@ struct TaskEnderRuleTests {
             #expect(result.leader == .notOwned(0))
             #expect(result.problem?.outcome.message() == "Owned by root — not supported yet")
         }
+        #expect(system.log.isEmpty)
+    }
+
+    @Test(
+        "another user's leader that has exited: the rest of its group is left alone", arguments: [EndMode.end, .force])
+    func otherUserExited(mode: EndMode) async throws {
+        let processes = [Self.process(80, uid: 0), Self.process(81)]
+        let system = FakeSystem([processes[1]])
+        let result = try #require(
+            await system.ender().end([Self.group(processes, app: false)], mode: mode).first)
+        #expect(result.leader == .alreadyExited)
+        #expect(result.members == [.leftAlone])
         #expect(system.log.isEmpty)
     }
 

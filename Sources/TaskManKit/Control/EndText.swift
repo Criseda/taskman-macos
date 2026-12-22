@@ -17,7 +17,11 @@ public enum EndText {
         var lines: [String] = []
         if requests.count > 1 { lines.append("\(list(requests.map(\.name))).") }
         if count > 0 { lines.append("This also ends \(list(otherPrograms.map(\.name))).") }
-        if mode == .force { lines.append("Unsaved work will be lost.") }
+        if requests.contains(where: \.endsSession) {
+            lines.append("This can log you out. Unsaved work in every app would be lost.")
+        } else if mode == .force {
+            lines.append("Unsaved work will be lost.")
+        }
         return (title, lines.joined(separator: "\n"))
     }
 

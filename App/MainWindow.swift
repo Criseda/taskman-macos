@@ -15,7 +15,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
 {
     private let windowModel: WindowModel
     private let model: LiveModel
-    private let endTasks = EndTasks()
+    let endTasks = EndTasks()
     private let splitViewController = NSSplitViewController()
     private weak var searchField: NSSearchField?
     private weak var searchToolbarItem: NSSearchToolbarItem?

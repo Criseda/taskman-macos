@@ -62,4 +62,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         true
     }
+
+    /// An End task that is still running finishes first, within seconds (`EndTasks`).
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        mainWindow?.endTasks.finishesBeforeQuit() == true ? .terminateLater : .terminateNow
+    }
 }
