@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Publishes a GitHub release when a version tag (v0.1.0, ...) is pushed: scripts/release.sh makes the ad-hoc
+# signed zip and takes the notes from CHANGELOG.md. The `taskman` cask in Criseda/homebrew-tap points at the
+# zip; the tap's daily Bump workflow opens the pull request for each new version (AGENTS.md "Releasing").
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions: {}
+
+jobs:
+  release:
+    name: release
+    # The same Xcode as ci.yml and the maintainer's Mac, where the budgets and on-screen checks run: the SDK an
+    # app is built with changes how macOS draws it. Move them together (AGENTS.md "Releasing").
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+    permissions:
+      contents: write
+    steps:
+      - name: Check out the repo
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      # Tags are not covered by the "Protect main" ruleset, so a tag could name an unreviewed commit.
+      - name: Check that the tag is on main
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main ||
+            { echo "::error::$GITHUB_REF_NAME is not on main"; exit 1; }
+
+      - name: Run TaskManKit tests
+        run: make test
+
+      - name: Build and package the app
+        run: scripts/release.sh "${GITHUB_REF_NAME#v}"
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          gh release create "$GITHUB_REF_NAME" \
+            "dist/TaskMan-$version.zip" "dist/TaskMan-$version.dSYM.zip" \
+            --verify-tag --title "TaskMan $version" --notes-file dist/release-notes.md

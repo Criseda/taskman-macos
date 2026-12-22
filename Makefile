@@ -6,7 +6,7 @@ DERIVED_DATA := build/DerivedData
 APP := $(DERIVED_DATA)/Build/Products/$(CONFIGURATION)/TaskMan.app
 LINT_PATHS := App Sources Tests Package.swift
 
-.PHONY: build run test lint format bench bench-1hz clean
+.PHONY: build run test lint format bench bench-1hz release clean
 
 ## The app, ad-hoc signed (CONFIGURATION=Debug for a debug build).
 build:
@@ -39,6 +39,10 @@ bench-1hz:
 	.build/release/taskman-bench --needs=processes-no-threads 30 1000
 	.build/release/taskman-bench --needs=system 30 1000
 
+## The release zip, its symbols and notes in dist/ (AGENTS.md "Releasing"): make release VERSION=0.1.0
+release:
+	scripts/release.sh "$(VERSION)"
+
 clean:
 	$(SWIFT) package clean
-	rm -rf .build build
+	rm -rf .build build dist

@@ -22,8 +22,10 @@ concurrency:
 jobs:
   test-and-build:
     name: test-and-build
-    # Apple Silicon runner on macOS 26; TaskMan supports nothing older (SPEC.md §3).
-    runs-on: macos-26
+    # The one Xcode used everywhere: here, in release.yml and on the maintainer's Mac (AGENTS.md "Releasing").
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
     steps:
       - name: Check out the repo
         uses: actions/checkout@v7
@@ -48,3 +50,15 @@ jobs:
       # Zip size is deterministic, unlike the other budgets, so CI can enforce it (SPEC.md §5).
       - name: Release zip size (P10)
         run: scripts/bench.sh --no-main P10
+
+  # The runner above has macOS 27. This one runs the tests on the oldest macOS TaskMan supports (SPEC.md §3),
+  # whose runners only have Xcode 26.
+  test-macos-26:
+    name: test-macos-26
+    runs-on: macos-26
+    steps:
+      - name: Check out the repo
+        uses: actions/checkout@v7
+
+      - name: Run TaskManKit tests
+        run: make test
