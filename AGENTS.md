@@ -135,6 +135,7 @@ which lets other processes attach to TaskMan. The benches measure the plain buil
 - The sampler produces **one immutable `Snapshot` per tick** (default 1 s). The UI observes a single `@Observable` model that swaps in the new snapshot once per tick. No per-row publishers.
 - Every snapshot the UI gets **has rates**, so CPU and disk never appear after memory: a stream starts with a baseline pass that is not shown, and its first snapshot follows 150 ms later (`Sampler.warmUp`). Before the first frame at launch, this costs P6 nothing.
 - The sampler **stops completely** when no window is visible. Nothing runs on a timer in the background.
+- `Sampler` reads the time and sleeps only through its `SamplerClock`: `MachClock` in the app, `ManualClock` in tests.
 - History lives in fixed-capacity `RingBuffer`s (60 samples). Nothing grows without bound.
 - Process lists use `NSTableView` (Details, diffed by PID) and `NSOutlineView` (Processes, diffed by section, group and member): reload only changed rows, preserve selection and scroll position.
 - Small graphs are drawn in one `Canvas` inside `TimelineView(.animation)`, interpolating between the last two samples. Use Swift Charts only for the large Performance graphs, and only if it stays within budget.
@@ -223,6 +224,8 @@ which lets other processes attach to TaskMan. The benches measure the plain buil
 - Grouping is tested against JSON fixtures in `Tests/TaskManKitTests/Fixtures/` (pid, ppid, uid, responsible pid, coalition id, path). Add a fixture for every grouping bug you fix.
 - Accuracy tests (A1–A5) run against the live system and compare with `top`, `sysctl` and `footprint` output. Mark them with the `.liveSystem` tag so they can be skipped in CI if a runner restricts them. A1 and A2 cover only the current user's processes (SPEC §6).
 - Use Swift Testing (`import Testing`) for new tests.
+- Test the sampler's tick loop on `ManualClock`, never with real sleeps: a slow CI runner made those fail at random.
+  Give such tests `.timeLimit(.minutes(1))`, so that a loop that gets stuck fails instead of hanging the run.
 
 ## Working in a session
 
@@ -297,4 +300,3 @@ Publisher reads code signatures with the Security framework, which `TaskManKit` 
 - P6 uses about 91 % of its 350 ms budget (317 ms, 2026-12-20). Ticket 7 adds graphs to the window: keep them off the
   launch path (draw after the first frame), measure P6 and P3, and follow rule 4 if they still miss.
 - Manual checks marked "not run yet" in `docs/checks.md` are the maintainer's to run, or yours with computer use.
-- Issue #7: inject a clock into `Sampler` so its timing tests are deterministic.

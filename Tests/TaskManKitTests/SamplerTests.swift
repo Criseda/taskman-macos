@@ -1,82 +1,121 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import Foundation
-import Synchronization
 import Testing
 
 @testable import TaskManKit
 
 @Suite("Sampler")
 struct SamplerTests {
-    @Test("ticks at its interval, every snapshot has rates, and stops when the consumer leaves")
+    @Test(
+        "ticks at its interval, every snapshot has rates, and stops when the consumer leaves", .timeLimit(.minutes(1)))
     func tickLoop() async throws {
-        let sampler = Sampler(interval: .milliseconds(200))
-        var got: [Snapshot] = []
-        for await s in await sampler.snapshots() {
-            got.append(s)
-            if got.count == 3 { break }
-        }
+        let clock = ManualClock()
+        let sampler = Sampler(interval: .seconds(1), clock: clock)
+        let got = try await take(3, from: sampler, clock)
         // CPU and disk come with the first snapshot, for processes and for groups: they never appear after memory.
         let first = try #require(got[0].processes.first { $0.pid == getpid() })
-        #expect(got[0].intervalNanos != nil)
         #expect(got[0].systemRates != nil)
         #expect(first.rates != nil)
         if let id = first.coalitionID, await sampler.coalitionTotalsAvailable {
             #expect(got[0].coalitions[id]?.rates != nil)
         }
-        let interval = try #require(got[2].intervalNanos)
-        #expect(interval > 0 && interval < 1_000_000_000, "\(interval) ns")
-        // Ticks keep to a fixed timeline from the first one, so after a late tick the next interval is shorter
-        // (seen on a CI runner, 2026-12-18): bound the span of two ticks instead. A sleep never ends early.
-        let span = got[2].timeNanos - got[0].timeNanos
-        #expect(span >= 390_000_000 && span < 2_000_000_000, "\(span) ns")
+        #expect(got.map(\.intervalNanos) == [Self.warmUp, 1_000_000_000, 1_000_000_000])
         let me = try #require(got[2].processes.first { $0.pid == getpid() })
         #expect(me.rates != nil)
         #expect(got[2].processes.count > 100)
-
-        try await expectStops(sampler)
+        await expectStops(sampler)
     }
 
-    @Test("stops when the consumer's task is cancelled")
+    @Test("stops when the consumer's task is cancelled", .timeLimit(.minutes(1)))
     func stopsOnCancel() async throws {
-        let sampler = Sampler(interval: .milliseconds(100))
-        let count = Mutex(0)
+        let clock = ManualClock()
+        let sampler = Sampler(interval: .seconds(1), clock: clock)
+        let (seen, sawSnapshot) = AsyncStream.makeStream(of: Void.self)
         let consumer = Task {
-            for await _ in await sampler.snapshots() { count.withLock { $0 += 1 } }
+            for await _ in await sampler.snapshots() { sawSnapshot.yield() }
         }
-        // Waits for the snapshots, not for a set time: a slow CI runner took over 600 ms for two (2026-12-21).
-        let deadline = ContinuousClock.now + .seconds(10)
-        while count.withLock({ $0 }) < 2, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(20))
+        var snapshots = seen.makeAsyncIterator()
+        for _ in 0..<2 {
+            try await clock.wakeNext()
+            await snapshots.next()
         }
-        #expect(count.withLock { $0 } >= 2)
         consumer.cancel()
         await consumer.value
-        try await expectStops(sampler)
+        await expectStops(sampler)
     }
 
-    @Test("a new stream's first rates leave out the time the window was closed")
+    @Test("a new stream's first rates leave out the time the window was closed", .timeLimit(.minutes(1)))
     func freshAfterGap() async throws {
-        // 500 ms, not shorter: a tick that wakes more than one interval late starts fresh by design, and a shared CI
-        // runner can stall for 100 ms (seen 2026-12-18), which made the second snapshot rate-less.
-        let sampler = Sampler(interval: .milliseconds(500))
-        var first: [Snapshot] = []
-        for await s in await sampler.snapshots() {
-            first.append(s)
-            if first.count == 2 { break }
-        }
-        #expect(first[1].intervalNanos != nil)
-        try await expectStops(sampler)
-        try await Task.sleep(for: .seconds(2))  // the gap
+        let clock = ManualClock()
+        let sampler = Sampler(interval: .seconds(1), clock: clock)
+        #expect(try await take(2, from: sampler, clock).last?.intervalNanos == 1_000_000_000)
+        await expectStops(sampler)
+        clock.advance(by: .seconds(3600))  // the gap
 
-        var reopened: Snapshot?
-        for await s in await sampler.snapshots() {
-            reopened = s
-            break
-        }
-        let s = try #require(reopened)
-        let interval = try #require(s.intervalNanos)
-        #expect(interval >= 150_000_000 && interval < 2_000_000_000, "\(interval) ns")
-        #expect(s.processes.contains { $0.rates != nil })
+        let reopened = try await take(1, from: sampler, clock)
+        #expect(reopened[0].intervalNanos == Self.warmUp)
+        #expect(reopened[0].processes.contains { $0.rates != nil })
+    }
+
+    @Test(
+        "a tick less than one interval late keeps its rates, and the next one is back on time", .timeLimit(.minutes(1)),
+        arguments: [Duration.milliseconds(600), .milliseconds(999)])
+    func lateTick(late: Duration) async throws {
+        let clock = ManualClock()
+        var snapshots = await Sampler(interval: .seconds(1), clock: clock).snapshots().makeAsyncIterator()
+        try await clock.wakeNext()
+        _ = await snapshots.next()
+        #expect(try await clock.wakeNext(late: late) == .seconds(1))
+        let tick = await snapshots.next()
+        #expect(tick?.intervalNanos.map { .nanoseconds(Int64($0)) } == .seconds(1) + late)
+        #expect(tick?.processes.contains { $0.rates != nil } == true)
+        // Ticks keep to the timeline of the first one, so a late tick does not delay those after it.
+        #expect(try await clock.wakeNext() == .seconds(1) - late)
+        _ = await snapshots.next()
+        #expect(try await clock.untilSleeping() == .seconds(1))
+    }
+
+    @Test(
+        "woken more than one interval late: rates start afresh and missed ticks are skipped", .timeLimit(.minutes(1)),
+        arguments: [(Duration.milliseconds(1001), false), (.seconds(3600), false), (.seconds(3600), true)])
+    func freshAfterLateTick(late: Duration, macAsleep: Bool) async throws {
+        let clock = ManualClock()
+        var snapshots = await Sampler(interval: .seconds(1), clock: clock).snapshots().makeAsyncIterator()
+        try await clock.wakeNext()
+        _ = await snapshots.next()
+
+        clock.advance(by: try await clock.untilSleeping() + late, macAsleep: macAsleep)
+        // No snapshot yet, but a new baseline, whose rates are due after the warm-up.
+        #expect(try await clock.wakeNext() == Sampler.warmUp)
+        let fresh = await snapshots.next()
+        #expect(fresh?.intervalNanos == Self.warmUp)
+        #expect(fresh?.processes.contains { $0.rates != nil } == true)
+        // One tick an interval later, not one for each that was missed.
+        #expect(try await clock.wakeNext() == .seconds(1))
+        #expect(await snapshots.next()?.intervalNanos == 1_000_000_000)
+    }
+
+    @Test("the Mac sleeps during the warm-up: the baseline from before is not used", .timeLimit(.minutes(1)))
+    func sleepDuringWarmUp() async throws {
+        let clock = ManualClock()
+        var snapshots = await Sampler(interval: .seconds(1), clock: clock).snapshots().makeAsyncIterator()
+        _ = try await clock.untilSleeping()
+        clock.advance(by: .seconds(3600), macAsleep: true)
+        #expect(try await clock.wakeNext() == Sampler.warmUp)
+        #expect(await snapshots.next()?.intervalNanos == Self.warmUp)
+    }
+
+    @Test("the real clock: the one signposts use, and a sleep never ends early")
+    func machClock() async throws {
+        let clock = MachClock()
+        let before = BenchClock.now()
+        let now = clock.nowNanos
+        #expect(before <= now && now <= BenchClock.now())
+        let (deadline, awake) = (clock.now + .milliseconds(20), clock.awake)
+        try await clock.sleep(until: deadline, tolerance: .milliseconds(2))
+        #expect(clock.now >= deadline)
+        #expect(clock.awake > awake)
+        try await clock.sleep(until: deadline, tolerance: nil)  // already past: returns
     }
 
     @Test("launchd shares its coalition with kernel_task, so its row never shows the coalition's totals")
@@ -131,10 +170,32 @@ struct SamplerTests {
         #expect(next.processes.contains { $0.rates != nil })
     }
 
-    private func expectStops(_ sampler: Sampler) async throws {
-        let deadline = ContinuousClock.now + .seconds(2)
-        while await sampler.isSampling, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
-        #expect(await !sampler.isSampling, "the tick loop kept running after the consumer left")
+    private static let warmUp: UInt64 = 150_000_000
+
+    /// The first `count` snapshots of a new stream, each taken exactly on time; then the consumer leaves.
+    private func take(_ count: Int, from sampler: Sampler, _ clock: ManualClock) async throws -> [Snapshot] {
+        let stream = await sampler.snapshots()
+        var got: [Snapshot] = []
+        try await clock.wakeNext()
+        for await snapshot in stream {
+            got.append(snapshot)
+            if got.count == count { break }
+            try await clock.wakeNext()
+        }
+        try Task.checkCancellation()  // which ends the stream early
+        return got
+    }
+
+    /// Waits for the tick loop to end. If it keeps running, the test fails at its time limit, which cancels the test;
+    /// the loop is ended then, so that the test can finish.
+    private func expectStops(_ sampler: Sampler) async {
+        let loop = await sampler.loop
+        await withTaskCancellationHandler {
+            await loop?.value
+        } onCancel: {
+            loop?.cancel()
+        }
+        #expect(await !sampler.isSampling)
     }
 
     /// A1 (SPEC §6): memory of the current user's processes is within 1 % of the footprint Activity Monitor shows.
@@ -241,17 +302,19 @@ struct UpdateSpeedTests {
         #expect(UpdateSpeed.allCases.map(\.title) == ["High", "Normal", "Low", "Paused"])
     }
 
-    @Test("a new interval applies to the sampler's next ticks")
+    @Test("a new interval applies to the sampler's next ticks", .timeLimit(.minutes(1)))
     func setInterval() async throws {
-        let sampler = Sampler(interval: .seconds(1))
-        await sampler.setInterval(.milliseconds(100))
-        #expect(await sampler.interval == .milliseconds(100))
-        var times: [UInt64] = []
-        for await snapshot in await sampler.snapshots() {
-            times.append(snapshot.timeNanos)
-            if times.count == 3 { break }
-        }
-        // Two ticks at 100 ms, far below the 1 s it was made with.
-        #expect(times[2] - times[0] < 600_000_000)
+        let clock = ManualClock()
+        let sampler = Sampler(interval: .seconds(1), clock: clock)
+        var snapshots = await sampler.snapshots().makeAsyncIterator()
+        try await clock.wakeNext()
+        _ = await snapshots.next()
+        // Changed while the sampler waits for a tick: that one still comes at its old time.
+        _ = try await clock.untilSleeping()
+        await sampler.setInterval(.milliseconds(500))
+        #expect(try await clock.wakeNext() == .seconds(1))
+        _ = await snapshots.next()
+        #expect(try await clock.wakeNext() == .milliseconds(500))
+        #expect(await snapshots.next()?.intervalNanos == 500_000_000)
     }
 }
