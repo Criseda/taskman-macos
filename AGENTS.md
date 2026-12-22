@@ -194,6 +194,7 @@ which lets other processes attach to TaskMan. The benches measure the plain buil
 
   Don't walk parent PIDs: XPC services are children of launchd, so the parent chain found 0 of Safari's 16 helpers.
   Map to apps with `NSWorkspace.shared.runningApplications`; do the AppKit part in the app target and pass the mapping into Kit.
+  Read that list on the main thread only, whatever its header says: a background read while an app starts or quits crashes (reproduced 2026-12-22, macOS 27.3). The `NSRunningApplication`s in it may be read anywhere.
   `Grouping` (`Sources/TaskManKit/Grouping`) takes the processes and a `[RunningApp]` list and places each process by the first step that matches. Its rules beyond the three steps:
   - **Apps:** the Apps section lists apps with a Dock icon (`activationPolicy == .regular`), as `taskman-bench`'s `regularApps()` reads them. Menu-bar apps fall to "Background processes", with their helpers.
   - **Shared coalitions:** an app started from a terminal shares the terminal's coalition. The coalition step gives it to the app with the lowest pid (the terminal, which made the coalition); each app still leads its own group.
