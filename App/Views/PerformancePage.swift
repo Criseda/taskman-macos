@@ -213,10 +213,10 @@ private struct CoreTypes: View {
     let table: CoreTable
 
     var body: some View {
-        Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 4) {
+        Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 4) {
             GridRow {
                 Text("Core type").foregroundStyle(.secondary)
-                ForEach(table.types, id: \.self) { Text($0).fontWeight(.semibold) }
+                ForEach(table.types, id: \.self) { Text($0).fontWeight(.semibold).fixedSize() }
             }
             Divider().gridCellUnsizedAxes(.horizontal)
             ForEach(table.rows) { row in
