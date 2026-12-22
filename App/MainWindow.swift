@@ -28,7 +28,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
         self.model = model
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 960, height: 640),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered, defer: true)
         window.minSize = NSSize(width: 600, height: 420)
         window.toolbarStyle = .unified
@@ -44,7 +44,6 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
         endTasks.window = window
 
         window.contentViewController = splitViewController
-        window.setContentSize(size)
 
         let toolbar = NSToolbar(identifier: "main")
         toolbar.delegate = self
@@ -52,6 +51,8 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
         toolbar.allowsUserCustomization = false
         toolbar.centeredItemIdentifiers = [Self.searchItem]
         window.toolbar = toolbar
+        // After the toolbar, which makes the window taller.
+        window.setFrame(NSRect(origin: window.frame.origin, size: size), display: false)
 
         window.setFrameAutosaveName("main")
         if !window.setFrameUsingName("main") { window.center() }
@@ -84,7 +85,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
     // MARK: Toolbar
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.toggleSidebar, .sidebarTrackingSeparator, .flexibleSpace, Self.searchItem, .flexibleSpace]
+        [.toggleSidebar, .flexibleSpace, Self.searchItem, .flexibleSpace]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -112,10 +113,12 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
         return item
     }
 
-    /// The sidebar button stays in a narrow window: there it is the way to the other pages.
+    /// The sidebar button stands beside the window's buttons, before the title, and stays in a narrow window: there it is
+    /// the way to the other pages.
     func toolbarWillAddItem(_ notification: Notification) {
         guard let item = notification.userInfo?["item"] as? NSToolbarItem, item.itemIdentifier == .toggleSidebar
         else { return }
+        item.isNavigational = true
         item.visibilityPriority = .user
     }
 
