@@ -221,13 +221,19 @@ struct PerformanceTests {
         let table = try #require(PerformanceFigures.cores(s))
         #expect(table.types == ["Performance", "Efficiency"])
         let rows = Dictionary(uniqueKeysWithValues: table.rows.map { ($0.label, $0.values) })
-        #expect(rows["Speed"] == ["3.25 GHz", "Idle"])
         #expect(rows["Maximum speed"] == ["4.06 GHz", "—"])
-        #expect(rows["L1 instruction cache"] == ["192 KB per core", "—"])
-        #expect(rows["L2 cache"] == ["16 MB per 5 cores", "4 MB per 6 cores"])
+        #expect(rows["L1 cache"] == ["1.6 MB", "—"])
+        #expect(rows["L2 cache"] == ["16 MB", "4 MB"])
+        let twoClusters = CoreLevel(kind: .performance, cores: 8, l2Bytes: 12_582_912, coresPerL2: 4)
+        #expect(twoClusters.l2TotalBytes == 25_165_824, "M1 Max")
+        let figures = PerformanceFigures.figures(.cpu, s, now: 0)
+        #expect(
+            figures.map(\.label)
+                == ["Utilisation", "P-core speed", "E-core speed", "Processes", "Threads", "Up time"])
+        #expect(figures[1].value == "3.25 GHz" && figures[2].value == "Idle")
         let text = PerformanceFigures.text(.cpu, s, now: 0)
         #expect(text.hasPrefix("CPU\nApple M3 Pro\n\nUtilisation\t"))
-        #expect(text.contains("\nSpeed\t3.25 GHz\tIdle\n"))
+        #expect(text.contains("\nP-core speed\t3.25 GHz\n") && text.contains("\nL2 cache\t16 MB\t4 MB"))
     }
 
     // MARK: The live system

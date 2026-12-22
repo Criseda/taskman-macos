@@ -179,11 +179,20 @@ private struct ResourceDetail: View {
     }
 
     @ViewBuilder private func figures(_ snapshot: Snapshot) -> some View {
-        let now = Int(Date.now.timeIntervalSince1970)
+        let figures = PerformanceFigures.figures(
+            resource, snapshot, now: Int(Date.now.timeIntervalSince1970))
+        if resource == .cpu {
+            ProcessorFigures(figures: figures, table: PerformanceFigures.cores(snapshot))
+        } else {
+            figureGrid(figures, snapshot)
+        }
+    }
+
+    @ViewBuilder private func figureGrid(_ figures: [PerformanceFigure], _ snapshot: Snapshot) -> some View {
         LazyVGrid(
             columns: [GridItem(.adaptive(minimum: 130), alignment: .topLeading)], alignment: .leading, spacing: 12
         ) {
-            ForEach(PerformanceFigures.figures(resource, snapshot, now: now)) { figure in
+            ForEach(figures) { figure in
                 // An IPv6 address does not fit a column: it gets a row of its own below.
                 if figure.label != Self.wide {
                     FigureView(label: figure.label) { Text(figure.value).monospacedDigit() }
@@ -198,40 +207,74 @@ private struct ResourceDetail: View {
             }
         }
         .textSelection(.enabled)
-        if let figure = PerformanceFigures.figures(resource, snapshot, now: now).first(where: { $0.label == Self.wide })
-        {
+        if let figure = figures.first(where: { $0.label == Self.wide }) {
             FigureView(label: figure.label) { Text(figure.value).monospacedDigit() }.textSelection(.enabled)
         }
-        if resource == .cpu, let table = PerformanceFigures.cores(snapshot) { CoreTypes(table: table) }
     }
 
     private static let wide = "IPv6 address"
 }
 
-/// The chip's core types side by side: how many, how fast, and their caches.
-private struct CoreTypes: View {
-    let table: CoreTable
+/// The CPU's figures, as Windows lays them out: what changes in large type on the left, what the chip is in small type
+/// on the right. In a narrow window the one goes below the other.
+private struct ProcessorFigures: View {
+    let figures: [PerformanceFigure]
+    let table: CoreTable?
 
     var body: some View {
-        Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 4) {
-            GridRow {
-                Text("Core type").foregroundStyle(.secondary)
-                ForEach(table.types, id: \.self) { Text($0).fontWeight(.semibold).fixedSize() }
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: 40) {
+                live(columns: 3)
+                specifications
             }
-            Divider().gridCellUnsizedAxes(.horizontal)
-            ForEach(table.rows) { row in
-                GridRow {
-                    Text(row.label).foregroundStyle(.secondary)
-                    ForEach(Array(row.values.enumerated()), id: \.offset) { Text($0.element).monospacedDigit() }
-                }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(row.label)
-                .accessibilityValue(zip(table.types, row.values).map { "\($0) \($1)" }.joined(separator: ", "))
+            VStack(alignment: .leading, spacing: 16) {
+                live(columns: 3)
+                specifications
+            }
+            VStack(alignment: .leading, spacing: 16) {
+                live(columns: 2)
+                specifications
             }
         }
-        // Wraps in a narrow window instead of cutting the words off.
-        .fixedSize(horizontal: false, vertical: true)
         .textSelection(.enabled)
+    }
+
+    private func live(columns: Int) -> some View {
+        Grid(alignment: .topLeading, horizontalSpacing: 24, verticalSpacing: 12) {
+            ForEach(Array(stride(from: 0, to: figures.count, by: columns)), id: \.self) { start in
+                GridRow {
+                    ForEach(figures[start..<min(start + columns, figures.count)]) { figure in
+                        FigureView(label: figure.label) { Text(figure.value).monospacedDigit() }
+                            // As wide as the longest usual value, so the columns do not move as the numbers change.
+                            .frame(minWidth: 84, alignment: .leading)
+                    }
+                }
+            }
+        }
+        .fixedSize()
+    }
+
+    @ViewBuilder private var specifications: some View {
+        if let table {
+            Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 5) {
+                GridRow {
+                    Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+                    ForEach(table.types, id: \.self) { Text($0).foregroundStyle(.secondary) }
+                }
+                .accessibilityHidden(true)  // each row names the types
+                ForEach(table.rows) { row in
+                    GridRow {
+                        Text(row.label).foregroundStyle(.secondary)
+                        ForEach(Array(row.values.enumerated()), id: \.offset) { Text($0.element).monospacedDigit() }
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(row.label)
+                    .accessibilityValue(zip(table.types, row.values).map { "\($0) \($1)" }.joined(separator: ", "))
+                }
+            }
+            .font(.callout)
+            .fixedSize()
+        }
     }
 }
 

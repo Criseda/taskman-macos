@@ -113,8 +113,7 @@ public enum PerformanceFigures {
         let system = s.system
         switch resource {
         case .cpu:
-            return [
-                .init("Utilisation", percent(s.systemRates?.totalCPUPercent)),
+            return [.init("Utilisation", percent(s.systemRates?.totalCPUPercent))] + speeds(s) + [
                 .init("Processes", system.counts.map { $0.processes.formatted() } ?? unknown),
                 .init("Threads", system.counts.map { $0.threads.formatted() } ?? unknown),
                 .init("Up time", system.bootTime.map { uptime(seconds: now - $0) } ?? unknown),
@@ -162,8 +161,15 @@ public enum PerformanceFigures {
         }
     }
 
-    /// What each of the chip's core types can do, fastest first, and how fast it runs now. Speeds that cannot be read
-    /// are left out.
+    /// "P-core speed": how fast each core type runs now. A type whose speed cannot be read is left out.
+    private static func speeds(_ s: Snapshot) -> [PerformanceFigure] {
+        guard let rates = s.systemRates else { return [] }
+        return (s.system.cpu?.levels ?? []).filter { s.system.speedTimes[$0.kind] != nil }.map { level in
+            .init("\(level.kind.rawValue)-core speed", rates.megahertz[level.kind].map(gigahertz) ?? "Idle")
+        }
+    }
+
+    /// What the chip has of each core type, fastest first. Caches are totals, as in Windows.
     public static func cores(_ s: Snapshot) -> CoreTable? {
         guard let levels = s.system.cpu?.levels, !levels.isEmpty else { return nil }
         var rows: [CoreTable.Row] = [.init(label: "Cores", values: levels.map { $0.cores.formatted() })]
@@ -172,24 +178,9 @@ public enum PerformanceFigures {
                 rows.append(.init(label: label, values: values.map { $0 ?? unknown }))
             }
         }
-        if s.systemRates != nil {
-            add(
-                "Speed",
-                levels.map { level in
-                    guard s.system.speedTimes[level.kind] != nil else { return nil }
-                    return s.systemRates?.megahertz[level.kind].map(gigahertz) ?? "Idle"
-                })
-        }
         add("Maximum speed", levels.map { $0.maxMegahertz.map(gigahertz) })
-        add("L1 instruction cache", levels.map { $0.l1InstructionBytes.map { "\(cacheSize($0)) per core" } })
-        add("L1 data cache", levels.map { $0.l1DataBytes.map { "\(cacheSize($0)) per core" } })
-        add(
-            "L2 cache",
-            levels.map { level in
-                level.l2Bytes.map { size in
-                    cacheSize(size) + (level.coresPerL2.map { $0 > 1 ? " per \($0) cores" : " per core" } ?? "")
-                }
-            })
+        add("L1 cache", levels.map { $0.l1TotalBytes.map(cacheSize) })
+        add("L2 cache", levels.map { $0.l2TotalBytes.map(cacheSize) })
         return CoreTable(types: levels.map(\.kind.name), rows: rows)
     }
 

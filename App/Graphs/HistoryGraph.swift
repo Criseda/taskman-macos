@@ -67,7 +67,7 @@ struct HistoryGraph: View {
     let history: PerformanceHistory
     /// The core whose load is drawn, instead of the resource's own lines.
     var core: Int?
-    /// The large graph has grid lines.
+    /// The large graph and the cores' have grid lines.
     var isLarge = false
 
     var body: some View {
@@ -75,7 +75,9 @@ struct HistoryGraph: View {
             lines: lines, color: NSColor(resource.color), top: resource.top(history), history: history,
             width: isLarge ? 2 : 1
         )
-        .background { if isLarge { GridLines().stroke(.primary.opacity(0.1), lineWidth: 1) } }
+        .background {
+            if isLarge || core != nil { GridLines().stroke(.primary.opacity(isLarge ? 0.1 : 0.08), lineWidth: 1) }
+        }
         .background(resource.color.opacity(0.06))
         .overlay { Rectangle().strokeBorder(resource.color.opacity(0.5), lineWidth: 1) }
         .contentShape(Rectangle())
@@ -113,7 +115,9 @@ enum GraphGrid {
 private struct GridLines: Shape {
     func path(in rect: CGRect) -> Path {
         var path = Path()
-        for i in 1..<GraphGrid.rows {
+        // In a small graph every second line, 20 %: closer ones would run together.
+        let step = rect.height / CGFloat(GraphGrid.rows) >= 6 ? 1 : 2
+        for i in stride(from: step, to: GraphGrid.rows, by: step) {
             let y = (rect.height * CGFloat(i) / CGFloat(GraphGrid.rows)).rounded()
             path.move(to: CGPoint(x: 0, y: y))
             path.addLine(to: CGPoint(x: rect.width, y: y))

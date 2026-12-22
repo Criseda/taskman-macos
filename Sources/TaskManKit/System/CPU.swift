@@ -50,6 +50,18 @@ public struct CoreLevel: Sendable, Equatable {
     public var coresPerL2: Int?
     /// The highest speed in the chip's own table. Nil until the clock speeds are first read, or if they cannot be.
     public var maxMegahertz: Double?
+
+    /// Instructions and data, of all the cores.
+    public var l1TotalBytes: Int? {
+        guard let l1InstructionBytes, let l1DataBytes else { return nil }
+        return (l1InstructionBytes + l1DataBytes) * cores
+    }
+
+    /// Of all the clusters: an M1 Max has two of performance cores, each with its own.
+    public var l2TotalBytes: Int? {
+        guard let l2Bytes, let coresPerL2, coresPerL2 > 0 else { return nil }
+        return l2Bytes * ((cores + coresPerL2 - 1) / coresPerL2)
+    }
 }
 
 /// What the Mac says about its processor. Read from macOS, never from a list of chips, so it holds for chips newer than
