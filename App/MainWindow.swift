@@ -11,7 +11,7 @@ import SwiftUI
 /// the same pages without a sidebar split view or toolbar.
 @MainActor
 final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearchFieldDelegate,
-    NSToolbarItemValidation, NSMenuItemValidation
+    NSMenuItemValidation
 {
     private let windowModel: WindowModel
     private let model: LiveModel
@@ -123,7 +123,9 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
 
     /// End task, at the right end as in Windows 11, with Force end in its menu (SPEC 4.5).
     private func endTaskToolbarItem() -> NSToolbarItem {
-        let item = NSMenuToolbarItem(itemIdentifier: Self.endTaskItem)
+        let item = EndTaskToolbarItem(itemIdentifier: Self.endTaskItem)
+        item.canEnd = { [endTasks] in endTasks.canEnd }
+        endTasks.canEndMayHaveChanged = { [weak item] in item?.validate() }
         item.label = "End Task"
         item.title = "End Task"
         item.toolTip = "End the selected tasks"
@@ -138,7 +140,6 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
     @objc private func endTask(_ sender: Any?) { endTasks.end(.end) }
     @objc private func forceEnd(_ sender: Any?) { endTasks.end(.force) }
 
-    func validateToolbarItem(_ item: NSToolbarItem) -> Bool { endTasks.canEnd }
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool { endTasks.canEnd }
 
     // MARK: Search
@@ -158,4 +159,12 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
     func focusSearch() {
         searchToolbarItem?.beginSearchInteraction()
     }
+}
+
+/// AppKit never asks the target of a toolbar item with a menu whether it is enabled, so this one answers itself
+/// (seen 2026-12-22, macOS 27.3: End Task stayed enabled with nothing selected).
+private final class EndTaskToolbarItem: NSMenuToolbarItem {
+    var canEnd: () -> Bool = { false }
+
+    override func validate() { isEnabled = canEnd() }
 }
