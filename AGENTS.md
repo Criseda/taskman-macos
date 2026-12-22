@@ -21,6 +21,7 @@ taskman-macos/
 │   ├── AppDelegate.swift       # window control, hotkey handling, activation policy
 │   ├── MainWindow.swift        # the window: NSSplitViewController sidebar, toolbar with the search
 │   ├── MainSplitViewController.swift  # the sidebar with names, as icons, or hidden
+│   ├── AppIcon.icon            # the app icon, an Icon Composer document: macOS draws its dark and tinted versions
 │   ├── MainMenu.swift          # the menu bar, built in AppKit after the first frame
 │   ├── EndTasks.swift          # End task and Force end: the sheet, the notice, the keys
 │   ├── BenchMode.swift         # TASKMAN_BENCH=1: signposts for scripts/bench.sh
@@ -104,6 +105,8 @@ A measurement that ran but found no value (for example, no window appeared) is a
 6. No new dependencies except Sparkle 2. Ask first for anything else.
 7. No telemetry, no network calls except the Sparkle appcast and its downloads.
 8. Update `docs/checks.md` when you change something covered by a manual (M) check.
+9. The README's pictures show sample data, never what runs on the maintainer's Mac (the maintainer's decision, 2026-12-22). Make
+   them with a temporary build that is never committed, in light and dark.
 
 On GitHub, the "Protect main" ruleset enforces rule 1: every change reaches `main` through a pull request that passes the `test-and-build` CI job. Merges are squash or rebase only, history stays linear, and `main` cannot be force-pushed or deleted.
 Name branches `ticket-<n>-<short-name>` (for example `ticket-1-scaffold`) and add user-visible changes to `CHANGELOG.md` under "Unreleased".
@@ -321,7 +324,7 @@ Publisher reads code signatures with the Security framework, which `TaskManKit` 
 - **Ticket 7:** done for the 0.1 preview: graphs of CPU, memory, each disk and each connected network with their figures, Logical Processors and Copy (`App/Views/PerformancePage.swift`, `App/Graphs`, `Sources/TaskManKit/System`: `PerformanceHistory`, `PerformanceFigures`, `ClockSpeed`, `DiskInfo`). Summary View comes after the preview. The maintainer also approved for after it (2026-12-22): a GPU graph, memory type and composition bar, load by core type, the top apps for a resource, reading a past value by pointing at the graph, and a notice when the Mac slows down against heat.
 - **Ticket 10:** `BackgroundMode` (`App/Hotkey`) turns the hotkey, the menu-bar item and staying open without a window on and off together: the first launch asks, Settings changes it. The closed window is kept, not freed, so the hotkey shows it at once (issue #20); the maintainer raised P2 from 30 to 35 MB for that and approved the space-saving malloc setting (2026-12-22, 31.2 MiB measured). Opened by macOS at login with the hotkey on, TaskMan makes no window until it is asked for.
 - **Ticket 12:** done. `make bench` writes `bench.json`. P3, P4, P5, P6 and P10 are judged (CI checks P10). P1, P2 and P7 are judged since ticket 10.
-- **Ticket 13:** built for the 0.1 preview, not used yet: `scripts/release.sh`, the Release workflow and the cask, which a test install from a local zip checked. Tagging v0.1.0 waits for tickets 7 and 10. The appcast comes with ticket 11.
+- **Ticket 13:** built for the 0.1 preview: `scripts/release.sh`, the Release workflow and the cask, which a test install from a local zip checked. The appcast comes with ticket 11.
 
 **Next, in order** (the maintainer's decision, 2026-12-21; it replaces the table's order):
 1. For the 0.1 preview (SPEC §8, GitHub milestone "0.1 preview"): ticket 8 (End task and Force end; rules in issue #19), ticket 10 (hotkey and background; issue #20), ticket 7 (the four graphs), ticket 13 (zip and cask, no appcast yet).
