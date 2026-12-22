@@ -169,7 +169,10 @@ final class LiveModel {
         let read = appReads
         Task.detached(priority: .userInitiated) { [weak self] in
             let running = NSWorkspace.shared.runningApplications
-            let apps = running.filter { $0.activationPolicy == .regular }.map {
+            // TaskMan always counts: it has a Dock icon whenever its window shows, but not while a read runs in the
+            // background, and coming back changes no list that would start another read.
+            let own = getpid()
+            let apps = running.filter { $0.activationPolicy == .regular || $0.processIdentifier == own }.map {
                 RunningApp(
                     pid: $0.processIdentifier, name: $0.localizedName ?? "?", bundleID: $0.bundleIdentifier,
                     bundlePath: $0.bundleURL?.path)

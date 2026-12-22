@@ -8,7 +8,10 @@ import TaskManKit
 @MainActor
 @Observable
 final class BackgroundMode {
-    /// True while the hotkey is registered.
+    /// The user's choice. It stays on when macOS refuses the hotkey, so the next launch tries again.
+    private(set) var isChosen = BackgroundMode.setting == .on
+    /// True while the hotkey is registered. Only then does TaskMan keep running without a window: the menu-bar item
+    /// and the hotkey are the ways back to it.
     private(set) var isOn = false
     /// Why the hotkey could not be turned on, for Settings.
     private(set) var problem: String?
@@ -38,8 +41,9 @@ final class BackgroundMode {
 
     /// From the first launch's question or from Settings; kept after a relaunch.
     func set(_ on: Bool) {
+        isChosen = on
         if on { turnOn() } else { turnOff() }
-        if !BenchMode.isOn { UserDefaults.standard.set(isOn, forKey: HotkeySetting.defaultsKey) }
+        if !BenchMode.isOn { UserDefaults.standard.set(on, forKey: HotkeySetting.defaultsKey) }
     }
 
     private func turnOn() {

@@ -14,15 +14,26 @@ final class LoginItem {
     private(set) var needsApproval = false
     private(set) var problem: String?
 
-    func refresh() {
-        Task { show(await Self.status()) }
-    }
+    /// The newest call to `SMAppService`. Each waits for the one before, so the user's last choice is the last one made.
+    @ObservationIgnored private var last: Task<Void, Never>?
+    @ObservationIgnored private var calls = 0
+
+    func refresh() { call(changingTo: nil) }
 
     func set(_ on: Bool) {
         isOn = on  // at once, as a switch should; corrected below if macOS refuses
-        Task {
-            problem = await Self.change(to: on)
-            show(await Self.status())
+        call(changingTo: on)
+    }
+
+    private func call(changingTo on: Bool?) {
+        calls += 1
+        let number = calls
+        let previous = last
+        last = Task {
+            await previous?.value
+            if let on { problem = await Self.change(to: on) }
+            let status = await Self.status()
+            if number == calls { show(status) }  // otherwise a newer call will show its own
         }
     }
 

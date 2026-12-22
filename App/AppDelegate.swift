@@ -15,7 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var menu: MainMenu?
     private var firstShown: NSObjectProtocol?
     private lazy var background = BackgroundMode(
-        show: { [weak self] in self?.showMainWindow() }, hide: { [weak self] in self?.mainWindow?.window?.close() },
+        show: { [weak self] in self?.showMainWindow() }, hide: { [weak self] in self?.hideMainWindow() },
         windowShown: { [weak self] in self?.mainWindow?.window?.isVisible == true })
 
     override init() {
@@ -36,11 +36,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let window = note.object as? NSWindow else { return }
             MainActor.assumeIsolated { self?.willClose(window) }
         }
-        guard BackgroundMode.setting.opensWindow(atLogin: LoginItem.openedTaskMan) else {
-            model.setVisible(false)
-            NSApp.setActivationPolicy(.accessory)
+        if !BackgroundMode.setting.opensWindow(atLogin: LoginItem.openedTaskMan) {
             background.start()
-            return
+            // Without the hotkey there is no menu-bar item either, and no way to reach TaskMan: then it opens as usual.
+            if background.isOn {
+                model.setVisible(false)
+                NSApp.setActivationPolicy(.accessory)
+                return
+            }
         }
         makeMainWindow().showWindow(nil)
     }
@@ -75,6 +78,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controller.showWindow(nil)
         if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
         NSApp.activate()
+    }
+
+    /// From the menu-bar item, which works while a sheet is open: the sheet's question is answered with Cancel.
+    private func hideMainWindow() {
+        guard let window = mainWindow?.window else { return }
+        if let sheet = window.attachedSheet { window.endSheet(sheet, returnCode: .cancel) }
+        window.close()
     }
 
     private func willClose(_ window: NSWindow) {
@@ -116,11 +126,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             + "nothing until you open it. You can change this in Settings."
         alert.addButton(withTitle: "Turn On")
         alert.addButton(withTitle: "Not Now")
-        alert.beginSheetModal(for: window) { [background] in background.set($0 == .alertFirstButtonReturn) }
+        alert.beginSheetModal(for: window) { [weak self] answer in
+            guard let self else { return }
+            background.set(answer == .alertFirstButtonReturn)
+            if background.problem != nil { showSettings() }  // says what went wrong
+        }
     }
 
     private func showSettings() {
-        let controller = settingsWindow ?? SettingsWindowController(background: background)
+        let controller = settingsWindow ?? SettingsWindowController(background: background, windowModel: windowModel)
         settingsWindow = controller
         controller.showWindow(nil)
     }

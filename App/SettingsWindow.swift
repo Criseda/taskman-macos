@@ -7,8 +7,10 @@ import SwiftUI
 @MainActor
 final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private let login = LoginItem()
+    private let windowModel: WindowModel
 
-    init(background: BackgroundMode) {
+    init(background: BackgroundMode, windowModel: WindowModel) {
+        self.windowModel = windowModel
         let window = NSWindow(
             contentViewController: NSHostingController(rootView: SettingsView(background: background, login: login)))
         window.title = "TaskMan Settings"
@@ -18,6 +20,16 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         super.init(window: window)
         window.delegate = self
         window.center()
+        follow()
+    }
+
+    /// At the main window's level: with Always on Top, Settings would otherwise open behind it.
+    private func follow() {
+        withObservationTracking {
+            window?.level = windowModel.alwaysOnTop ? .floating : .normal
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.follow() }
+        }
     }
 
     @available(*, unavailable)
@@ -33,7 +45,7 @@ struct SettingsView: View {
     var body: some View {
         Form {
             Section {
-                Toggle(isOn: Binding(get: { background.isOn }, set: { background.set($0) })) {
+                Toggle(isOn: Binding(get: { background.isChosen }, set: { background.set($0) })) {
                     Text("Open TaskMan with Ctrl+Shift+Esc")
                     Text(
                         "TaskMan stays in the menu bar when you close its window, and measures nothing until you open it."
