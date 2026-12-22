@@ -15,6 +15,7 @@ taskman-macos/
 ├── Package.swift               # Swift package at the root: TaskManKit, taskman-bench, tests
 ├── TaskMan.xcodeproj           # the app target; links TaskManKit from the root package
 │                               # App/ is a folder-synchronised group: new files need no project edit
+├── Info.plist                  # only the keys Xcode cannot generate: LSEnvironment (space-saving malloc, budget P2)
 ├── App/                        # the macOS app target (UI only)
 │   ├── main.swift              # entry point: a plain AppKit application
 │   ├── AppDelegate.swift       # window control, hotkey handling, activation policy
@@ -203,6 +204,8 @@ which lets other processes attach to TaskMan. The benches measure the plain buil
   - **Quitting:** TaskMan quits only once running commands are done (`applicationShouldTerminate`), and never calls `NSApp.terminate` from a main-actor task: a waiting quit would block the tasks it waits for.
 - **Hotkey:** Carbon `RegisterEventHotKey`, `kVK_Escape` (0x35) with `controlKey | shiftKey`. Needs no Accessibility permission. When the last window closes and the hotkey is on, the app delegate switches to `NSApp.setActivationPolicy(.accessory)`.
   A process that posts a key event (`taskman-bench post-hotkey`) must stay alive for a moment: events of one that exits at once never arrive.
+- **Space-saving malloc:** `Info.plist` sets `MallocSpaceEfficient=1` through `LSEnvironment`. Three alternating launches a side (2026-12-22, macOS 27.3): 31.2–31.6 MiB against 42.5 MiB with the window closed, 1.79–1.90 % CPU against 1.62–1.70 %, launch and hotkey times within their spread.
+  Apple does not document the variable, and only launches through Launch Services get it: an executable started directly from a shell uses more memory.
 - **Startup list:** read plists from the three launchd folders with `PropertyListSerialization`. Don't shell out to `launchctl` or `sfltool` (slow, and some need admin).
 - **Homebrew detection:** check whether `/opt/homebrew/Caskroom/taskman` exists.
 
