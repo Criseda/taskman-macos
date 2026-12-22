@@ -61,7 +61,7 @@ taskman-macos/
 | Core unit tests | `make test` (`swift test`) | works |
 | Sampler benchmark (P5) | `swift run -c release taskman-bench --json` | works |
 | P5 at the app's 1 s rhythm (information only; P3 budgets this cost) | `make bench-1hz` | works |
-| All budgets | `make bench` (`scripts/bench.sh`, about 5 minutes) → writes `bench.json` and `bench/history/<commit>.json`, exits non-zero on any miss; `scripts/bench.sh P6 P3 P4` runs only the budgets named | works |
+| All budgets | `make bench` (`scripts/bench.sh`, about 6 minutes, before each release) → writes `bench.json` and `bench/history/<commit>.json`, exits non-zero on any miss; `scripts/bench.sh P6 P3 P4` runs only the budgets named | works |
 | Lint | `make lint` (`swift format lint --strict --recursive App Sources Tests Package.swift`, settings in `.swift-format`: 4-space indent, 120 columns); `make format` fixes most findings | works |
 | Release build | `make release VERSION=x.y.z` (`scripts/release.sh`) → `dist/`: the zip, its debug symbols and the notes; publishes nothing | works |
 
@@ -87,18 +87,15 @@ A measurement that ran but found no value (for example, no window appeared) is a
 ## Workflow rules
 
 1. **One ticket per PR.** Keep changes inside the ticket's area. Don't refactor unrelated code.
-2. Before opening a PR run `make lint test` and the budgets the change can affect, and say in the PR which ones and why:
-   - sampler or other `TaskManKit` code: P5 (`scripts/bench.sh P5`) and `make bench-1hz`;
-   - UI: `scripts/bench.sh P6 P3 P4`;
-   - packaging: P10 (`scripts/bench.sh P10`).
+2. Before opening a PR run `make lint test`. **Benchmarks run once per release, not per PR** (the maintainer's decision, 2026-12-22: they took more time than the work):
+   - an ordinary PR needs none on the maintainer's Mac; CI runs the tests and checks P10;
+   - a PR that changes how TaskMan reads system data (the sampler and what it calls in `TaskManKit`) also runs `scripts/bench.sh P5`, which takes seconds and opens no window; say the result in the PR;
+   - before each release, run all budgets (`make bench`, about 6 minutes) once, on the commit to release, at a time when the maintainer does not need the Mac. Those are the numbers the README table uses.
 
-   Paste the before/after table in the PR description. "Before" is the latest result of `main` in `bench/history/`, by the same method, on the same machine, macOS and Xcode; the script measures `main` itself (in a worktree) only when it has no such result.
-   Bench the commit you merge, rebased on `main`: its result then becomes `main`'s, and the next PR needs no run of `main`.
-   Run all budgets (`make bench`) before merging tickets 5, 6, 7 and 10, and before each release; those runs are the numbers the README table uses.
-3. A PR that makes a budget fail, or makes one worse by more than 10 % of `main`'s value *and* by more than 1 % of the budget, is not mergeable, even if the feature works.
-   For P3 the limit is 0.4 percentage points worse than `main`: launches of one build spread by about 0.23 points, so a 10 % change cannot be told from noise without about 30 launches a side. When P3's median lands within 0.2 points of its budget or of this limit, the bench runs 3 more launches and judges the median of all 6 (the maintainer's approval, 2026-12-19).
-   Budgets recorded as baselines on `main` are exempt; the first judged measurement becomes the reference for later PRs.
-   The bench marks such a change `BLOCKS (rule 3)` in its before/after table. It also warns, without failing, about any budget above 75 % used.
+   Run more only when the maintainer asks, or to find which change caused a miss.
+3. A budget that is missed blocks the PR or the release, even if the feature works. Getting worse within a budget blocks nothing: say so in the PR or the release's report.
+   The bench's table compares with the latest result of `main` in `bench/history/` (same method, machine, macOS and Xcode), usually the last release's, notes what is `worse than main`, and warns about any budget above 75 % used. When a release misses a budget, look for the cause among the changes since that result.
+   When P3's median lands within 0.2 points of its budget, the bench runs 3 more launches and judges the median of all 6: launches of one build spread by about 0.23 points.
 4. Never change budgets or acceptance criteria without the maintainer's explicit approval, item by item, backed by measured numbers. If one seems wrong, say so in the PR and stop.
    **Design comes before budgets (the maintainer's rule, 2026-12-20).** TaskMan must look and behave like a native Apple app, with Windows Task Manager's muscle memory. Never meet a budget by changing how the app looks, behaves or works with accessibility: no hand-drawn substitutes for standard window parts, no smaller default window, no controls that VoiceOver cannot read. Make it fast in ways the user cannot see (defer work until after the first frame, cheaper code that looks the same). If a budget still misses, report the measured numbers and propose the budget change.
 5. Every new source file starts with `// SPDX-License-Identifier: GPL-3.0-only` (`#` in shell scripts, Makefiles and YAML). Files that require a specific first line (`Package.swift`'s `swift-tools-version`, a script's shebang) put it on line 2.
@@ -331,6 +328,7 @@ Publisher reads code signatures with the Security framework, which `TaskManKit` 
 2. For v1: the rest of tickets 7 and 8, then 9, 15, 16, 11, 14, and the appcast part of 13.
 
 - TaskMan stays ad-hoc signed: no Developer ID for now (the maintainer's decision, 2026-12-21).
-- P6 uses about 91 % of its 350 ms budget (317 ms, 2026-12-20). Ticket 7 adds graphs to the window: keep them off the
-  launch path (draw after the first frame), measure P6 and P3, and follow rule 4 if they still miss.
+- P6's budget is 400 ms (the maintainer's decision, 2026-12-22; 0.1.0 measured 305.8 ms). Launch time depends on how
+  awake the processor is: one version took about 296 ms with a core busy and 325–365 ms on a quiet Mac. Keep new work
+  off the launch path (after the first frame).
 - Manual checks marked "not run yet" in `docs/checks.md` are the maintainer's to run, or yours with computer use.

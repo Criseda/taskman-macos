@@ -49,7 +49,7 @@ jobs:
 
       # Zip size is deterministic, unlike the other budgets, so CI can enforce it (SPEC.md §5).
       - name: Release zip size (P10)
-        run: scripts/bench.sh --no-main P10
+        run: scripts/bench.sh P10
 
   # The runner above has macOS 27. This one runs the tests on the oldest macOS TaskMan supports (SPEC.md §3),
   # whose runners only have Xcode 26.

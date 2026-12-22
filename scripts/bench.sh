@@ -1,20 +1,19 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
 #
-# scripts/bench.sh [--no-main] [ID...]   (`make bench` runs it with no IDs)
+# scripts/bench.sh [ID...]   (`make bench` runs it with no IDs)
 #
 # Measures the budgets of SPEC.md §5 and writes bench.json (format in AGENTS.md). With no IDs it runs every
-# automated budget, P1–P7 and P10, in about 5 minutes; P8 and P9 are manual (docs/checks.md). P3 and P4 come
-# from 3 launches of 60 s (6 when P3 lands near a threshold): launches differ far more than a longer window
-# would fix (AGENTS.md "Benchmarks"). Exits non-zero if a budget is missed, or if a budget is pending that may
-# not be (ALLOWED_PENDING below).
+# automated budget, P1–P7 and P10, in about 6 minutes, before each release (rule 2, AGENTS.md); P8 and P9 are
+# manual (docs/checks.md). P3 and P4 come from 3 launches of 60 s (6 when P3 lands near its budget): launches
+# differ far more than a longer window would fix (AGENTS.md "Benchmarks"). Exits non-zero if a budget is missed,
+# or if a budget is pending that may not be (ALLOWED_PENDING below).
 #
 # Every run is also kept as bench/history/<commit>.json (gitignored); a run of some budgets adds to the commit's
-# file. The before/after table compares with the latest result of main: the newest run, by this method
-# (`mode`), on the same machine, macOS build and Xcode, of a tree that is a commit of origin/main (a branch
-# squash-merged without changes has its main commit's tree, so its last run counts). If no such result has a
-# budget this run measures, main is measured first, in a temporary worktree (--no-main skips that, and the table
-# has no before).
+# file. The before/after table compares with the latest result of main, usually the last release's: the newest
+# run, by this method (`mode`), on the same machine, macOS build and Xcode, of a tree that is a commit of
+# origin/main (a branch squash-merged without changes has its main commit's tree, so its last run counts). A
+# budget without such a result has no before. The comparison is information: only a missed budget fails the run.
 #
 # Run on the reference machine (SPEC.md §5), on mains power, with no other heavy apps open, and leave the
 # Mac alone while it runs: the app's window must stay visible.
@@ -35,8 +34,8 @@
 #        (to `firstFrame` while the app renders no data); median, with the max alongside. Both ends are recorded.
 #   P3   3 launches, after one untimed launch unless P6 ran: window open, 10 s after the first data, the CPU
 #        time the app used over 60 s divided by the time elapsed (`taskman-bench cputime`). The median of the
-#        launches, with min, max and each launch's value; when it lands within NEAR points of the budget or of
-#        rule 3's limit, 3 more launches and the median of all 6.
+#        launches, with min, max and each launch's value; when it lands within NEAR points of the budget, 3 more
+#        launches and the median of all 6.
 #   P4   the same launches, at the end of each one's 60 s (or as long a wait without P3): the median of 5
 #        readings of footprint's phys_footprint, 2 s apart; the median of the launches, with min and max.
 #   P1   in the last launch, window closed (SIGUSR1 in bench mode), after 10 s: the mean of top's 1 s samples
@@ -47,12 +46,9 @@
 # The single-quoted $names are jq variables, and `measure` calls top_cpu and cpu_percent:
 # shellcheck disable=SC2016,SC2329
 set -euo pipefail
-SCRIPT=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
 REPO=$(cd "$(dirname "$0")/.." && pwd)
-# A main run (see above) measures a worktree of main, writing its history here; it does not compare or nest.
-cd "${BENCH_ROOT:-$REPO}"
+cd "$REPO"
 HISTORY=${BENCH_HISTORY:-$REPO/bench/history}
-NESTED=${BENCH_NESTED:-}
 
 JQ=/usr/bin/jq  # ships with macOS
 OUT=build/bench
@@ -65,11 +61,11 @@ ALL=(P5 P10 P6 P3 P4 P1 P2 P7)
 # averages ("full") and their 60 s version ("quick") were replaced on 2026-12-19 (the maintainer's approval).
 mode=launches
 LAUNCHES=3     # for P3 and P4
-MORE=3         # added when P3 lands within NEAR points of a threshold
+MORE=3         # added when P3 lands within NEAR points of its budget
 NEAR=0.2       # percentage points, about one launch's spread: 1.72–2.23 % for one build, 4 launches
 P3_SECONDS=60
 P1_SECONDS=60
-P3_FLOOR=0.4   # rule 3 for P3: worse than main by more than this many points (AGENTS.md)
+P3_NOISE=0.4   # percentage points: the table notes a P3 worse than main only beyond this
 
 # Budgets that may be pending, while the app lacks what they measure: none since ticket 10 (background mode and the
 # hotkey). Any other pending budget fails the run, and so does one of these once it is measured.
@@ -79,11 +75,10 @@ BASELINE_REASON="the app renders no data yet (ticket 5): measured on an empty wi
 log() { printf '%s\n' "$*" >&2; }
 fail() { log "bench: $*"; exit 2; }
 
-no_main=false ids=()
+ids=()
 for arg; do
     case $arg in
         --quick) fail "--quick is gone: every run is short now (AGENTS.md \"Benchmarks\")" ;;
-        --no-main) no_main=true ;;
         *) ids+=("$arg") ;;
     esac
 done
@@ -91,7 +86,7 @@ wanted=" ${ids[*]:-${ALL[*]}} "
 for id in $wanted; do [[ " ${ALL[*]} " == *" $id "* ]] || fail "unknown budget $id (known: ${ALL[*]})"; done
 wants() { for id; do [[ $wanted == *" $id "* ]] && return 0; done; return 1; }
 
-budget() { case $1 in P1) echo 0.1 ;; P2) echo 35 ;; P3) echo 2.5 ;; P4) echo 80 ;; P5) echo 5 ;; P6) echo 350 ;; P7) echo 100 ;; P10) echo 10 ;; esac; }
+budget() { case $1 in P1) echo 0.1 ;; P2) echo 35 ;; P3) echo 2.5 ;; P4) echo 80 ;; P5) echo 5 ;; P6) echo 400 ;; P7) echo 100 ;; P10) echo 10 ;; esac; }
 unit() { case $1 in P1 | P3) echo % ;; P2 | P4 | P10) echo MiB ;; *) echo ms ;; esac; }
 
 # record ID VALUE [EXTRA]: a measured result. VALUE is a number; EXTRA is a JSON object merged into the result
@@ -143,13 +138,11 @@ top_cpu() {
 }
 # cpu_percent PID SECONDS: the CPU time PID used over the next SECONDS, as a percentage of the time elapsed
 # (100 % = one core): exact, where top's 1 s samples round and drift against the app's 1 s tick.
-# The tool is this checkout's taskman-bench even when main is measured: main's may predate `cputime`.
-CPUTOOL=${BENCH_CPUTOOL:-$PWD/$BENCH}
 cpu_percent() {
     local a b
-    a=$("$CPUTOOL" cputime "$1") || return 1
+    a=$("$BENCH" cputime "$1") || return 1
     sleep "$2"
-    b=$("$CPUTOOL" cputime "$1") || return 1
+    b=$("$BENCH" cputime "$1") || return 1
     awk -v a="$a" -v b="$b" 'BEGIN { split(a, x, " "); split(b, y, " "); printf "%.2f", (y[1] - x[1]) / (y[2] - x[2]) * 100 }'
 }
 
@@ -259,33 +252,10 @@ main_before() {
         | sort_by(.pos, -.time)
         | reduce .[] as $e ({};
             reduce $e.results[] as $r (.;
-                if has($r.id) or $r.value == null then . else .[$r.id] = ($r + {commit: $e.commit}) end)
-            # A budget pending on the current main commit has no before, and measuring main again would not give
-            # one. Only that commit counts: an older commit marked pending says nothing about main now.
-            | reduce (if $e.pos == 0 then $e.pending // [] else [] end)[] as $p (.;
-                if has($p.id) then . else .[$p.id] = {id: $p.id, pending: true, commit: $e.commit} end))' "${files[@]}"
+                if has($r.id) or $r.value == null then . else .[$r.id] = ($r + {commit: $e.commit}) end))' "${files[@]}"
 }
-before='{}'
-if [[ -z $NESTED ]] && ! $no_main; then
-    git fetch -q origin main 2>/dev/null || log "bench: could not fetch origin/main; using the local copy"
-    before=$(main_before)
-    missing=()
-    for id in $wanted; do $JQ -e --arg id "$id" 'has($id)' <<<"$before" >/dev/null || missing+=("$id"); done
-    if ((${#missing[@]})); then
-        main_commit=$(git rev-parse --short origin/main)
-        log "bench: no $mode result of main for ${missing[*]} on this machine, macOS and Xcode: measuring main ($main_commit) first"
-        worktree=$REPO/build/bench/main-worktree
-        git worktree remove --force "$worktree" 2>/dev/null || rm -rf "$worktree"
-        git worktree add -q --detach "$worktree" origin/main
-        swift build -c release --product taskman-bench >"$OUT/swift-build.log" 2>&1 ||
-            { tail -20 "$OUT/swift-build.log" >&2; fail "taskman-bench did not build"; }
-        BENCH_ROOT=$worktree BENCH_HISTORY=$HISTORY BENCH_NESTED=1 BENCH_CPUTOOL=$PWD/$BENCH "$SCRIPT" \
-            "${missing[@]}" || true  # a miss on main still gives the before
-        git worktree remove --force "$worktree"
-        before=$(main_before)
-        log "bench: main measured; now commit $commit"
-    fi
-fi
+git fetch -q origin main 2>/dev/null || log "bench: could not fetch origin/main; using the local copy"
+before=$(main_before)
 
 if wants P5 P7 P3 P1; then
     swift build -c release --product taskman-bench >"$OUT/swift-build.log" 2>&1 ||
@@ -395,16 +365,13 @@ if wants P3 P4 P1 P2 P7; then
             if $p4_ok || [[ -z $p4_why ]]; then p4_ok=false p4_why="the app exited in launch $n"; fi
             break
         fi
-        # Near a threshold, one more batch of launches before judging (rule 3, AGENTS.md).
+        # Near the budget, one more batch of launches before judging.
         if wants P3 && $p3_ok && ((n == LAUNCHES && launches == LAUNCHES)); then
-            ref=$($JQ -r '.P3 | if . == null or .baseline or .pending then "" else .value end' <<<"$before")
             median=$(spread 2 <"$OUT/p3.txt" | $JQ .median)
-            if awk -v m="$median" -v b="$(budget P3)" -v r="$ref" -v f="$P3_FLOOR" -v near="$NEAR" 'BEGIN {
-                d = m - b; if (d < 0) d = -d; if (d < near) exit 0
-                if (r != "") { d = m - (r + f); if (d < 0) d = -d; if (d < near) exit 0 }
-                exit 1 }'; then
+            if awk -v m="$median" -v b="$(budget P3)" -v near="$NEAR" \
+                'BEGIN { d = m - b; if (d < 0) d = -d; exit !(d < near) }'; then
                 launches=$((LAUNCHES + MORE))
-                log "bench: P3 $median % is within $NEAR points of a threshold: $MORE more launches"
+                log "bench: P3 $median % is within $NEAR points of its budget: $MORE more launches"
             fi
         fi
         ((n < launches)) || break
@@ -514,24 +481,18 @@ if [[ -f $HISTORY/$name.json ]]; then
           end')
 fi
 echo "$results" >"$HISTORY/$name.json"
-if [[ -n $NESTED ]]; then
-    log "bench: main's results kept as bench/history/$name.json"
-    exit 0
-fi
 echo "$results" >bench.json
 log "bench: wrote bench.json and bench/history/$name.json"
 
 log ""
 log "before: main ($($JQ -r '[.[].commit] | unique | join(", ") | if . == "" then "none" else . end' <<<"$before"), $mode run)    after: $commit"
-# Rule 3 (AGENTS.md): a change blocks a PR only if it is worse by more than 10 % of main's value and by more than
-# 1 % of the budget; for P3, by more than P3_FLOOR points, the noise between launches. A budget recorded as a
-# baseline on main is exempt: its first judged value becomes the reference for later PRs. Separately, any budget
-# above 75 % used is flagged, without failing the run.
-RULE3='def ref: $before[.id] | if . == null or .baseline or .pending then null else .value end;
-       def blocks: ref != null and .value != null
-           and (if .id == "P3" then .value - ref > '"$P3_FLOOR"'
+# Neither note fails the run (rule 3, AGENTS.md). "worse than main": by more than 10 % of main's value and more than
+# 1 % of the budget; for P3, by more than P3_NOISE points, the noise between launches. "% used": any budget above 75 %.
+COMPARE='def ref: $before[.id] | if . == null or .baseline then null else .value end;
+       def worse: ref != null and .value != null
+           and (if .id == "P3" then .value - ref > '"$P3_NOISE"'
                 else .value - ref > 0.10 * ref and .value - ref > 0.01 * .budget end);'
-$JQ -r --argjson before "$before" "$RULE3"'
+$JQ -r --argjson before "$before" "$COMPARE"'
       def crowded: .value != null and .value > 0.75 * .budget;
       (["ID", "before", "after", "max", "change", "limit", "result", "note"] | @tsv),
       (.results[] | [
@@ -543,19 +504,15 @@ $JQ -r --argjson before "$before" "$RULE3"'
            then ((.value - ref) / ref * 100 | round + 0 | tostring) + " %" else "—" end),
           "< \(.budget) \(.unit)",
           (if .pass == null then "baseline" elif .pass then "pass" else "MISS" end),
-          ([(if blocks then "BLOCKS (rule 3)" else empty end),
+          ([(if worse then "worse than main" else empty end),
             (if crowded then "\(.value / .budget * 100 | round) % used" else empty end)] | join(", ") | if . == "" then "—" else . end)
       ] | @tsv),
       (.pending[]? | [.id, "—", "—", "—", "—", "—", "pending", "—"] | @tsv)' bench.json | column -t -s $'\t' >&2
 
-$JQ -r --argjson before "$before" "$RULE3"'
-    .results[] | select(.value != null)
-    | (if blocks
-       then "bench: \(.id) is worse than main by more than rule 3 allows (\(ref) → \(.value) \(.unit)): a PR with this change is not mergeable"
-       else empty end),
-      (if .value > 0.75 * .budget
-       then "bench: warning: \(.id) uses \(.value / .budget * 100 | round) % of its budget (\(.value) of \(.budget) \(.unit))"
-       else empty end)' bench.json >&2
+$JQ -r '
+    .results[] | select(.value != null and .value > 0.75 * .budget)
+    | "bench: warning: \(.id) uses \(.value / .budget * 100 | round) % of its budget (\(.value) of \(.budget) \(.unit))"
+    ' bench.json >&2
 
 status=0
 $JQ -e 'all(.results[]; .pass != false)' bench.json >/dev/null || { log "bench: a budget was missed"; status=1; }
