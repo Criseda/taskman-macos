@@ -36,7 +36,7 @@ struct PerformanceTests {
     @Test("the buffer holds 60 s at the fastest speed, and no more than its capacity")
     func capacity() {
         var history = PerformanceHistory()
-        for i in 0..<1_000 { history.append(snapshot(Double(i) / 2, interval: 0.5)) }
+        for i in 0..<1_000 { history.append(snapshot(Double(i) / 2, interval: 0.5), updateInterval: .seconds(1)) }
         #expect(history.points.count == PerformanceHistory.capacity)
         let covered = history.points.last!.timeNanos - history.points.first!.timeNanos
         #expect(covered >= PerformanceHistory.spanNanos)
@@ -45,18 +45,20 @@ struct PerformanceTests {
     @Test("a baseline snapshot, and one drawn already, add no point")
     func skipped() {
         var history = PerformanceHistory()
-        history.append(Snapshot(timeNanos: Self.second, processes: [], coalitionUsage: [:], previous: nil))
+        history.append(
+            Snapshot(timeNanos: Self.second, processes: [], coalitionUsage: [:], previous: nil),
+            updateInterval: .seconds(1))
         #expect(history.points.isEmpty)
         let one = snapshot(1, interval: 1)
-        history.append(one)
-        history.append(one)
+        history.append(one, updateInterval: .seconds(1))
+        history.append(one, updateInterval: .seconds(1))
         #expect(history.points.count == 1)
     }
 
     @Test("runs start before the first dash part in the graph, and reach one point past the end")
     func edges() {
         var history = PerformanceHistory()
-        for i in 0...100 { history.append(snapshot(Double(i), interval: 1)) }
+        for i in 0...100 { history.append(snapshot(Double(i), interval: 1), updateInterval: .seconds(1)) }
         let end = UInt64(1_099.5 * 1e9)
         let runs = seconds(history.runs(from: end, to: end))
         #expect(runs.count == 1)
@@ -66,10 +68,11 @@ struct PerformanceTests {
     @Test("time without sampling is a gap; a page change is not")
     func gaps() {
         var history = PerformanceHistory()
-        for i in 0...3 { history.append(snapshot(Double(i), interval: 1)) }
-        history.append(snapshot(3.4, interval: 0.15))  // the sampler restarted for another page
-        history.append(snapshot(20, interval: 0.15))  // the window was closed
-        history.append(snapshot(21, interval: 1))
+        for i in 0...3 { history.append(snapshot(Double(i), interval: 1), updateInterval: .seconds(1)) }
+        // the sampler restarted for another page
+        history.append(snapshot(3.4, interval: 0.15), updateInterval: .seconds(1))
+        history.append(snapshot(20, interval: 0.15), updateInterval: .seconds(1))  // the window was closed
+        history.append(snapshot(21, interval: 1), updateInterval: .seconds(1))
         #expect(
             seconds(history.runs(from: 1_020 * Self.second, to: 1_021 * Self.second)) == [
                 [0, 1, 2, 3, 3.4], [20, 21],
@@ -78,6 +81,38 @@ struct PerformanceTests {
             seconds(history.runs(from: 1_010 * Self.second, to: 1_010 * Self.second)) == [[0, 1, 2, 3, 3.4]],
             "a run past the edge")
         #expect(seconds(history.runs(from: 1_078 * Self.second, to: 1_078 * Self.second)) == [[3.4], [20, 21]])
+    }
+
+    @Test("at Low, a page change just before the next sample is no gap; a closed window is")
+    func gapsAtLow() {
+        var history = PerformanceHistory()
+        for (time, interval) in [(0.0, 4.0), (4, 4), (7.9, 0.15), (11.9, 4), (30, 0.15)] {
+            history.append(snapshot(time, interval: interval), updateInterval: .seconds(4))
+        }
+        #expect(history.points.map(\.continues) == [false, true, true, true, false])
+    }
+
+    @Test("a graph keeps its distance after a change to a faster speed, until samples come faster")
+    func delay() {
+        var history = PerformanceHistory()
+        func milliseconds(_ update: Duration) -> UInt64 { history.delayNanos(updateInterval: update) / 1_000_000 }
+        #expect(milliseconds(.seconds(1)) == 1_100)
+        history.append(snapshot(0, interval: 4), updateInterval: .seconds(4))
+        #expect(milliseconds(.milliseconds(500)) == 4_100)
+        history.append(snapshot(0.53, interval: 0.53), updateInterval: .milliseconds(500))
+        #expect(milliseconds(.milliseconds(500)) == 600, "a timer 30 ms late does not move the graph")
+        history.append(snapshot(9_000, interval: 800), updateInterval: .seconds(1))
+        #expect(milliseconds(.seconds(1)) == 4_100, "the Mac slept")
+    }
+
+    @Test("the scale covers every point still on the delayed graph, and no older ones")
+    func visible() {
+        var history = PerformanceHistory()
+        for i in 0...100 { history.append(snapshot(Double(i), interval: 1), updateInterval: .seconds(1)) }
+        func oldest(_ delay: UInt64) -> [Double] { seconds([[history.visible(delayNanos: delay).first!]])[0] }
+        #expect(oldest(0) == [40])
+        #expect(oldest(1_100_000_000) == [38])
+        #expect(oldest(2_000 * Self.second) == [0])
     }
 
     @Test(

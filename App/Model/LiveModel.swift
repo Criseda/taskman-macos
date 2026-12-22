@@ -137,7 +137,10 @@ final class LiveModel {
                         // Cancelled while waiting for the main thread: the page now needs another snapshot.
                         guard let self, !Task.isCancelled else { return false }
                         self.published = snapshot
-                        self.history.append(snapshot)
+                        // Paused holds the graphs still: a list opened meanwhile takes one sample of its own.
+                        if self.speed != .paused || self.history.points.isEmpty {
+                            self.history.append(snapshot, updateInterval: self.speed.interval ?? .seconds(1))
+                        }
                         self.awaitingData = false
                         return self.speed != .paused
                     }

@@ -55,7 +55,18 @@ private struct ResourceDetail: View {
     let model: LiveModel
     let motion: GraphMotion
 
+    /// Scrolls when the figures do not fit, as in a small window or with many addresses; otherwise the graph takes the
+    /// space that is left.
     var body: some View {
+        GeometryReader { space in
+            ScrollView {
+                content.frame(minHeight: space.size.height, alignment: .topLeading)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
                 Text(resource.title).font(.title2.bold())
@@ -63,7 +74,7 @@ private struct ResourceDetail: View {
                 if resource.lines.count > 1 { legend }
             }
             VStack(spacing: 4) {
-                caption(axisName, resource.format(resource.top(model.history)))
+                caption(axisName, resource.format(resource.top(model.history, motion)))
                 HistoryGraph(resource: resource, history: model.history, motion: motion, isLarge: true)
                     .frame(minHeight: 120)
                 caption("60 seconds", "0")

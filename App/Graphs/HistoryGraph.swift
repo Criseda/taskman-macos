@@ -38,21 +38,19 @@ extension PerformanceResource {
     }
 
     /// The value at the top of the graph: 100 % for shares, and for throughput a round number above the busiest moment
-    /// of the last minute.
-    func top(_ history: PerformanceHistory) -> Double {
+    /// on the graph.
+    func top(_ history: PerformanceHistory, _ motion: GraphMotion) -> Double {
         switch self {
         case .cpu, .memory: return 100
         case .disk, .network:
-            let start = (history.points.last?.timeNanos ?? 0).subtractingClamped(PerformanceHistory.spanNanos)
-            let recent = history.points.lazy.filter { $0.timeNanos >= start }
-            return PerformanceHistory.scale(
-                peak: recent.map { p in lines.compactMap { $0.value(p) }.max() ?? 0 }.max() ?? 0)
+            let peak = lines.compactMap { highest($0, history, motion) }.max()
+            return PerformanceHistory.scale(peak: peak ?? 0)
         }
     }
-}
 
-extension UInt64 {
-    fileprivate func subtractingClamped(_ other: UInt64) -> UInt64 { self > other ? self - other : 0 }
+    func highest(_ line: GraphLine, _ history: PerformanceHistory, _ motion: GraphMotion) -> Double? {
+        history.visible(delayNanos: motion.delayNanos ?? 0).compactMap(line.value).max()
+    }
 }
 
 /// How a graph moves.
@@ -65,8 +63,7 @@ struct GraphMotion: Equatable {
     @MainActor
     init(model: LiveModel, reduceMotion: Bool) {
         guard model.visible, !reduceMotion, let interval = model.speed.interval else { return }
-        // Beyond the interval: the time a pass takes and the tolerance of the sampler's sleep.
-        delayNanos = UInt64(interval / .nanoseconds(1)) + 100_000_000
+        delayNanos = model.history.delayNanos(updateInterval: interval)
     }
 }
 
@@ -80,7 +77,7 @@ struct HistoryGraph: View {
 
     var body: some View {
         GraphLines(
-            lines: resource.lines, color: NSColor(resource.color), top: resource.top(history), history: history,
+            lines: resource.lines, color: NSColor(resource.color), top: resource.top(history, motion), history: history,
             motion: motion, width: isLarge ? 2 : 1
         )
         .background { if isLarge { GridLines().stroke(.primary.opacity(0.1), lineWidth: 1) } }
@@ -95,7 +92,7 @@ struct HistoryGraph: View {
         guard let last = history.points.last else { return "No data yet" }
         return resource.lines.map { line in
             let now = line.value(last) ?? 0
-            let highest = history.points.compactMap(line.value).max() ?? 0
+            let highest = resource.highest(line, history, motion) ?? 0
             return "\(line.name) \(resource.format(now)), highest \(resource.format(highest))"
         }.joined(separator: "; ")
     }
