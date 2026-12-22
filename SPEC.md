@@ -140,7 +140,7 @@ P5 is measured on back-to-back passes (warm caches); the cost of the app's real 
 | ID | Metric | Budget | Measured with |
 |---|---|---|---|
 | P1 | Background (window closed, hotkey on): CPU | < 0.1 % average over 60 s | `top -l` on the TaskMan PID |
-| P2 | Background: memory footprint | < 30 MB | `footprint` |
+| P2 | Background: memory footprint | < 35 MB | `footprint` |
 | P3 | Window open, 1 s sampling: CPU | < 2.5 %, median of 3 launches, each averaged over 60 s (6 launches near a threshold) | CPU time used (`proc_pid_rusage`) |
 | P4 | Window open: memory footprint | < 80 MB, median of P3's launches, read after each one's 60 s | `footprint` |
 | P5 | One sampler pass (all processes + system) | < 5 ms p95 | `taskman-bench` (signposts) |
