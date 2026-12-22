@@ -1,73 +1,106 @@
-<img src="docs/images/icon.png" width="128" align="right" alt="TaskMan's icon: a stepped graph on a blue grid">
+<h1 align="center">
+  TaskMan
+  <br><br>
+  <img src="docs/images/icon.png" width="144" alt="TaskMan's icon: a stepped graph on a blue grid">
+  <br><br>
+  <a href="https://github.com/Criseda/taskman-macos/releases/latest"><img src="https://img.shields.io/github/v/release/Criseda/taskman-macos?style=flat-square&label=release&color=2f6fe0" alt="Latest release"></a>
+  <a href="https://github.com/Criseda/taskman-macos/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Criseda/taskman-macos/ci.yml?branch=main&style=flat-square&label=tests" alt="Tests"></a>
+  <img src="https://img.shields.io/badge/macOS-26%2B-2f6fe0?style=flat-square" alt="macOS 26 or later">
+  <img src="https://img.shields.io/badge/Apple%20Silicon-only-2f6fe0?style=flat-square" alt="Apple Silicon only">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-2f6fe0?style=flat-square" alt="License: GPL-3.0"></a>
+</h1>
 
-# TaskMan
+<p align="center">
+  <b>Windows Task Manager, as a proper Mac app.</b><br>
+  See which <i>app</i> is slowing your Mac down, not which of 1,000 processes.
+</p>
 
-[![CI](https://github.com/Criseda/taskman-macos/actions/workflows/ci.yml/badge.svg)](https://github.com/Criseda/taskman-macos/actions/workflows/ci.yml)
-![macOS](https://img.shields.io/badge/macOS-26%2B-blue)
-![Apple Silicon](https://img.shields.io/badge/Apple%20Silicon-arm64-lightgrey?logo=apple)
-![Swift](https://img.shields.io/badge/Swift-6-orange?logo=swift)
-![Status](https://img.shields.io/badge/Status-0.1%20preview-yellow)
-![License](https://img.shields.io/badge/License-GNU%20GPL--3.0-green)
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="#what-it-does">What it does</a> ·
+  <a href="#build">Build</a> ·
+  <a href="CHANGELOG.md">Changelog</a>
+</p>
 
-A fast, open-source system monitor for macOS that works like Windows
-Task Manager. It answers "which **app** is slowing my Mac down?" rather
-than "which of 1,000 processes".
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/processes-dark.png">
-  <img src="docs/images/processes-light.png" alt="The Processes page: apps with their helpers grouped underneath, and CPU, memory and disk shaded by load">
-</picture>
-
-<sub>The pictures show sample data.</sub>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/processes-dark.png">
+    <img src="docs/images/processes-light.png" width="860" alt="The Processes page: apps with their helpers grouped underneath, and CPU, memory and disk shaded by load">
+  </picture>
+  <br>
+  <sub>All pictures show sample data.</sub>
+</p>
 
 ## Install
-
-Needs an Apple Silicon Mac with macOS 26 or later.
 
 ```sh
 brew install --cask criseda/tap/taskman
 ```
 
-Or download the zip from [Releases](https://github.com/Criseda/taskman-macos/releases)
+Needs an Apple Silicon Mac with macOS 26 or later. You can also download
+the zip from [Releases](https://github.com/Criseda/taskman-macos/releases/latest)
 and move TaskMan to Applications.
 
-**The first time you open it**, macOS blocks TaskMan, because it is not
-notarised by Apple. Open it once, then go to System Settings → Privacy &
-Security and choose **Open Anyway**. To update, run `brew upgrade` or
-download the new zip.
+> [!IMPORTANT]
+> macOS blocks the first launch, because TaskMan is not notarised by
+> Apple. Open it once, then go to **System Settings → Privacy & Security**
+> and choose **Open Anyway**.
+
+To update, run `brew upgrade --cask taskman` or download the new zip.
 
 ## What it does
 
-This is an early preview. The pages, keys and cues of Windows Task
-Manager, drawn as a Mac app:
+TaskMan is an early preview: these parts work today.
 
-- **Processes**: running apps with their helper and XPC processes folded
-  underneath, with CPU, memory, disk and process count, shaded by load.
-- **Performance**: 60 seconds of history for CPU (as a whole or per core),
-  memory, each disk and each network connection.
-- **Details**: every process, as a flat list or a tree.
-- **End Task** and **Force End**, from the toolbar, a row's menu, ⌫ and ⌘⌫.
-- **Search** by name, PID or bundle ID (⌘F).
-- **Ctrl+Shift+Esc** opens it from anywhere, if you turn it on. TaskMan then
-  stays in the menu bar, and measures nothing while its window is closed.
+### Processes
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/performance-dark.png">
-  <img src="docs/images/performance-light.png" alt="The Performance page: a graph of the last 60 seconds of CPU use, with the clock speeds and caches of the chip">
-</picture>
+Each running app is one row, with its helper processes folded underneath.
+CPU, memory and disk are shaded by load, so the heavy one stands out.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/details-dark.png">
-  <img src="docs/images/details-light.png" alt="The Details page as a tree: each process under its parent">
-</picture>
+### Performance
 
-Planned for v1: a Startup apps page, Run New Task, End Process Tree, more
-columns, and updates from inside the app. [SPEC.md](SPEC.md) has the
-whole plan.
+The last 60 seconds of CPU (as a whole or per core), memory, each disk and
+each network connection.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/performance-dark.png">
+    <img src="docs/images/performance-light.png" width="860" alt="The Performance page: a graph of the last 60 seconds of CPU use, with the clock speeds and caches of the chip">
+  </picture>
+</p>
+
+### Details
+
+Every process, as a flat list or a tree.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/details-dark.png">
+    <img src="docs/images/details-light.png" width="860" alt="The Details page as a tree: each process under its parent">
+  </picture>
+</p>
+
+### Keys
+
+| Keys | What they do |
+|---|---|
+| <kbd>⌃</kbd> <kbd>⇧</kbd> <kbd>Esc</kbd> | Open TaskMan from anywhere, once you turn it on |
+| <kbd>⌘</kbd> <kbd>F</kbd> | Search by name, PID or bundle ID |
+| <kbd>⌫</kbd> | End Task |
+| <kbd>⌘</kbd> <kbd>⌫</kbd> | Force End |
+
+With the hotkey on, TaskMan stays in the menu bar and measures nothing
+while its window is closed.
+
+### Limits and plans
 
 TaskMan needs no administrator rights. Processes owned by other users
 (root and system accounts) are listed, but macOS only gives their
 per-process numbers to a privileged helper, planned for v1.1.
+
+Planned for v1: a Startup apps page, Run New Task, End Process Tree, more
+columns, and updates from inside the app. [SPEC.md](SPEC.md) has the
+whole plan.
 
 ## Budgets
 
