@@ -23,7 +23,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
     private static let searchItem = NSToolbarItem.Identifier("search")
     private static let endTaskItem = NSToolbarItem.Identifier("endTask")
 
-    init(windowModel: WindowModel, model: LiveModel) {
+    init(windowModel: WindowModel, model: LiveModel, background: BackgroundMode) {
         self.windowModel = windowModel
         self.model = model
         let window = NSWindow(
@@ -38,7 +38,8 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
         let size = NSSize(width: 960, height: 640)
         let opened = window.setFrameUsingName("main") ? window.frame.width : size.width
         splitViewController = MainSplitViewController(
-            windowModel: windowModel, page: PageView(model: model, window: windowModel, endTasks: endTasks),
+            windowModel: windowModel,
+            page: PageView(model: model, window: windowModel, endTasks: endTasks, background: background),
             width: opened)
         super.init(window: window)
         endTasks.window = window

@@ -616,7 +616,7 @@ final class GroupTableCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineV
             }
         }
         cell.show(column == .name ? name : format.text(column, of: values))
-        cell.showHeat(format.share(column, of: values).map { Heat.level(share: $0) } ?? 0)
+        cell.showHeat(format.share(column, of: values).map { Heat.level(share: $0) })
     }
 }
 

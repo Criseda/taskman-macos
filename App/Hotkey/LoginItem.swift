@@ -4,7 +4,7 @@ import Observation
 import ServiceManagement
 
 /// "Open at login" (SPEC 4.6), through `SMAppService`. macOS keeps the setting, and the user can change it in System
-/// Settings too, so it is read each time Settings comes to the front. Its calls wait for a system service, so none
+/// Settings too, so it is read each time the Settings page appears or TaskMan comes to the front. Its calls wait for a system service, so none
 /// runs on the main thread.
 @MainActor
 @Observable

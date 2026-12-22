@@ -3,42 +3,9 @@ import AppKit
 import ServiceManagement
 import SwiftUI
 
-/// TaskMan → Settings… (⌘,).
-@MainActor
-final class SettingsWindowController: NSWindowController, NSWindowDelegate {
-    private let login = LoginItem()
-    private let windowModel: WindowModel
-
-    init(background: BackgroundMode, windowModel: WindowModel) {
-        self.windowModel = windowModel
-        let window = NSWindow(
-            contentViewController: NSHostingController(rootView: SettingsView(background: background, login: login)))
-        window.title = "TaskMan Settings"
-        window.styleMask = [.titled, .closable]
-        window.isRestorable = false
-        window.isReleasedWhenClosed = false
-        super.init(window: window)
-        window.delegate = self
-        window.center()
-        follow()
-    }
-
-    /// At the main window's level: with Always on Top, Settings would otherwise open behind it.
-    private func follow() {
-        withObservationTracking {
-            window?.level = windowModel.alwaysOnTop ? .floating : .normal
-        } onChange: { [weak self] in
-            Task { @MainActor in self?.follow() }
-        }
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
-
-    func windowDidBecomeKey(_ notification: Notification) { login.refresh() }
-}
-
-struct SettingsView: View {
+/// Settings (⌘,, or at the bottom of the sidebar): a page of the main window, as in Windows, not a window of its own (the
+/// maintainer's decision, 2026-12-22).
+struct SettingsPage: View {
     let background: BackgroundMode
     let login: LoginItem
 
@@ -67,8 +34,13 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 460)
-        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: 640)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // The user can change it in System Settings too.
+        .onAppear { login.refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            login.refresh()
+        }
     }
 }
 

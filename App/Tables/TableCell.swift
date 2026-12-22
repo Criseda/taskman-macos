@@ -16,7 +16,7 @@ final class TableCell: NSTableCellView {
     var onToggle: ((Int32) -> Void)?
 
     private var text = ""
-    private var heat = 0
+    private var heat: Int?
     private var bold = false
     private var icon: NSImage?
     private var reserveIcon = false
@@ -38,8 +38,9 @@ final class TableCell: NSTableCellView {
     }
     private static let left = style(.left)
     private static let right = style(.right)
-    /// The heat map's tints, by level (`Heat.level`): the system accent colour, stronger for higher loads.
-    private static let heatAlpha: [CGFloat] = [0, 0.10, 0.18, 0.28, 0.40, 0.55]
+    /// The heat map's tints, by level (`Heat.level`): the system accent colour, stronger for higher loads. The lowest,
+    /// for 0 %, makes each column a solid block, as in Windows.
+    private static let heatAlpha: [CGFloat] = [0.05, 0.10, 0.18, 0.28, 0.40, 0.55]
 
     init(identifier: String, numeric: Bool) {
         self.numeric = numeric
@@ -63,10 +64,10 @@ final class TableCell: NSTableCellView {
 
     override func draw(_ dirtyRect: NSRect) {
         let selected = backgroundStyle == .emphasized
-        if heat > 0 && !selected {
-            NSColor.controlAccentColor.withAlphaComponent(Self.heatAlpha[min(heat, Heat.levels)]).setFill()
-            bounds.fill()
-        }
+        // The tint is the layer's background, not part of the drawing: macOS keeps a drawing of grey text in far less
+        // memory than one with colour (budget P2). Set here, it follows the accent colour and the appearance.
+        let tint = selected ? nil : heat.map { Self.heatAlpha[min($0, Heat.levels)] }
+        layer?.backgroundColor = tint.map { NSColor.controlAccentColor.withAlphaComponent($0).cgColor }
         if let icon {
             let y = ((bounds.height - Self.iconSize) / 2).rounded()
             icon.draw(in: NSRect(x: textX, y: y, width: Self.iconSize, height: Self.iconSize))
@@ -136,8 +137,8 @@ final class TableCell: NSTableCellView {
         if toolTip != help { toolTip = help }
     }
 
-    /// The heat-map tint, 0 for none.
-    func showHeat(_ level: Int) {
+    /// The heat-map tint, nil for none.
+    func showHeat(_ level: Int?) {
         guard heat != level else { return }
         heat = level
         needsDisplay = true

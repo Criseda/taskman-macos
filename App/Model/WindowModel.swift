@@ -41,10 +41,10 @@ final class WindowModel {
         PerformanceResource.all(in: snapshot?.system).contains(resource) ? resource : .cpu
     }
 
-    /// Ctrl+Tab and Ctrl+Shift+Tab: the next or previous page, wrapping around.
+    /// Ctrl+Tab and Ctrl+Shift+Tab: the next or previous page, wrapping around. From Settings, the first or the last.
     func step(_ offset: Int) {
-        let pages = Page.allCases
-        let index = pages.firstIndex(of: page)!
+        let pages = Page.built
+        let index = pages.firstIndex(of: page) ?? (offset > 0 ? -1 : 0)
         page = pages[(index + offset + pages.count) % pages.count]
     }
 

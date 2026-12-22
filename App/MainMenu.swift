@@ -83,7 +83,7 @@ final class MainMenu: NSObject, NSMenuItemValidation {
 
     private func viewMenu() -> NSMenu {
         let menu = NSMenu(title: "View")
-        for (index, page) in Page.allCases.enumerated() {
+        for (index, page) in Page.built.enumerated() {
             let item = item(page.title, #selector(showPage(_:)), String(index + 1))
             item.representedObject = page.rawValue
             menu.addItem(item)

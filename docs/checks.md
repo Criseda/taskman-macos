@@ -108,8 +108,8 @@ The window is marked non-restorable, which keeps AppKit's focus-loss snapshot ou
 
 `make run`, then:
 
-1. The window opens on Processes. The sidebar lists Processes, Performance, Startup apps and Details, in that order; the search field is in the middle of the toolbar, level with the window's buttons. The window opens at 960×640 the first time. The list, not the search field, has the keyboard focus.
-2. ⌘1 to ⌘4 show each page; Ctrl+Tab goes to the next page and Ctrl+Shift+Tab to the previous one, wrapping around.
+1. The window opens on Processes. The sidebar lists Processes, Performance and Details, in that order (Startup apps joins them with ticket 9), and Settings at the bottom, a page like the others (⌘, shows it too); the search field is in the middle of the toolbar, level with the window's buttons. The window opens at 960×640 the first time. The list, not the search field, has the keyboard focus.
+2. ⌘1 to ⌘3 show each page; Ctrl+Tab goes to the next page and Ctrl+Shift+Tab to the previous one, wrapping around.
 3. The toolbar's sidebar button narrows the sidebar to its icons, which stay where they are while the names fade, with each page's name as a tooltip, and widens it again. ⌃⌘S, View → Collapse Sidebar and dragging the sidebar's edge shut do the same. The button stays beside the window's buttons at every size; quit and relaunch: the choice is kept, and so is the width with names. Narrow the window: icons under 720 points, no sidebar under 640; widen it: your choice is back. (2026-12-22: the button, dragging with mouse events, the animation, the widths and the relaunch checked from inside the app, and by the maintainer with the mouse; each icon's tooltip text and accessibility label read through the accessibility API. Not yet: listening with VoiceOver.) Narrow the window: the search field shrinks, then becomes a magnifier button that opens it.
 4. Drag the window by the empty part of the title bar: it moves.
 5. On either list, type the first letters of a name: the first row that starts with them is selected. On the Processes page, → expands the selected group, ← collapses it, and ← on a process inside a group selects the group. On the Details page in tree mode the same keys work on parents.
@@ -124,7 +124,7 @@ The window is marked non-restorable, which keeps AppKit's focus-loss snapshot ou
 `make run`, then:
 
 1. Three sections in order, each headed with its count: Apps, Background processes, macOS. Every process macOS registers as an app has its icon, in every section and on the Details page, as in Activity Monitor: Raycast and other menu-bar apps, Control Center, Window Manager; helpers and daemons have none. An app opened or quit while the window is open gains or loses its icon within a second or two. A group's name ends with its process count, as in Windows: "Safari (14)"; a single process has none. Rows are sorted by CPU, highest first, and hold their places while their numbers barely move. Columns keep their widths when the window grows; the spare room stays empty on the right, as in Windows.
-2. CPU, Memory and Disk cells are tinted in the system accent colour, stronger for higher values; change the accent colour in System Settings → Appearance and the tint follows. Selected rows are not tinted. Text stays readable in light and dark mode.
+2. CPU, Memory and Disk cells are tinted in the system accent colour, stronger for higher values and lightest at 0, so each column is a solid block; change the accent colour in System Settings → Appearance and the tint follows. Selected rows are not tinted. Text stays readable in light and dark mode.
 3. The header is the system's own, as in Finder's list view: one line, frosted when rows scroll under it, the sorted column's title in bold with its arrow. Its titles are as large as the rows' text, easy to read at a normal viewing distance, and in light and dark mode the titles and totals stay readable. On both pages, sort by each column: no title is cut short.
    After the CPU, Memory and Disk titles, in bold and ending where the numbers below end, the machine's totals: CPU about the same as Activity Monitor's System + User, Memory used % as Activity Monitor's Memory Used over Physical Memory, and disk MB/s.
 4. Each app's row expands (disclosure triangle, double-click, or →; ⌥-click also works) to its processes: Safari to its WebContent and other helpers. Groups of one process have no disclosure button.
@@ -157,12 +157,12 @@ The window is marked non-restorable, which keeps AppKit's focus-loss snapshot ou
 1. A sheet asks "Open TaskMan with Ctrl+Shift+Esc?" while the list behind it updates. Not Now: closing the window quits TaskMan, and the next launch does not ask again. Delete the setting again, relaunch, and choose Turn On.
 2. Close the window: the Dock icon goes, the app used before is in front, and TaskMan's CPU time in Activity Monitor stops growing.
 3. Ctrl+Shift+Esc in another app: the window comes to the front with the keyboard focus on the list, and its numbers update. The same with the window minimised, and when it is open behind another app.
-4. TaskMan → Settings… (⌘,): with Settings open, closing the main window keeps the Dock icon; closing both removes it. Turn the shortcut off: the menu-bar item goes, and closing the window quits.
+4. TaskMan → Settings… (⌘,): the window shows the Settings page, also when it was minimised. Turn the shortcut off: the menu-bar item goes, and closing the window quits.
 5. The menu-bar item offers Show TaskMan or Hide TaskMan, and Quit TaskMan. It is readable on light and dark menu bars. VoiceOver reads it as "TaskMan".
 6. With the window closed, open TaskMan again from Finder or Spotlight: the window comes back; no second copy starts.
 7. Turn on Open at login, log out and in: TaskMan is in the menu bar without a window, and Ctrl+Shift+Esc opens it. With the shortcut off, its window opens at login. Turn it off again: TaskMan is gone from System Settings → General → Login Items.
-8. With another app holding Ctrl+Shift+Esc exclusively, choose Turn On in the first launch's question: Settings opens and says the keys are not available, and closing the window quits. Once the keys are free, the next launch has the hotkey.
-9. With Always on Top, Settings opens above the main window. Hide TaskMan, from the menu-bar item, while Force end asks: nothing is ended, and End task works when the window is back.
+8. With another app holding Ctrl+Shift+Esc exclusively, choose Turn On in the first launch's question: the Settings page opens and says the keys are not available, and closing the window quits. Once the keys are free, the next launch has the hotkey.
+9. Hide TaskMan, from the menu-bar item, while Force end asks: nothing is ended, and End task works when the window is back.
 
 ### Details page (§4.2)
 
@@ -179,7 +179,7 @@ The window is marked non-restorable, which keeps AppKit's focus-loss snapshot ou
 
 ### P8 — scrolling 1,000 rows during live updates (Instruments, Hitches)
 
-Method: build the release app (`make build`) and open it, with the Details page (⌘4) sorted by CPU so rows move every second. In Instruments, choose the Animation Hitches template and attach to the running TaskMan. Record for 30 s while scrolling the whole table up and down with the trackpad, fast and slow. Pass: no hitch is reported and no frame in the Frame Lifetimes track takes longer than 16 ms. Record the date, the macOS version, the number of rows and the longest frame.
+Method: build the release app (`make build`) and open it, with the Details page (⌘3) sorted by CPU so rows move every second. In Instruments, choose the Animation Hitches template and attach to the running TaskMan. Record for 30 s while scrolling the whole table up and down with the trackpad, fast and slow. Pass: no hitch is reported and no frame in the Frame Lifetimes track takes longer than 16 ms. Record the date, the macOS version, the number of rows and the longest frame.
 
 _Not run yet._
 

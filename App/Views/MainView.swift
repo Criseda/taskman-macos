@@ -3,30 +3,47 @@ import AppKit
 import SwiftUI
 import TaskManKit
 
-/// The sidebar of pages, in Windows 11's order (SPEC 4.0). Narrow, it shows the icons alone, in the same places.
+/// The sidebar of pages, in Windows 11's order, with Settings at the bottom (SPEC 4.0). Narrow, it shows the icons
+/// alone, in the same places.
 struct SidebarView: View {
     let window: WindowModel
 
     var body: some View {
+        list(Page.built)
+            // Settings at the bottom, as in Windows: a list of its own, so macOS draws both alike.
+            .safeAreaInset(edge: .bottom, spacing: 0) { list([.settings]).frame(height: 52) }
+            .animation(.easeInOut(duration: MainSplitViewController.slideDuration), value: window.sidebarShowsIcons)
+    }
+
+    private func list(_ pages: [Page]) -> some View {
         List(selection: Binding<Page?>(get: { window.page }, set: { if let page = $0 { window.page = page } })) {
-            ForEach(Page.allCases) { page in
-                Label {
-                    Text(page.title).lineLimit(1).fixedSize().opacity(window.sidebarShowsIcons ? 0 : 1)
-                } icon: {
-                    Image(systemName: page.symbol)
-                }
-                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-                // VoiceOver leaves out a text that is not visible, so the row names itself.
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(page.title)
-                .accessibilityAddTraits(.isStaticText)
-                .help(window.sidebarShowsIcons ? page.title : "")
-                .tag(page)
+            ForEach(pages) { page in
+                SidebarRow(title: page.title, symbol: page.symbol, iconOnly: window.sidebarShowsIcons).tag(page)
             }
         }
         .listStyle(.sidebar)
         .scrollDisabled(true)
-        .animation(.easeInOut(duration: MainSplitViewController.slideDuration), value: window.sidebarShowsIcons)
+    }
+}
+
+/// A row of the sidebar. With `iconOnly` its name fades out and the icon stays where it is.
+private struct SidebarRow: View {
+    let title: String
+    let symbol: String
+    let iconOnly: Bool
+
+    var body: some View {
+        Label {
+            Text(title).lineLimit(1).fixedSize().opacity(iconOnly ? 0 : 1)
+        } icon: {
+            Image(systemName: symbol)
+        }
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        // VoiceOver leaves out a text that is not visible, so the row names itself.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(.isStaticText)
+        .help(iconOnly ? title : "")
     }
 }
 
@@ -36,6 +53,8 @@ struct PageView: View {
     let model: LiveModel
     let window: WindowModel
     let endTasks: EndTasks
+    let background: BackgroundMode
+    @State private var login = LoginItem()
     /// Whether the Details page's Threads column is shown; thread counts cost the sampler a call per process.
     @State private var threadsShown = true
 
@@ -73,6 +92,8 @@ struct PageView: View {
                 window.page.title, systemImage: window.page.symbol, description: Text("Not built yet.")
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+        case .settings:
+            SettingsPage(background: background, login: login)
         }
     }
 }
