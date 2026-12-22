@@ -229,7 +229,8 @@ private struct CoreTypes: View {
                 .accessibilityValue(zip(table.types, row.values).map { "\($0) \($1)" }.joined(separator: ", "))
             }
         }
-        .lineLimit(1)
+        // Wraps in a narrow window instead of cutting the words off.
+        .fixedSize(horizontal: false, vertical: true)
         .textSelection(.enabled)
     }
 }
