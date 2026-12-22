@@ -45,7 +45,7 @@ enum BenchMode {
         let source = DispatchSource.makeSignalSource(signal: SIGUSR1, queue: .main)
         source.setEventHandler {
             MainActor.assumeIsolated {
-                // `canBecomeMain` leaves out panels and, from ticket 10, the menu-bar item's window.
+                // `canBecomeMain` leaves out panels and the menu-bar item's window.
                 for window in NSApp.windows where window.isVisible && window.canBecomeMain { window.close() }
             }
         }
