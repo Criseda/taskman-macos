@@ -41,7 +41,7 @@ taskman-macos/
 ├── Tests/TaskManKitTests/      # unit tests + Fixtures/ (process-tree JSON)
 ├── scripts/
 │   ├── bench.sh                # runs every automated budget (P1–P7, P10), writes bench.json
-│   └── release.sh              # (ticket 13) archive, ad-hoc sign, zip, appcast
+│   └── release.sh              # archive, ad-hoc sign, zip, notes (the appcast comes with ticket 11)
 ├── spikes/                     # Phase 0 experiments; not built or shipped
 └── docs/
     ├── checks.md               # manual checks and their latest results
@@ -59,7 +59,7 @@ taskman-macos/
 | P5 at the app's 1 s rhythm (information only; P3 budgets this cost) | `make bench-1hz` | works |
 | All budgets | `make bench` (`scripts/bench.sh`, about 5 minutes) → writes `bench.json` and `bench/history/<commit>.json`, exits non-zero on any miss; `scripts/bench.sh P6 P3 P4` runs only the budgets named | works; P1, P2, P7 pending until ticket 10 |
 | Lint | `make lint` (`swift format lint --strict --recursive App Sources Tests Package.swift`, settings in `.swift-format`: 4-space indent, 120 columns); `make format` fixes most findings | works |
-| Release build | `make release VERSION=x.y.z` | ticket 13 |
+| Release build | `make release VERSION=x.y.z` (`scripts/release.sh`) → `dist/`: the zip, its debug symbols and the notes; publishes nothing | works |
 
 `bench.json` format (keep it stable, CI and humans read it). `machine` is filled in automatically from `sysctl hw.model`:
 
@@ -104,6 +104,25 @@ A measurement that ran but found no value (for example, no window appeared) is a
 
 On GitHub, the "Protect main" ruleset enforces rule 1: every change reaches `main` through a pull request that passes the `test-and-build` CI job. Merges are squash or rebase only, history stays linear, and `main` cannot be force-pushed or deleted.
 Name branches `ticket-<n>-<short-name>` (for example `ticket-1-scaffold`) and add user-visible changes to `CHANGELOG.md` under "Unreleased".
+
+## Releasing
+
+Only when the maintainer says so: a release is public, and the tag starts it.
+
+1. Run all budgets (rule 2) on the commit to release, with the Xcode that `.github/workflows/release.yml` names
+   (`DEVELOPER_DIR`). After an Xcode update, change it there too.
+2. In a pull request: set `MARKETING_VERSION` in the Xcode project (Debug and Release; the build number follows it)
+   and move CHANGELOG's "Unreleased" entries under `## X.Y.Z`, which becomes the release notes. Try it with
+   `make release VERSION=X.Y.Z`.
+3. Once merged, tag that commit on `main` `vX.Y.Z` and push the tag. The Release workflow tests, packages and
+   publishes the GitHub release; it refuses a tag that is not on `main` or does not match step 2.
+4. The cask is `Casks/taskman.rb` in `Criseda/homebrew-tap`. The tap's daily Bump workflow (or a run by hand from its
+   Actions tab) opens the pull request with the new version and SHA-256. The first release's cask is added by hand,
+   after the release exists: the tap's CI downloads what the cask points at. Do not mark the GitHub release as a
+   pre-release, or Bump will not see it.
+
+The release app is archived (`xcodebuild archive`), not built: a plain build carries the `get-task-allow` entitlement,
+which lets other processes attach to TaskMan. The benches measure the plain build: the same code, with its symbols.
 
 ## Architecture rules
 
@@ -262,6 +281,7 @@ Publisher reads code signatures with the Security framework, which `TaskManKit` 
 - **Ticket 6:** done. The window follows SPEC 4.0, in the AppKit shell above: sidebar pages (Performance and Startup apps are placeholders until tickets 7 and 9), the search in the title bar, ⌘1–⌘4 and Ctrl+Tab, Update Speed, Always on Top, type-select, ←/→ and a row menu. The Processes page is an `NSOutlineView` over `Grouping` and `GroupListing` (`Sources/TaskManKit/Grouping/GroupList.swift`): coalition totals for a group whose coalition is its alone, the heat map in the accent colour, the machine's totals in the headers. CPU is a share of the whole machine on both pages. The running apps are read off the main thread (`LiveModel`), and grouping runs again only when the processes or the apps change. P3 is measured on the Processes page, which reads coalition totals but no thread counts.
 - **Ticket 8:** in progress. `TaskEnder` ends processes and groups safely (issue #19's rules), with tests; nothing in the app calls it yet. Still to do: the toolbar button, the row menus, the keys and the sheets. End Process Tree, Restart and Run New Task come after the 0.1 preview.
 - **Ticket 12:** done. `make bench` writes `bench.json`. P3, P4, P5, P6 and P10 are judged (CI checks P10). P1, P2 and P7 are scripted but pending until ticket 10, which runs them for the first time and empties `ALLOWED_PENDING`.
+- **Ticket 13:** built for the 0.1 preview, not used yet: `scripts/release.sh`, the Release workflow and the cask, which a test install from a local zip checked. Tagging v0.1.0 waits for tickets 7 and 10. The appcast comes with ticket 11.
 
 **Next, in order** (the maintainer's decision, 2026-12-21; it replaces the table's order):
 1. For the 0.1 preview (SPEC §8, GitHub milestone "0.1 preview"): ticket 8 (End task and Force end; rules in issue #19), ticket 10 (hotkey and background; issue #20), ticket 7 (the four graphs), ticket 13 (zip and cask, no appcast yet).

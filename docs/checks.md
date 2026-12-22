@@ -42,6 +42,8 @@ Filled in as features land (Phases 1–5).
 | §4.1 (D4) | Coalition memory matches Activity Monitor | M | "Coalitions vs Activity Monitor" below | not run yet |
 | §4.3 | Memory numbers match Activity Monitor's Memory tab | M | "System numbers vs Activity Monitor" below | not run yet |
 | §5 P2, P4 | The window keeps its size and position across launches, though it is not restorable (`AppDelegate`) | M | "Window frame" below | partly: a saved frame is restored at launch, 2026-12-18, M3 Pro, macOS 27.3; saving after a resize not run yet |
+| §3, §5 P10 | The release zip: a valid ad-hoc signature, arm64 only, the right version, no `get-task-allow`, under 10 MiB | T | `scripts/release.sh`, on every release | pass, 2026-12-22, macOS 27.3, Xcode 27.3 (a trial 0.1.0, 0.27 MiB) |
+| §3, §8 | The `taskman` cask installs the zip; macOS blocks the first launch until Open Anyway | M | `brew install --cask criseda/tap/taskman`, then open TaskMan | partly, 2026-12-22: installed from a local zip through a temporary tap, and Gatekeeper rejects the app (`spctl`); the published cask and Open Anyway not run yet |
 
 ## Scripts
 
