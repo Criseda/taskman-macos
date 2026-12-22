@@ -101,20 +101,27 @@ struct ProcessSamplerTests {
         #expect((with.threadCount ?? 0) >= 1)
     }
 
-    @Test("a process that calls exec gets its new name and path within one recheck period")
+    @Test(
+        "a process that calls exec gets its new name and path within one recheck period", .timeLimit(.minutes(1)))
     func execRefreshesIdentity() async throws {
         let sampler = ProcessSampler()
         let child = Process()
         child.executableURL = URL(fileURLWithPath: "/bin/bash")
-        child.arguments = ["-c", "/bin/sleep 0.4; exec /bin/sleep 5"]
+        // It calls exec when told to, not after a set time: a slow CI runner missed the moment (2026-12-22).
+        child.arguments = ["-c", "read -r; exec /bin/sleep 60"]
+        let input = Pipe()
+        child.standardInput = input
         try child.run()
         defer { child.terminate() }
         let pid = child.processIdentifier
 
-        try await Task.sleep(for: .milliseconds(100))
         let before = try #require(sampler.sample().first { $0.pid == pid })
         #expect(before.name == "bash")
-        try await Task.sleep(for: .milliseconds(700))
+        try input.fileHandleForWriting.write(contentsOf: Data("\n".utf8))
+        // A new sampler has nothing cached, so it sees the new name as soon as exec is done.
+        while ProcessSampler().sample().first(where: { $0.pid == pid })?.name != "sleep" {
+            try await Task.sleep(for: .milliseconds(10))
+        }
         // The cache is re-read a tenth at a time, so the new identity shows within `recheckPeriod` passes.
         var after = try #require(sampler.sample().first { $0.pid == pid })
         for _ in 1..<ProcessSampler.recheckPeriod where after.name != "sleep" {
