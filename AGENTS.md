@@ -109,8 +109,11 @@ Name branches `ticket-<n>-<short-name>` (for example `ticket-1-scaffold`) and ad
 
 Only when the maintainer says so: a release is public, and the tag starts it.
 
-1. Run all budgets (rule 2) on the commit to release, with the Xcode that `.github/workflows/release.yml` names
-   (`DEVELOPER_DIR`). After an Xcode update, change it there too.
+One Xcode is used everywhere, 27.3 now: on the maintainer's Mac and, as `DEVELOPER_DIR`, in `ci.yml` and
+`release.yml`. After an Xcode update, change both files. Only CI's `test-macos-26` job differs: it runs the tests on the
+oldest macOS TaskMan supports, whose runners have no Xcode 27.
+
+1. Run all budgets (rule 2) on the commit to release.
 2. In a pull request: set `MARKETING_VERSION` in the Xcode project (Debug and Release; the build number follows it)
    and move CHANGELOG's "Unreleased" entries under `## X.Y.Z`, which becomes the release notes. Try it with
    `make release VERSION=X.Y.Z`.

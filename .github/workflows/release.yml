@@ -13,8 +13,8 @@ permissions: {}
 jobs:
   release:
     name: release
-    # The Xcode the budgets and the on-screen checks were run with, not CI's Xcode 26: the SDK an app is built
-    # with changes how macOS draws it. Move both together (AGENTS.md "Releasing").
+    # The same Xcode as ci.yml and the maintainer's Mac, where the budgets and on-screen checks run: the SDK an
+    # app is built with changes how macOS draws it. Move them together (AGENTS.md "Releasing").
     runs-on: xcode-27
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
