@@ -8,7 +8,7 @@ Nothing released yet. Work towards v1.0.0 follows the tickets in
 ### Added
 
 - A window laid out like Windows 11's Task Manager: pages in a sidebar (Processes, Performance, Details),
-  the search in the middle of the toolbar, ⌘1–⌘3 and Ctrl+Tab between pages. The toolbar's sidebar
+  Settings at the bottom, the search in the middle of the toolbar, ⌘1–⌘3 and Ctrl+Tab between pages. The toolbar's sidebar
   button (or ⌃⌘S) shrinks the sidebar to icons, as in Windows 11; a narrow window does so by itself.
 - VoiceOver reads every list: each cell, the totals in the column headers, and the Processes page's groups.
 - Processes page: apps with their helpers grouped underneath, expanded and collapsed as in Finder's lists, then background processes and macOS, with CPU,

@@ -16,6 +16,8 @@ final class WindowModel {
     var detailsSelection: pid_t?
     /// The sidebar shows icons without names (`MainSplitViewController`).
     var sidebarShowsIcons = false
+    /// Opens the Settings window, from the sidebar's button.
+    @ObservationIgnored var showSettings: () -> Void = {}
     /// The Performance page's selected graph.
     var resource: PerformanceResource = .cpu
     /// Change Graph To → Logical Processors (SPEC 4.3), kept after a relaunch.

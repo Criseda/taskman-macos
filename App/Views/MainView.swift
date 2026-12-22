@@ -3,30 +3,58 @@ import AppKit
 import SwiftUI
 import TaskManKit
 
-/// The sidebar of pages, in Windows 11's order (SPEC 4.0). Narrow, it shows the icons alone, in the same places.
+/// The sidebar of pages, in Windows 11's order, with Settings at the bottom (SPEC 4.0). Narrow, it shows the icons
+/// alone, in the same places.
 struct SidebarView: View {
     let window: WindowModel
 
     var body: some View {
         List(selection: Binding<Page?>(get: { window.page }, set: { if let page = $0 { window.page = page } })) {
             ForEach(Page.built) { page in
-                Label {
-                    Text(page.title).lineLimit(1).fixedSize().opacity(window.sidebarShowsIcons ? 0 : 1)
-                } icon: {
-                    Image(systemName: page.symbol)
-                }
-                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-                // VoiceOver leaves out a text that is not visible, so the row names itself.
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(page.title)
-                .accessibilityAddTraits(.isStaticText)
-                .help(window.sidebarShowsIcons ? page.title : "")
-                .tag(page)
+                SidebarRow(title: page.title, symbol: page.symbol, iconOnly: window.sidebarShowsIcons)
+                    .accessibilityAddTraits(.isStaticText)
+                    .tag(page)
             }
         }
         .listStyle(.sidebar)
         .scrollDisabled(true)
+        .safeAreaInset(edge: .bottom, spacing: 0) { settings }
         .animation(.easeInOut(duration: MainSplitViewController.slideDuration), value: window.sidebarShowsIcons)
+    }
+
+    /// Settings, at the bottom as in Windows. A list of its own, so macOS draws it as it draws the pages (its icon's
+    /// blue is not the accent colour's), but a button: it opens a window and is never the selected page.
+    private var settings: some View {
+        List {
+            Button(action: window.showSettings) {
+                SidebarRow(title: "Settings", symbol: "gearshape", iconOnly: window.sidebarShowsIcons)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+        }
+        .listStyle(.sidebar)
+        .scrollDisabled(true)
+        .frame(height: 52)
+    }
+}
+
+/// A row of the sidebar. With `iconOnly` its name fades out and the icon stays where it is.
+private struct SidebarRow: View {
+    let title: String
+    let symbol: String
+    let iconOnly: Bool
+
+    var body: some View {
+        Label {
+            Text(title).lineLimit(1).fixedSize().opacity(iconOnly ? 0 : 1)
+        } icon: {
+            Image(systemName: symbol)
+        }
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        // VoiceOver leaves out a text that is not visible, so the row names itself.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .help(iconOnly ? title : "")
     }
 }
 

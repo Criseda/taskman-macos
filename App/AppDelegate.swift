@@ -55,6 +55,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // No window state restoration (`MainWindowController`): AppKit snapshots a restorable window's pixels each
         // time the app loses focus, and malloc kept the freed 8.5 MiB buffer dirty in the footprint (20.5 → 29 MiB,
         // seen 2026-12-18). The window keeps its size and position through its frame autosave.
+        windowModel.showSettings = { [weak self] in self?.showSettings() }
         let controller = MainWindowController(windowModel: windowModel, model: model)
         mainWindow = controller
         // The menu bar is built once the window's first frame is on screen, so it does not delay it (budget P6).
