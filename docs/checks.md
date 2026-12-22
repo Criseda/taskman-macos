@@ -43,7 +43,7 @@ Filled in as features land (Phases 1–5).
 | §4.5 | Several rows: each process is ended once, and one app that stays open holds up no other | T | `TaskEnderTests` "rows selected together …", "several rows …" | pass, 2026-12-21, M3 Pro, macOS 27.3 |
 | §4.5 | End task asks first when a group holds programs that are not the app's own; the app's helpers, updaters and editor extensions do not count | T | `OtherProgramsTests` over `Fixtures/*.json`, `EndRulesTests` "only End task on one Processes row …" | pass, 2026-12-21, M3 Pro, macOS 27.3 |
 | §4.5 | ⌫ does nothing just after typing a name | T | `EndRulesTests` "⌫ just after typing a name …" | pass, 2026-12-21, M3 Pro, macOS 27.3 |
-| §4.5 | The toolbar, row menu, keys, sheets and notice | M | "Ending tasks" below | partly, 2026-12-21, M3 Pro, macOS 27.3: steps 1–6 passed; steps 7–11 not run yet |
+| §4.5 | The toolbar, row menu, keys, sheets and notice | M | "Ending tasks" below | partly, 2026-12-21, M3 Pro, macOS 27.3: steps 1–6 passed. 2026-12-22, driven from inside the app: steps 7, 9, 10 and 11 passed (TaskMan quit between 4 and 5 s after its window closed), and of step 8 the search field and the bar in light mode; the sheet in light mode and VoiceOver not run yet |
 | §4.1 (D4) | Coalition memory matches Activity Monitor | M | "Coalitions vs Activity Monitor" below | not run yet |
 | §4.3 | Memory numbers match Activity Monitor's Memory tab | M | "System numbers vs Activity Monitor" below | not run yet |
 | §5 P2, P4 | The window keeps its size and position across launches, though it is not restorable (`AppDelegate`) | M | "Window frame" below | partly: a saved frame is restored at launch, 2026-12-18, M3 Pro, macOS 27.3; saving after a resize not run yet |
