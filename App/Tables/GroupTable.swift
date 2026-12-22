@@ -21,6 +21,10 @@ struct GroupTable: NSViewRepresentable {
 
     func makeCoordinator() -> GroupTableCoordinator { GroupTableCoordinator() }
 
+    static func dismantleNSView(_ scroll: NSScrollView, coordinator: GroupTableCoordinator) {
+        if coordinator.endTasks?.source === coordinator { coordinator.endTasks?.source = nil }
+    }
+
     func makeNSView(context: Context) -> NSScrollView {
         let coordinator = context.coordinator
         let table = TaskOutlineView()
@@ -131,7 +135,9 @@ final class GroupTableCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineV
     private var headerTotals: [GroupColumn: String] = [:]
     /// Groups the user expanded, by leader pid.
     private var expanded = Set<pid_t>()
-    private var selected = Set<GroupRowID>()
+    private var selected = Set<GroupRowID>() {
+        didSet { if selected != oldValue { endTasks?.canEndMayHaveChanged() } }
+    }
     private var applyingSelection = false
     private var dataShown = false
     private let stability = GroupStability(cores: ProcessInfo.processInfo.activeProcessorCount)

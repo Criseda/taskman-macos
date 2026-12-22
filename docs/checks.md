@@ -121,7 +121,7 @@ The window is marked non-restorable, which keeps AppKit's focus-loss snapshot ou
 
 `make run`, and open Terminal with a program running in it, such as `python3 -m http.server`. TaskMan started from a terminal's own window is in that terminal's group: end another one.
 
-1. With nothing selected, End Task in the toolbar is grey. Select an app with nothing special running (VS Code without a program in its terminal): End Task ends it at once, with all its processes.
+1. With nothing selected, End Task in the toolbar is grey; it turns active as soon as a row is selected, and grey again on another page (passed 2026-12-22, driven from inside the app). Select an app with nothing special running (VS Code without a program in its terminal): End Task ends it at once, with all its processes.
 2. Select Terminal, End Task: the sheet says "End “Terminal” and 1 other program? This also ends Python." Cancel: nothing ends.
 3. End Task again and confirm: Terminal asks its own question. Within about 5 s the bar under the list says Terminal is still running, and the program still runs. The bar's ✕ closes it.
 4. ⌘⌫ on Terminal: the sheet says "Force end …" and "Unsaved work will be lost." Confirm: Terminal, its shell and the program are gone.

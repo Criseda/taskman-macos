@@ -22,16 +22,20 @@ final class EndTasks {
     var notice: String?
 
     /// The table on screen; nil on pages without one.
-    @ObservationIgnored weak var source: (any EndTaskSource)?
+    @ObservationIgnored weak var source: (any EndTaskSource)? { didSet { canEndMayHaveChanged() } }
     /// The window the sheet belongs to.
     @ObservationIgnored weak var window: NSWindow?
     /// From the command until its sheet is answered: a second command meanwhile does nothing.
-    @ObservationIgnored private var asking = false
+    @ObservationIgnored private var asking = false { didSet { canEndMayHaveChanged() } }
     /// Commands still ending something. TaskMan quits only once they are done (`finishesBeforeQuit`): an app's group
     /// is ended after the app has quit, and would otherwise be left running.
     @ObservationIgnored private var running = 0
     @ObservationIgnored private var quitWaits = false
     @ObservationIgnored private let ender = TaskEnder(quitApp: EndTasks.quitApp)
+
+    /// Called when `canEnd` may have changed: AppKit checks toolbar items again only after a click or a key, but the
+    /// selection also changes when a selected process exits or another page opens.
+    @ObservationIgnored var canEndMayHaveChanged: () -> Void = {}
 
     var canEnd: Bool { !asking && source?.endRequests().isEmpty == false }
 

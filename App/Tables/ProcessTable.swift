@@ -24,6 +24,10 @@ struct ProcessTable: NSViewRepresentable {
 
     func makeCoordinator() -> ProcessTableCoordinator { ProcessTableCoordinator() }
 
+    static func dismantleNSView(_ scroll: NSScrollView, coordinator: ProcessTableCoordinator) {
+        if coordinator.endTasks?.source === coordinator { coordinator.endTasks?.source = nil }
+    }
+
     func makeNSView(context: Context) -> NSScrollView {
         let table = TaskTableView()
         for column in ProcessColumn.allCases {
@@ -142,7 +146,9 @@ final class ProcessTableCoordinator: NSObject, NSTableViewDataSource, NSTableVie
     /// Rows the user collapsed in tree mode; every other row is expanded.
     private var collapsed = Set<pid_t>()
     /// The selection, by pid, so it follows its processes as rows move.
-    private var selected = Set<pid_t>()
+    private var selected = Set<pid_t>() {
+        didSet { if selected != oldValue { endTasks?.canEndMayHaveChanged() } }
+    }
     private var applyingSelection = false
     /// The mode and collapsed rows the cells on screen were drawn for: a change redraws them all.
     private var drawnMode = ProcessListMode.flat
