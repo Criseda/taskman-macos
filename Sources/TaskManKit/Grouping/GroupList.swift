@@ -325,16 +325,16 @@ public final class GroupStability {
 
 /// The heat map's tint (SPEC 4.0): a cell's share of the machine's total, in steps.
 public enum Heat {
-    /// The number of tints above none.
+    /// The number of tints above the lowest, which idle cells have.
     public static let levels = 5
 
-    /// 0 (no tint) to `levels`, by share: under 0.5 %, 2 %, 5 %, 15 %, 40 %, and above.
+    /// 0 (the lowest tint) to `levels`, by share: under 0.5 %, 2 %, 5 %, 15 %, 40 %, and above.
     public static func level(share: Double) -> Int {
         let bounds = [0.005, 0.02, 0.05, 0.15, 0.40]
         return bounds.firstIndex { share < $0 } ?? levels
     }
 
-    /// Below this much disk traffic in all, no process's disk cell is tinted: a share of almost nothing would
+    /// Below this much disk traffic in all, a process's share counts against this instead of the total: a share of almost nothing would
     /// tint an idle Mac's busiest process as if the disk were busy.
     public static let diskFloorBytesPerSecond = 10_000_000.0
 }
