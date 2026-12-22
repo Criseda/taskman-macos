@@ -40,6 +40,7 @@ Filled in as features land (Phases 1–5).
 | §4.5 | Ending an app ends its group, and only once the app has quit; never `kernel_task`, `launchd` or TaskMan as part of a group | T | `TaskEnderTests` "fixtures: ending an app covers exactly its group", "a group's request …", "an app is asked to quit first …", "an app that does not quit …" | pass, 2026-12-21, M3 Pro, macOS 27.3 |
 | §4.5 | Other users' processes: nothing is sent, and the message is "Owned by root — not supported yet" | T | `TaskEnderTests` "another user's process …", "a root helper that leaves with its app …" | pass, 2026-12-21, M3 Pro, macOS 27.3 |
 | §4.5 | Several rows: each process is ended once, and one app that stays open holds up no other | T | `TaskEnderTests` "rows selected together …", "several rows …" | pass, 2026-12-21, M3 Pro, macOS 27.3 |
+| §4.1, §4.2 | User names and bundle IDs read in the background (#22): names on Details, the first search, Go to Details and the selection during it | M | "Processes page" 5 and 8, "Details page" 1 and 4 below | not run yet |
 | §4.1 (D4) | Coalition memory matches Activity Monitor | M | "Coalitions vs Activity Monitor" below | not run yet |
 | §4.3 | Memory numbers match Activity Monitor's Memory tab | M | "System numbers vs Activity Monitor" below | not run yet |
 | §5 P2, P4 | The window keeps its size and position across launches, though it is not restorable (`AppDelegate`) | M | "Window frame" below | partly: a saved frame is restored at launch, 2026-12-18, M3 Pro, macOS 27.3; saving after a resize not run yet |
@@ -108,8 +109,10 @@ The window is marked non-restorable, which keeps AppKit's focus-loss snapshot ou
    After the CPU, Memory and Disk titles, in bold and ending where the numbers below end, the machine's totals: CPU about the same as Activity Monitor's System + User, Memory used % as Activity Monitor's Memory Used over Physical Memory, and disk MB/s.
 4. Each app's row expands (disclosure triangle, double-click, or →; ⌥-click also works) to its processes: Safari to its WebContent and other helpers. Groups of one process have no disclosure button.
 5. Right-click → Go to Details on Safari: the Details page opens with Safari's process selected and scrolled into view. With a search that hides it, the search is cleared first.
+   Quit and relaunch, search "com.apple.Safari" and choose Go to Details on Safari: the process is selected and the search stays.
 6. Right-click → Resource Values → Memory → Percents: Memory shows percentages of the Mac's memory; Disk likewise. The choice is kept after a relaunch.
 7. Type "safari" in the search field: only Safari's group remains, with all its processes. Type "webkit": Safari's group, expanded to the matching processes only.
+8. Quit and relaunch, select a menu-bar app under Background processes and paste its bundle ID into the search field: the row is found within a moment and is still selected.
 
 ### Details page (§4.2)
 
@@ -119,7 +122,7 @@ The window is marked non-restorable, which keeps AppKit's focus-loss snapshot ou
 2. Click each column header: the rows sort by it; click again to reverse. Quit and relaunch: the sort and the column widths and order are kept.
    Right-click the header: the menu hides and shows each column except Name, and a hidden column stays hidden after a relaunch.
 3. Rows of other users (root, `_windowserver`, …) show "—" in CPU %, Memory, Threads and both Disk columns. Hovering a "—" shows "Needs admin helper (v1.1)".
-4. On the Details page, ⌘F focuses the search field. Typing "safari", a PID, or a bundle ID such as "com.apple.Safari" narrows the list with each key; clearing it brings every row back.
+4. On the Details page, ⌘F focuses the search field. Typing "safari", a PID, or a bundle ID such as "com.apple.Safari" narrows the list with each key; clearing it brings every row back. The first search after a launch does not hold up typing; matches by bundle ID may follow a moment later.
 5. View → Show Processes as Tree (⌥⌘T): processes nest under their parents (`launchd` near the top), each parent with a disclosure button that collapses and expands it. A search in tree mode keeps each match's parents. The choice is kept after a relaunch.
 
 ## Manual records

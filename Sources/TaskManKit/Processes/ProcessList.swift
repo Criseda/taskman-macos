@@ -316,10 +316,10 @@ public final class BundleIDs: Sendable {
 
     public init() {}
 
-    /// The bundle ID; nil without a bundle, and until it is read.
-    public func known(of p: ProcessSample) -> String? {
-        guard let path = p.path, let range = path.range(of: ".app/", options: .backwards) else { return nil }
-        return lookup.known(String(path[..<range.upperBound].dropLast())) ?? nil
+    /// The bundle ID, `.some(nil)` for a process that has none, or nil until it is read.
+    public func known(of p: ProcessSample) -> String?? {
+        guard let path = p.path, let range = path.range(of: ".app/", options: .backwards) else { return .some(nil) }
+        return lookup.known(String(path[..<range.upperBound].dropLast()))
     }
 }
 

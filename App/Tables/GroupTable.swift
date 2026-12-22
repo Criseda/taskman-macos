@@ -173,9 +173,14 @@ final class GroupTableCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineV
         format.memoryAsPercent = defaults.bool(forKey: Self.memoryPercentKey)
         format.diskAsPercent = defaults.bool(forKey: Self.diskPercentKey)
 
+        var unread = false
         let listing = GroupListing(
             grouping: grouping!, snapshot: snapshot, sort: sort, query: query, expanded: expanded,
-            bundleID: query.isEmpty ? { _ in nil } : BundleIDs.shared.known, stability: stability)
+            bundleID: { p in
+                if let id = BundleIDs.shared.known(of: p) { return id }
+                unread = true
+                return nil
+            }, stability: stability)
         self.listing = listing
         let oldTree = tree
         let oldRowByID = rowByID
@@ -186,7 +191,8 @@ final class GroupTableCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineV
         for row in rows { rowByID[row.id] = row }
         self.rowByID = rowByID
         items = items.filter { rowByID[$0.key] != nil }
-        selected = selected.filter { rowByID[$0] != nil }
+        // While bundle IDs are still being read, the search may yet find a selected row: it stays selected.
+        if !unread { selected = selected.filter { rowByID[$0] != nil } }
         applyingSelection = true
         let reloaded = applyTree(from: oldTree)
         if !reloaded, let table {
@@ -366,7 +372,8 @@ final class GroupTableCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineV
         guard let table else { return }
         var indexes = IndexSet()
         for id in selected {
-            let index = table.row(forItem: items[id])
+            guard let item = items[id] else { continue }
+            let index = table.row(forItem: item)
             if index >= 0 { indexes.insert(index) }
         }
         guard indexes != table.selectedRowIndexes else { return }
