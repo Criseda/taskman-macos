@@ -122,8 +122,8 @@ final class GroupTableCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineV
     private var groupedApps: [RunningApp] = []
     private var listing: GroupListing?
     private var rows: [GroupRow] = []
-    /// The rows as a tree: sections at the top (key nil), their groups, and the members of expanded groups.
-    private var tree: [GroupRowID?: [GroupRowID]] = [nil: []]
+    /// The rows as a tree: sections, their groups, and the members of expanded groups.
+    private var tree = RowTree<GroupRowID>()
     private var rowByID: [GroupRowID: GroupRow] = [:]
     /// The outline's items, one per row id, kept while the row exists: the outline knows rows by object.
     private var items: [GroupRowID: RowItem] = [:]
@@ -198,7 +198,7 @@ final class GroupTableCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineV
         let oldTree = tree
         let oldRowByID = rowByID
         rows = listing.rows
-        tree = Self.tree(of: rows)
+        tree = listing.tree
         var rowByID: [GroupRowID: GroupRow] = [:]
         rowByID.reserveCapacity(rows.count)
         for row in rows { rowByID[row.id] = row }
@@ -249,29 +249,6 @@ final class GroupTableCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineV
         }
     }
 
-    /// The flat rows as a tree: each section's groups follow it, each group's members follow the group.
-    private static func tree(of rows: [GroupRow]) -> [GroupRowID?: [GroupRowID]] {
-        var tree: [GroupRowID?: [GroupRowID]] = [nil: []]
-        var section: GroupRowID?
-        var group: GroupRowID?
-        for row in rows {
-            switch row.id {
-            case .section:
-                tree[nil, default: []].append(row.id)
-                tree[row.id] = []
-                section = row.id
-                group = nil
-            case .group:
-                tree[section, default: []].append(row.id)
-                tree[row.id] = []
-                group = row.id
-            case .member:
-                if let group { tree[group, default: []].append(row.id) }
-            }
-        }
-        return tree
-    }
-
     private func item(_ id: GroupRowID) -> RowItem {
         if let item = items[id] { return item }
         let item = RowItem(id)
@@ -280,66 +257,46 @@ final class GroupTableCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineV
     }
 
     /// Moves, inserts and removes rows within each section and each expanded group, as the Details table does
-    /// for its rows (`ProcessTableCoordinator.applyOrder`). Returns whether the outline was reloaded instead: at
-    /// the first rows, and when a row changes parent (an app gains a Dock icon and moves to Apps, a process moves
-    /// to another group). Within one batch of updates its item would be inserted under the new parent while still
-    /// under the old one, and an outline holds each item in one place only.
-    private func applyTree(from old: [GroupRowID?: [GroupRowID]]) -> Bool {
+    /// for its rows (`ProcessTableCoordinator.applyOrder`). Returns whether the outline was reloaded instead.
+    private func applyTree(from old: RowTree<GroupRowID>) -> Bool {
         guard let table else { return false }
-        guard !(old[nil] ?? []).isEmpty, !Self.changesParent(from: old, to: tree) else {
+        guard case .levels(let levels) = tree.update(from: old, limit: 200) else {
             table.reloadData()
             return true
         }
         // `beginUpdates` rebuilds the header's views even when nothing follows it, and AppKit keeps some memory of
         // each: about 4 key-value dependencies a tick (`malloc_history`, 2026-12-22, macOS 27.3).
-        guard old != tree else { return false }
+        guard !levels.isEmpty else { return false }
         NSAnimationContext.beginGrouping()
         NSAnimationContext.current.duration = 0
         defer { NSAnimationContext.endGrouping() }
         table.beginUpdates()
-        apply(old[nil] ?? [], tree[nil] ?? [], in: nil)
-        for parent in tree.keys {
+        for level in levels {
             // Sections are always open; a group's children are the outline's business only while it is open.
-            guard let parent, let before = old[parent], let after = tree[parent], before != after,
-                let item = items[parent], table.isItemExpanded(item)
-            else { continue }
-            apply(before, after, in: item)
+            let parent = level.parent.flatMap { items[$0] }
+            if level.parent != nil {
+                guard let parent, table.isItemExpanded(parent) else { continue }
+            }
+            apply(level.change, in: parent)
         }
         table.endUpdates()
         return false
     }
 
-    /// True when a row in both trees has a different parent in each.
-    private static func changesParent(
-        from old: [GroupRowID?: [GroupRowID]], to new: [GroupRowID?: [GroupRowID]]
-    ) -> Bool {
-        var parentOf: [GroupRowID: GroupRowID?] = [:]
-        for (parent, children) in old {
-            for child in children { parentOf[child] = parent }
-        }
-        for (parent, children) in new {
-            for child in children {
-                if let before = parentOf[child], before != parent { return true }
-            }
-        }
-        return false
-    }
-
-    private func apply(_ old: [GroupRowID], _ new: [GroupRowID], in parent: RowItem?) {
-        guard let table, old != new else { return }
-        guard !old.isEmpty else {
-            table.insertItems(at: IndexSet(new.indices), inParent: parent, withAnimation: [])
-            return
-        }
-        guard let steps = RowMoves(from: old, to: new, limit: 200) else {
+    private func apply(_ change: RowTreeUpdate<GroupRowID>.Change, in parent: RowItem?) {
+        guard let table else { return }
+        switch change {
+        case .insertAll(let count):
+            table.insertItems(at: IndexSet(0..<count), inParent: parent, withAnimation: [])
+        case .reload:
             table.reloadItem(parent, reloadChildren: true)
-            return
-        }
-        if !steps.removed.isEmpty { table.removeItems(at: steps.removed, inParent: parent, withAnimation: []) }
-        for step in steps.moves {
-            switch step {
-            case .move(let from, let to): table.moveItem(at: from, inParent: parent, to: to, inParent: parent)
-            case .insert(let at): table.insertItems(at: [at], inParent: parent, withAnimation: [])
+        case .moves(let steps):
+            if !steps.removed.isEmpty { table.removeItems(at: steps.removed, inParent: parent, withAnimation: []) }
+            for step in steps.moves {
+                switch step {
+                case .move(let from, let to): table.moveItem(at: from, inParent: parent, to: to, inParent: parent)
+                case .insert(let at): table.insertItems(at: [at], inParent: parent, withAnimation: [])
+                }
             }
         }
     }
@@ -350,7 +307,7 @@ final class GroupTableCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineV
         guard let table else { return }
         syncing = true
         defer { syncing = false }
-        for id in tree[nil] ?? [] where !table.isItemExpanded(item(id)) {
+        for id in tree.roots where !table.isItemExpanded(item(id)) {
             table.expandItem(item(id))
         }
         for row in rows {
@@ -518,11 +475,11 @@ final class GroupTableCoordinator: NSObject, NSOutlineViewDataSource, NSOutlineV
     // MARK: Data source and delegate
 
     func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
-        tree[(item as? RowItem)?.id]?.count ?? 0
+        tree.children(of: (item as? RowItem)?.id).count
     }
 
     func outlineView(_ outlineView: NSOutlineView, child index: Int, ofItem item: Any?) -> Any {
-        self.item(tree[(item as? RowItem)?.id]![index])
+        self.item(tree.children(of: (item as? RowItem)?.id)[index])
     }
 
     func outlineView(_ outlineView: NSOutlineView, isItemExpandable item: Any) -> Bool {

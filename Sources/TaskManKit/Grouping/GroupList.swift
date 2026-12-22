@@ -102,6 +102,17 @@ public struct GroupRow: Sendable, Equatable {
     }
 }
 
+extension GroupRowID {
+    /// Sections, their groups, and the groups' members.
+    var depth: Int {
+        switch self {
+        case .section: 0
+        case .group: 1
+        case .member: 2
+        }
+    }
+}
+
 extension GroupSection {
     /// The section heading (SPEC 4.1); "macOS" is Windows' "Windows processes".
     public var title: String {
@@ -123,6 +134,9 @@ public struct GroupListing: Sendable {
     public let groups: [pid_t: ProcessGroup]
     /// Groups shown per section, after the search.
     public let sectionCounts: [GroupSection: Int]
+
+    /// The rows as a tree: sections, their groups, and the members of expanded groups.
+    public var tree: RowTree<GroupRowID> { RowTree(rows.map { ($0.id, $0.id.depth) }) }
 
     /// - expanded: groups the user expanded; a search that matches only some of a group's members expands it too,
     ///   showing just those.

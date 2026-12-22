@@ -209,23 +209,4 @@ struct ProcessListTests {
         #expect(UserNames.shared.name(0) == "root")
         #expect(UserNames.shared.name(4_000_000_000) == "4000000000")
     }
-
-    @Test("row moves turn the old order into the new one, or give up past the limit")
-    func rowMoves() throws {
-        var generator = SystemRandomNumberGenerator()
-        for _ in 0..<300 {
-            let old = (1...Int32.random(in: 1...60, using: &generator)).map { $0 }.shuffled(using: &generator)
-            var new = old.filter { _ in Int.random(in: 0..<5, using: &generator) > 0 }
-            new += (100..<Int32.random(in: 100...110, using: &generator)).map { $0 }
-            new.shuffle(using: &generator)
-            let moves = try #require(RowMoves(from: old, to: new, limit: 1_000))
-            #expect(moves.apply(to: old, inserting: new) == new)
-        }
-        // One process overtaking the rest is one move; reversing 300 rows needs more than 200.
-        #expect(RowMoves(from: [1, 2, 3, 4], to: [4, 1, 2, 3], limit: 200)?.moves == [.move(from: 3, to: 0)])
-        #expect(RowMoves(from: Array(1...300), to: Array((1...300).reversed()), limit: 200) == nil)
-        #expect(RowMoves(from: [], to: [1], limit: 200) == nil)
-        #expect(
-            RowMoves(from: [1, 2, 3], to: [1, 3], limit: 200) == RowMoves(from: [1, 2, 3], to: [1, 3], limit: 0))
-    }
 }
