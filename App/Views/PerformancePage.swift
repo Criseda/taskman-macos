@@ -29,6 +29,8 @@ struct PerformancePage: View {
             ResourceDetail(
                 resource: shown, title: Self.title(shown, snapshot), model: model, window: window)
         }
+        // A list that touches the title bar extends its background under it, and its edge would cut the bar in two.
+        .padding(.top, 1)
     }
 
     static func title(_ resource: PerformanceResource, _ snapshot: Snapshot?, inList: Bool = false) -> String {
@@ -224,26 +226,43 @@ private struct ProcessorFigures: View {
     var body: some View {
         ViewThatFits(in: .horizontal) {
             HStack(alignment: .top, spacing: 40) {
-                live(columns: 3)
+                live(rows)
+                specifications
+            }
+            HStack(alignment: .top, spacing: 40) {
+                live(pairs)
                 specifications
             }
             VStack(alignment: .leading, spacing: 16) {
-                live(columns: 3)
+                live(rows)
                 specifications
             }
             VStack(alignment: .leading, spacing: 16) {
-                live(columns: 2)
+                live(pairs)
                 specifications
             }
         }
         .textSelection(.enabled)
     }
 
-    private func live(columns: Int) -> some View {
+    /// Three to a row.
+    private var rows: [[PerformanceFigure]] {
+        stride(from: 0, to: figures.count, by: 3).map { Array(figures[$0..<min($0 + 3, figures.count)]) }
+    }
+
+    /// Two columns, filled downwards: utilisation and speeds, then the counts.
+    private var pairs: [[PerformanceFigure]] {
+        let height = (figures.count + 1) / 2
+        return (0..<height).map { row in
+            [row, row + height].filter { $0 < figures.count }.map { figures[$0] }
+        }
+    }
+
+    private func live(_ rows: [[PerformanceFigure]]) -> some View {
         Grid(alignment: .topLeading, horizontalSpacing: 24, verticalSpacing: 12) {
-            ForEach(Array(stride(from: 0, to: figures.count, by: columns)), id: \.self) { start in
+            ForEach(Array(rows.enumerated()), id: \.offset) { row in
                 GridRow {
-                    ForEach(figures[start..<min(start + columns, figures.count)]) { figure in
+                    ForEach(row.element) { figure in
                         FigureView(label: figure.label) { Text(figure.value).monospacedDigit() }
                             // As wide as the longest usual value, so the columns do not move as the numbers change.
                             .frame(minWidth: 84, alignment: .leading)
