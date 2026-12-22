@@ -35,13 +35,21 @@ final class MainSplitViewController: NSSplitViewController {
         // Keeps the sidebar's width after a relaunch.
         splitView.autosaveName = "main"
         apply(animated: false)
-        collapseObservation = sidebarItem.observe(\.isCollapsed) { [weak self] _, _ in
-            MainActor.assumeIsolated { self?.collapseChanged() }
-        }
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    /// Before the first layout the split view restores its saved widths, and with them a sidebar that was open: apply the
+    /// choice again, and only then take a change for the user's dragging.
+    override func viewWillAppear() {
+        super.viewWillAppear()
+        apply(animated: false)
+        guard collapseObservation == nil else { return }
+        collapseObservation = sidebarItem.observe(\.isCollapsed) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.collapseChanged() }
+        }
+    }
 
     override func toggleSidebar(_ sender: Any?) {
         sidebar.toggle()
