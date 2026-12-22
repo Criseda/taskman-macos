@@ -284,10 +284,12 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
     final func applySelection() {
         guard let table else { return }
         var indexes = IndexSet()
-        for id in selected {
-            guard let item = items[id] else { continue }
-            let index = table.row(forItem: item)
-            if index >= 0 { indexes.insert(index) }
+        if !selected.isEmpty {
+            // By the rows, not `items`: the outline loads rows as it needs them, so one off screen may have no item yet.
+            for id in tree.rows where selected.contains(id) {
+                let index = table.row(forItem: item(id))
+                if index >= 0 { indexes.insert(index) }
+            }
         }
         guard indexes != table.selectedRowIndexes else { return }
         applyingSelection = true
@@ -297,8 +299,8 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
 
     /// Selects only `id`, scrolls to it and gives the list the keyboard. False if it is not shown.
     final func reveal(row id: ID) -> Bool {
-        guard let table, let item = items[id] else { return false }
-        let row = table.row(forItem: item)
+        guard let table, tree.rows.contains(id) else { return false }
+        let row = table.row(forItem: item(id))
         guard row >= 0 else { return false }
         selected = [id]
         applySelection()
