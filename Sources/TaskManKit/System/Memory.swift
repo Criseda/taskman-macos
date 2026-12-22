@@ -29,9 +29,13 @@ public struct MemorySample: Sendable, Equatable {
     public var cachedBytes: UInt64
     /// Nil if the level cannot be read.
     public var pressure: MemoryPressure?
+    /// Memory written out to swap files. Nil if it cannot be read.
+    public var swapUsedBytes: UInt64?
 
     /// Activity Monitor's "Memory Used".
     public var usedBytes: UInt64 { appBytes + wiredBytes + compressedBytes }
+    /// `usedBytes` as a share of all memory, 0–100.
+    public var usedPercent: Double { totalBytes > 0 ? Double(usedBytes) / Double(totalBytes) * 100 : 0 }
 }
 
 enum Memory {
@@ -63,6 +67,13 @@ enum Memory {
             wiredBytes: pages(vm.wire_count),
             compressedBytes: pages(vm.compressor_page_count),
             cachedBytes: pages(vm.external_page_count) + pages(vm.purgeable_count),
-            pressure: sysctlInt("kern.memorystatus_vm_pressure_level").flatMap(MemoryPressure.init(level:)))
+            pressure: sysctlInt("kern.memorystatus_vm_pressure_level").flatMap(MemoryPressure.init(level:)),
+            swapUsedBytes: swapUsedBytes())
+    }
+
+    static func swapUsedBytes() -> UInt64? {
+        var usage = xsw_usage()
+        var size = MemoryLayout<xsw_usage>.size
+        return sysctlbyname("vm.swapusage", &usage, &size, nil, 0) == 0 ? usage.xsu_used : nil
     }
 }

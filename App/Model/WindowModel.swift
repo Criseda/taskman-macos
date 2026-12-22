@@ -14,6 +14,8 @@ final class WindowModel {
     var query = ""
     /// A process for the Details page to select and scroll to (Go to Details, SPEC 4.1).
     var detailsSelection: pid_t?
+    /// The Performance page's selected graph.
+    var resource: PerformanceResource = .cpu
 
     /// Window → Always on Top.
     var alwaysOnTop: Bool {

@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+/// What the Performance page's graphs draw for one snapshot (SPEC 4.3).
+public struct PerformancePoint: Sendable, Equatable {
+    /// `Snapshot.timeNanos`.
+    public var timeNanos: UInt64
+    /// False when sampling had stopped before this point: the graph leaves a gap rather than draw a line through time
+    /// that nothing measured.
+    public var continues: Bool
+    /// 0–100. Nil if it could not be read.
+    public var cpuPercent: Double?
+    public var memoryPercent: Double?
+    public var diskReadBytesPerSecond: Double
+    public var diskWriteBytesPerSecond: Double
+    public var networkReceivedBytesPerSecond: Double
+    public var networkSentBytesPerSecond: Double
+}
+
+/// The graphs' last 60 seconds, in a buffer of fixed size.
+public struct PerformanceHistory: Sendable {
+    public static let spanNanos: UInt64 = 60_000_000_000
+    /// 60 s at the fastest update speed (High, 0.5 s), and the points just outside both edges of the graph.
+    static let capacity = 123
+    /// Shorter breaks are drawn through: opening another page restarts the sampler, which takes about 0.2 s.
+    static let longestBreakNanos: UInt64 = 1_000_000_000
+
+    public private(set) var points = RingBuffer<PerformancePoint>(capacity: Self.capacity)
+
+    public init() {}
+
+    /// Snapshots without rates are left out: they are a stream's baseline.
+    public mutating func append(_ snapshot: Snapshot) {
+        guard let rates = snapshot.systemRates, let interval = snapshot.intervalNanos else { return }
+        let time = snapshot.timeNanos
+        var continues = false
+        if let last = points.last {
+            guard time > last.timeNanos else { return }
+            continues = time - last.timeNanos <= interval + Self.longestBreakNanos
+        }
+        points.append(
+            PerformancePoint(
+                timeNanos: time, continues: continues, cpuPercent: rates.totalCPUPercent,
+                memoryPercent: snapshot.system.memory?.usedPercent,
+                diskReadBytesPerSecond: rates.diskReadBytesPerSecond,
+                diskWriteBytesPerSecond: rates.diskWriteBytesPerSecond,
+                networkReceivedBytesPerSecond: rates.networkReceivedBytesPerSecond,
+                networkSentBytesPerSecond: rates.networkSentBytesPerSecond))
+    }
+
+    /// The points of the 60 s that end at `edge`, in unbroken runs. Each run includes the nearest point outside the
+    /// graph on either side, so its line reaches the edges.
+    public func runs(endingAt edge: UInt64) -> [[PerformancePoint]] {
+        let start = edge > Self.spanNanos ? edge - Self.spanNanos : 0
+        let first = points.lastIndex { $0.timeNanos <= start } ?? 0
+        var runs: [[PerformancePoint]] = []
+        for point in points[first...] {
+            if point.continues, !runs.isEmpty {
+                runs[runs.count - 1].append(point)
+            } else if point.timeNanos <= edge {
+                runs.append([point])
+            }
+            if point.timeNanos >= edge { break }
+        }
+        return runs
+    }
+
+    /// The top of a throughput graph: the first of 1, 2, 5, 10, … that `peak` fits under. At least 100 KB/s, so an idle
+    /// disk or network does not look busy.
+    public static func scale(peak: Double) -> Double {
+        var decade = 100_000.0
+        while true {
+            for step in [1.0, 2, 5] where peak <= decade * step { return decade * step }
+            decade *= 10
+            if !decade.isFinite { return peak }
+        }
+    }
+}

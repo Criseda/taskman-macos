@@ -17,6 +17,8 @@ final class LiveModel {
     /// "App grouping" says). Nil until the first read, which runs off the main thread while the sampler takes its
     /// first pass: on the main thread it took 6–9 ms of the first frame (budget P6).
     private(set) var apps: [RunningApp]?
+    /// The Performance page's last 60 s. Kept on every page, so its graphs are full when it opens.
+    private(set) var history = PerformanceHistory()
     /// View → Update Speed (SPEC 4.0), kept after a relaunch.
     private(set) var speed: UpdateSpeed
 
@@ -25,7 +27,7 @@ final class LiveModel {
     @ObservationIgnored private var task: Task<Void, Never>?
     /// Counts started tasks, so a task that ends on its own clears only its own state.
     @ObservationIgnored private var generation = 0
-    @ObservationIgnored private var visible = true
+    private(set) var visible = true
     /// True until a snapshot with everything the page shows arrives: Paused samples until then.
     @ObservationIgnored private var awaitingData = true
     /// What the visible page shows, so the sampler reads nothing else.
@@ -95,7 +97,7 @@ final class LiveModel {
 
     /// The window reports when it starts or stops being visible.
     func setVisible(_ visible: Bool) {
-        self.visible = visible
+        if self.visible != visible { self.visible = visible }
         update()
     }
 
@@ -135,6 +137,7 @@ final class LiveModel {
                         // Cancelled while waiting for the main thread: the page now needs another snapshot.
                         guard let self, !Task.isCancelled else { return false }
                         self.published = snapshot
+                        self.history.append(snapshot)
                         self.awaitingData = false
                         return self.speed != .paused
                     }

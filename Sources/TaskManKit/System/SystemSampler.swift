@@ -13,16 +13,26 @@ public struct SystemSample: Sendable, Equatable {
     public var disks: [UInt64: DiskCounters]
     /// Physical network interfaces, by BSD name.
     public var interfaces: [String: NetworkCounters]
+    /// The physical interfaces' addresses, by BSD name; only those that have one.
+    public var addresses: [String: InterfaceAddresses]
+    /// Nil if they cannot be read.
+    public var counts: SystemCounts?
+    /// In seconds since 1970. Nil if it cannot be read.
+    public var bootTime: Int?
 
     public init(
         cores: [CoreTicks] = [], coreKinds: [CoreKind]? = nil, memory: MemorySample? = nil,
-        disks: [UInt64: DiskCounters] = [:], interfaces: [String: NetworkCounters] = [:]
+        disks: [UInt64: DiskCounters] = [:], interfaces: [String: NetworkCounters] = [:],
+        addresses: [String: InterfaceAddresses] = [:], counts: SystemCounts? = nil, bootTime: Int? = nil
     ) {
         self.cores = cores
         self.coreKinds = coreKinds
         self.memory = memory
         self.disks = disks
         self.interfaces = interfaces
+        self.addresses = addresses
+        self.counts = counts
+        self.bootTime = bootTime
     }
 }
 
@@ -47,6 +57,9 @@ final class SystemSampler {
     private let pageSize: UInt64?
     private let disks = DiskReader()
     private let network = NetworkReader()
+    /// Addresses rarely change, and listing them costs far more than the counters: read again every 5 s.
+    private var addresses: [String: InterfaceAddresses] = [:]
+    private var addressesRead: UInt64?
 
     init() {
         host = mach_host_self()
@@ -59,9 +72,16 @@ final class SystemSampler {
         let memory = totalMemory.flatMap { total in
             pageSize.flatMap { Memory.sample(host: host, totalBytes: total, pageSize: $0) }
         }
+        let interfaces = network.read()
+        let now = BenchClock.now()
+        if addressesRead.map({ now - $0 >= 5_000_000_000 }) ?? true {
+            addresses = InterfaceAddresses.read()
+            addressesRead = now
+        }
         return SystemSample(
             cores: CPU.ticks(host: host) ?? [], coreKinds: coreKinds, memory: memory, disks: disks.read(),
-            interfaces: network.read())
+            interfaces: interfaces, addresses: addresses.filter { interfaces[$0.key] != nil },
+            counts: SystemCounts.read(host: host), bootTime: SystemCounts.bootTime())
     }
 }
 
