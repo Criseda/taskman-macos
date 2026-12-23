@@ -42,6 +42,8 @@ public enum EndText {
             requests.count == 1 ? "End “\(requests[0].name)”\(started)?" : "End \(requests.count) process trees?"
         var lines: [String] = []
         if requests.count > 1 { lines.append("\(list(requests.map(\.name))).") }
+        let restarted = requests.filter(\.restarts)
+        if !restarted.isEmpty { lines.append("macOS starts \(list(restarted.map(\.name))) again.") }
         if !members.isEmpty { lines.append("This also ends \(list(members.map(\.name))).") }
         if requests.contains(where: \.endsSession) { lines.append(sessionWarning) }
         return (title, lines.joined(separator: "\n"))
@@ -56,7 +58,8 @@ public enum EndText {
                 return nil
             }
             // Terminal asks before it closes a window with something running, others about unsaved work.
-            let hint = result.request.isApp && outcome == .stillRunning ? ". It may be asking you something first" : ""
+            let isApp = result.request.isTree ? target.isApp : result.request.isApp
+            let hint = isApp && outcome == .stillRunning ? ". It may be asking you something first" : ""
             // The leader goes by its row's name; a member by its own, with the row's.
             let name =
                 target.pid == result.request.leader.pid

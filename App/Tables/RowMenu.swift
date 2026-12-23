@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import AppKit
-import TaskManKit
 
 /// A menu item that runs a closure.
 final class ActionMenuItem: NSMenuItem {
@@ -22,9 +21,9 @@ final class ActionMenuItem: NSMenuItem {
 @MainActor
 enum RowMenu {
     /// End task and Force end (SPEC 4.5), first as in Windows. "…" marks the ones that always ask.
-    /// - trees: on the Details page, makes End Process Tree's requests when it is picked.
+    /// - endTrees: End Process Tree, on the Details page. Left out where Restart shows, like Force end.
     static func addEndCommands(
-        to menu: NSMenu, endTasks: EndTasks?, alwaysAsks: Bool, trees: (() -> [EndRequest])? = nil
+        to menu: NSMenu, endTasks: EndTasks?, alwaysAsks: Bool, endTrees: (() -> Void)? = nil
     ) {
         let enabled = endTasks?.canEnd == true
         let restarts = endTasks?.restarts == true
@@ -36,11 +35,8 @@ enum RowMenu {
         if !restarts {
             menu.addItem(ActionMenuItem("Force End…", enabled: enabled) { [weak endTasks] in endTasks?.end(.force) })
         }
-        if let trees {
-            menu.addItem(
-                ActionMenuItem("End Process Tree…", enabled: enabled) { [weak endTasks] in
-                    endTasks?.end(trees: trees())
-                })
+        if let endTrees, !restarts {
+            menu.addItem(ActionMenuItem("End Process Tree…", enabled: enabled, handler: endTrees))
         }
         menu.addItem(.separator())
     }

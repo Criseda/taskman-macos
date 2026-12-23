@@ -8,18 +8,21 @@ public enum RunTarget: Sendable, Equatable {
     /// Nothing to open, and what to tell the user.
     case problem(String)
 
-    /// Where apps are, the user's own first. `CoreServices` holds Finder.
+    /// Where apps are, the user's own first.
     public static let appFolders = [
         "/Applications", NSHomeDirectory() + "/Applications", "/System/Applications",
-        "/System/Cryptexes/App/System/Applications",
-        "/System/Library/CoreServices", "/System/Library/CoreServices/Applications",
+        "/System/Cryptexes/App/System/Applications", "/System/Library/CoreServices/Applications",
     ]
+    /// Where Finder is, among many helpers no one means to open: its apps are found by their whole name only.
+    public static let systemFolder = "/System/Library/CoreServices"
 
     /// Finds what `text` names; nil when it is empty. Text with a "/", or "~", is a path, a relative one from the home
-    /// folder. Anything else is an app's name, whole ("Safari", in any case) or, if only one app fits, the start of one
-    /// of its words ("chrome"); then a file or folder in the home folder. Reads folders: not for the main thread.
+    /// folder. Anything else is an app's whole name ("Safari", in any case), then a file or folder in the home folder
+    /// ("Desktop"), then the start of a word in an app's name, if only one app fits ("chrome"). Reads folders: not for
+    /// the main thread.
     public static func find(
-        _ text: String, appFolders: [String] = Self.appFolders, home: String = NSHomeDirectory()
+        _ text: String, appFolders: [String] = Self.appFolders, systemFolder: String = Self.systemFolder,
+        home: String = NSHomeDirectory()
     ) -> RunTarget? {
         var text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         // Finder's Copy as Pathname quotes a path with spaces.
@@ -35,32 +38,37 @@ public enum RunTarget: Sendable, Equatable {
             path = home + "/" + text
         }
         let isName = !text.contains("/") && text != "~"
+        var matches: [(names: [String], path: String)] = []
         if isName {
-            let apps = apps(in: appFolders)
+            let apps = apps(in: appFolders, deep: true)
             let wanted = text.lowercased().hasSuffix(".app") ? String(text.dropLast(4)) : text
-            if let app = apps.first(where: { $0.names.contains { same($0, wanted) } }) { return .path(app.path) }
-            let matches = apps.filter { $0.names.contains { hasWord(in: $0, startingWith: wanted) } }
-            if matches.count == 1 { return .path(matches[0].path) }
-            if matches.count > 1 && !FileManager.default.fileExists(atPath: path) {
-                return .problem("Several apps match “\(text)”: \(EndText.list(matches.map { $0.names[0] }, limit: 5)).")
+            for app in apps + Self.apps(in: [systemFolder], deep: false)
+            where app.names.contains(where: { same($0, wanted) }) {
+                return .path(app.path)
             }
+            matches = apps.filter { $0.names.contains { hasWord(in: $0, startingWith: wanted) } }
         }
         if FileManager.default.fileExists(atPath: path) { return .path(path) }
+        if matches.count == 1 { return .path(matches[0].path) }
+        if matches.count > 1 {
+            return .problem("Several apps match “\(text)”: \(EndText.list(matches.map { $0.names[0] }, limit: 5)).")
+        }
         return .problem(isName ? "There is no app, file or folder called “\(text)”." : "“\(text)” does not exist.")
     }
 
-    /// The apps in `folders` and one level of folders below, such as Utilities: each with its file's name, and the name
-    /// Finder shows when it is another (a translated one).
-    private static func apps(in folders: [String]) -> [(names: [String], path: String)] {
+    /// The apps in `folders` and, if `deep`, one level of folders below, such as Utilities: each with its file's name, and
+    /// the name Finder shows when it is another (a translated one). Of several with one file name, the first: Safari is
+    /// in two folders, one a link to the other.
+    private static func apps(in folders: [String], deep: Bool) -> [(names: [String], path: String)] {
         let files = FileManager.default
         func contents(_ folder: String) -> [String] {
-            ((try? files.contentsOfDirectory(atPath: folder)) ?? []).sorted()
+            ((try? files.contentsOfDirectory(atPath: folder)) ?? []).filter { !$0.hasPrefix(".") }.sorted()
         }
         var apps: [(names: [String], path: String)] = []
         var seen = Set<String>()
         func add(_ name: String, in folder: String) {
+            guard seen.insert(name.lowercased()).inserted else { return }
             let path = "\(folder)/\(name)"
-            guard seen.insert(path).inserted else { return }
             var names = [String(name.dropLast(4))]
             var shown = files.displayName(atPath: path)
             if shown.hasSuffix(".app") { shown = String(shown.dropLast(4)) }
@@ -70,7 +78,8 @@ public enum RunTarget: Sendable, Equatable {
         for folder in folders {
             let names = contents(folder)
             for name in names where name.hasSuffix(".app") { add(name, in: folder) }
-            for name in names where !name.contains(".") {
+            // Also "Python 3.13" and "Chrome Apps.localized". What is a file has no contents.
+            for name in names where deep && !name.hasSuffix(".app") {
                 for inner in contents("\(folder)/\(name)") where inner.hasSuffix(".app") {
                     add(inner, in: "\(folder)/\(name)")
                 }

@@ -65,8 +65,14 @@ final class EndTasks {
         end(requests, mode: mode, trigger: fromKeys ? .keys : source.endTrigger)
     }
 
-    /// End Process Tree, on the Details page.
-    func end(trees: [EndRequest]) { end(trees, mode: .end, trigger: .detailsPage) }
+    /// End Process Tree, on the Details page. A process launchd starts again, selected beside others, is restarted: its
+    /// tree would be asked to quit, and Finder would stay closed.
+    func endTrees(of pids: [pid_t], processes: [ProcessSample]) {
+        // The apps `quitApp` asks to quit. The list is read on the main thread (AGENTS.md).
+        let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy != .prohibited }
+        let trees = EndRequest.trees(of: pids, processes: processes, apps: Set(apps.map(\.processIdentifier)))
+        end(trees.map { $0.restarting(ifIn: restartedPrograms) }, mode: .end, trigger: .detailsPage)
+    }
 
     private func end(_ requests: [EndRequest], mode: EndMode, trigger: EndTrigger) {
         guard !asking, let window, window.attachedSheet == nil else { return }
@@ -92,6 +98,8 @@ final class EndTasks {
                 // `terminate`, and tasks on the main actor could not finish if one of them had called it.
                 RunLoop.main.perform { MainActor.assumeIsolated { NSApp.terminate(nil) } }
             }
+            // No longer `running`: nothing is left to end, so a quit need not wait for launchd.
+            if let problems = await Self.notice(await ender.notRestarted(results)) { show(problems) }
         }
     }
 

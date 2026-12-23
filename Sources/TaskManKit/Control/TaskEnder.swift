@@ -144,7 +144,8 @@ public struct TaskEnder: Sendable {
             EndResult(request: request, leader: outcome, members: request.members.map { _ in .leftAlone })
         }
 
-        if request.restarts { return leaderOnly(await restart(request.leader, mode: mode)) }
+        if request.restarts { return leaderOnly(await endForRestart(request.leader, mode: mode)) }
+        if request.isTree { return await endTree(request, mode: mode) }
 
         let refused = send(to: request.leader, mode: mode)
         switch refused {
@@ -173,23 +174,85 @@ public struct TaskEnder: Sendable {
             })
     }
 
+    /// Ends a process tree. Everything ends at once, because an interactive shell ignores SIGTERM and must not keep what
+    /// it started. Only what an app started waits until that app has quit: it may ask about unsaved work, and the user
+    /// may cancel.
+    private func endTree(_ request: EndRequest, mode: EndMode) async -> EndResult {
+        guard request.leader.uid == currentUID else {
+            return EndResult(
+                request: request, leader: isRunning(request.leader) ? .notOwned(request.leader.uid) : .alreadyExited,
+                members: request.members.map { _ in .leftAlone })
+        }
+        let targets = [request.leader] + request.members
+        var byPID: [pid_t: EndTarget] = [:]
+        for t in targets { byPID[t.pid] = t }
+        /// The nearest app above `target` in the tree.
+        func app(above target: EndTarget) -> pid_t? {
+            var visited: Set<pid_t> = [target.pid]
+            var next = target
+            while next.pid != request.leader.pid, visited.insert(next.ppid).inserted, let parent = byPID[next.ppid] {
+                if parent.isApp { return parent.pid }
+                next = parent
+            }
+            return nil
+        }
+        var waiting: [pid_t: [EndTarget]] = [:]
+        var first: [EndTarget] = []
+        for t in targets {
+            if mode == .end, let app = app(above: t) { waiting[app, default: []].append(t) } else { first.append(t) }
+        }
+        let outcomes = await end(first, waiting: waiting, mode: mode)
+        return EndResult(
+            request: request, leader: outcomes[request.leader.pid] ?? .leftAlone,
+            members: request.members.map { outcomes[$0.pid] ?? .leftAlone })
+    }
+
+    /// Ends `targets` at once, and what waits for each of them once it has gone. What is not in the result was left alone.
+    private func end(
+        _ targets: [EndTarget], waiting: [pid_t: [EndTarget]], mode: EndMode
+    ) async -> [pid_t: EndOutcome] {
+        let sent = targets.map { ($0, send(to: $0, mode: mode)) }
+        return await withTaskGroup(of: [pid_t: EndOutcome].self) { group in
+            for (target, refused) in sent {
+                group.addTask {
+                    guard await exited([target], within: timeout) else { return [target.pid: refused ?? .stillRunning] }
+                    var outcomes = [target.pid: refused == nil ? EndOutcome.ended : .alreadyExited]
+                    if let next = waiting[target.pid] {
+                        _ = await exited(next, within: grace)
+                        outcomes.merge(await end(next, waiting: waiting, mode: mode)) { $1 }
+                    }
+                    return outcomes
+                }
+            }
+            return await group.reduce(into: [:]) { $0.merge($1) { $1 } }
+        }
+    }
+
     /// Ends a process that launchd then starts again. With a signal, also when it is an app: Finder asked to quit exits
     /// successfully, and launchd would leave it closed. One that does not leave in time is killed: rows with Restart
     /// have no Force end, and launchd does the same with its jobs.
-    private func restart(_ target: EndTarget, mode: EndMode) async -> EndOutcome {
+    private func endForRestart(_ target: EndTarget, mode: EndMode) async -> EndOutcome {
         if let refused = send(to: target, mode: mode, asApp: false) { return refused }
-        if await !exited([target], within: timeout) {
-            // Exited just now is as good as killed.
-            if let refused = send(to: target, mode: .force, asApp: false), refused != .alreadyExited { return refused }
-            guard await exited([target], within: timeout) else { return .stillRunning }
-        }
-        guard let path = target.path else { return .notRestarted }
+        if await exited([target], within: timeout) { return .ended }
+        // Exited just now is as good as killed.
+        if let refused = send(to: target, mode: .force, asApp: false), refused != .alreadyExited { return refused }
+        return await exited([target], within: timeout) ? .ended : .stillRunning
+    }
+
+    /// Of the results of `end`, the ones Restart ended and launchd has not started again in time, as `notRestarted`.
+    /// Apart from `end`, because nothing is left to end by then: TaskMan may quit meanwhile.
+    @concurrent
+    public func notRestarted(_ results: [EndResult]) async -> [EndResult] {
+        var missing = results.filter { $0.request.restarts && $0.leader == .ended }
         let deadline = ContinuousClock.now + restartTimeout
-        while !control.runs(path, target.uid) {
-            guard ContinuousClock.now < deadline, !Task.isCancelled else { return .notRestarted }
+        while true {
+            missing.removeAll { result in
+                result.request.leader.path.map { control.runs($0, result.request.leader.uid) } ?? false
+            }
+            guard !missing.isEmpty, ContinuousClock.now < deadline, !Task.isCancelled else { break }
             try? await Task.sleep(for: .milliseconds(100))
         }
-        return .ended
+        return missing.map { EndResult(request: $0.request, leader: .notRestarted, members: $0.members) }
     }
 
     /// Ends one process if it is still the one the list showed. Returns nil once the request is sent, or why not.

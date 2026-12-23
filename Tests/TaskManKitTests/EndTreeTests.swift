@@ -21,40 +21,81 @@ struct EndTreeTests {
 
     @Test("covers the process and all its descendants, parents first, and nothing else")
     func descendants() throws {
-        let request = try #require(EndRequest.trees(of: [5], processes: Self.processes).first)
+        let request = try #require(EndRequest.trees(of: [5], processes: Self.processes, apps: []).first)
         #expect(request.leader.pid == 5)
         #expect(request.members.map(\.pid) == [6, 7, 8, 9])
         #expect(request.members.map(\.startTime) == [1_006, 1_007, 1_008, 1_009])
-        #expect(EndRequest.trees(of: [20], processes: Self.processes).first?.members.isEmpty == true)
-        #expect(EndRequest.trees(of: [99], processes: Self.processes).isEmpty)
+        #expect(EndRequest.trees(of: [20], processes: Self.processes, apps: []).first?.members.isEmpty == true)
+        #expect(EndRequest.trees(of: [99], processes: Self.processes, apps: []).isEmpty)
     }
 
     @Test("a selected process inside another selected one's tree ends with that tree, once")
     func nested() {
-        let requests = EndRequest.withoutOverlap(EndRequest.trees(of: [8, 5, 20], processes: Self.processes))
+        let requests = EndRequest.withoutOverlap(EndRequest.trees(of: [8, 5, 20], processes: Self.processes, apps: []))
         #expect(requests.map(\.leader.pid) == [5, 20])
         #expect(requests[0].members.map(\.pid) == [6, 7, 8, 9])
     }
 
     @Test("TaskMan is never ended as part of a tree; parents that lead round in a circle end the search")
     func leftOut() {
-        #expect(EndRequest.trees(of: [5], processes: Self.processes, ownPID: 7).first?.members.map(\.pid) == [6, 8, 9])
+        #expect(
+            EndRequest.trees(of: [5], processes: Self.processes, apps: [], ownPID: 7).first?.members.map(\.pid) == [
+                6, 8, 9,
+            ])
         let circle = [Self.process(5, 6), Self.process(6, 5)]
-        #expect(EndRequest.trees(of: [5], processes: circle).first?.members.map(\.pid) == [6])
+        #expect(EndRequest.trees(of: [5], processes: circle, apps: []).first?.members.map(\.pid) == [6])
     }
 
-    @Test("an app that does not quit keeps what it started; anything else ends together")
-    func appFirst() async throws {
-        let app = Self.process(5, 1, path: "/Applications/A.app/Contents/MacOS/A")
-        let system = FakeSystem([app, Self.process(6, 5)], apps: [5: false])
-        let trees = EndRequest.trees(of: [5], processes: [app, Self.process(6, 5)])
-        let result = try #require(await system.ender().end(trees, mode: .end).first)
-        #expect(system.log == ["quit 5"])
-        #expect(result.leader == .stillRunning)
-
+    @Test("what is no app ends together, also a tool inside an app's bundle that ignores the signal")
+    func together() async throws {
         let plain = FakeSystem(Self.processes)
-        _ = await plain.ender().end(EndRequest.trees(of: [5], processes: Self.processes), mode: .end)
+        _ = await plain.ender().end(EndRequest.trees(of: [5], processes: Self.processes, apps: []), mode: .end)
         #expect(plain.log == ["TERM 5", "TERM 6", "TERM 7", "TERM 8", "TERM 9"])
+
+        let tool = [Self.process(5, 1, path: "/Applications/A.app/Contents/Developer/tool"), Self.process(6, 5)]
+        let system = FakeSystem(tool, stubborn: [5])
+        let result = try #require(
+            await system.ender().end(EndRequest.trees(of: [5], processes: tool, apps: []), mode: .end).first)
+        #expect(system.log == ["TERM 5", "TERM 6"])
+        #expect(result.leader == .stillRunning)
+        #expect(result.members == [.ended])
+        #expect(EndText.notice([result]) == "“p5”: Still running")
+    }
+
+    @Test("an app anywhere in the tree quits before what it started; one that stays keeps it, and holds up no other")
+    func appsFirst() async throws {
+        // The shell 5 started the app 6, whose helper 8 started 9, and 7.
+        let trees = EndRequest.trees(of: [5], processes: Self.processes, apps: [6])
+        #expect(trees.first?.isApp == false)
+        let stays = FakeSystem(Self.processes, apps: [6: false])
+        let kept = try #require(await stays.ender().end(trees, mode: .end).first)
+        #expect(stays.log == ["TERM 5", "quit 6", "TERM 7"])
+        #expect(kept.leader == .ended)
+        #expect(kept.members == [.stillRunning, .ended, .leftAlone, .leftAlone])
+        #expect(EndText.notice([kept]) == "“p6” in “p5”: Still running. It may be asking you something first")
+
+        let quits = FakeSystem(Self.processes, apps: [6: true])
+        let ended = try #require(await quits.ender().end(trees, mode: .end).first)
+        #expect(quits.log == ["TERM 5", "quit 6", "TERM 7", "TERM 8", "TERM 9"])
+        #expect(ended.problem == nil)
+
+        // The app leads the tree, with another app below it.
+        let leads = FakeSystem(Self.processes, apps: [5: true, 8: false])
+        let nested = EndRequest.trees(of: [5], processes: Self.processes, apps: [5, 8])
+        let result = try #require(await leads.ender().end(nested, mode: .end).first)
+        #expect(leads.log == ["quit 5", "TERM 6", "TERM 7", "quit 8"])
+        #expect(result.members == [.ended, .ended, .stillRunning, .leftAlone])
+    }
+
+    @Test("a tree led by another user's process: nothing in it is ended")
+    func otherUsersTree() async throws {
+        var processes = Self.processes
+        processes[3].uid = 0
+        let system = FakeSystem(processes)
+        let result = try #require(
+            await system.ender().end(EndRequest.trees(of: [5], processes: processes, apps: []), mode: .end).first)
+        #expect(system.log.isEmpty)
+        #expect(result.leader == .notOwned(0))
     }
 
     @Test("a real tree: what a shell started ends, also when the shell itself ignores the signal")
@@ -66,7 +107,7 @@ struct EndTreeTests {
         defer { kill(shell.processIdentifier, SIGKILL) }
         try await Task.sleep(for: .milliseconds(300))
         let request = try #require(
-            EndRequest.trees(of: [shell.processIdentifier], processes: ProcessSampler().sample()).first)
+            EndRequest.trees(of: [shell.processIdentifier], processes: ProcessSampler().sample(), apps: []).first)
         #expect(request.members.contains { $0.ppid != shell.processIdentifier })  // the sleep under the inner shell
         let result = try #require(
             await TaskEnderLiveTests.ender(timeout: .milliseconds(500)).end([request], mode: .end).first)
@@ -78,7 +119,8 @@ struct EndTreeTests {
     func question() {
         func text(_ pids: [pid_t]) -> (title: String, detail: String) {
             EndText.question(
-                mode: .end, requests: EndRequest.trees(of: pids, processes: Self.processes), otherPrograms: [])
+                mode: .end, requests: EndRequest.trees(of: pids, processes: Self.processes, apps: []), otherPrograms: []
+            )
         }
         #expect(text([5]).title == "End “p5” and the 4 processes it started?")
         #expect(text([5]).detail == "This also ends p6, p7, p8 and p9.")
@@ -134,20 +176,27 @@ struct RestartTests {
         var child = processes[0]
         child.ppid = 20
         #expect(!EndRequest(process: child).restarting(ifIn: ["/opt/a/p5"], currentUID: me).restarts)
-        // End Process Tree ends the tree, whatever launchd does next.
-        let tree = try #require(EndRequest.trees(of: [5], processes: processes).first)
-        #expect(!tree.restarting(ifIn: ["/opt/a/p5"], currentUID: me).restarts)
+        // Selected beside others for End Process Tree, it is restarted: a quit request would leave Finder closed.
+        let tree = try #require(EndRequest.trees(of: [5], processes: processes, apps: []).first)
+        let restarted = tree.restarting(ifIn: ["/opt/a/p5"], currentUID: me)
+        #expect(restarted.restarts && !restarted.isTree && restarted.members.isEmpty)
+        let sheet = EndText.question(
+            mode: .end, requests: [restarted] + EndRequest.trees(of: [6], processes: processes, apps: []),
+            otherPrograms: [])
+        #expect(sheet.detail == "p5 and p6.\nmacOS starts p5 again.")
     }
 
     @Test("Restart sends a signal, never a quit request, and reports one that does not come back")
     func signals() async throws {
         let processes = [5].map { TaskEnderRuleTests.process($0) }
         let request = EndRequest(process: processes[0]).restarting(ifIn: ["/opt/a/p5"], currentUID: GroupingTests.me)
-        for (restarts, outcome) in [(true, EndOutcome.ended), (false, .notRestarted)] {
+        for (restarts, outcome) in [(true, nil), (false, EndOutcome.notRestarted)] {
             let system = FakeSystem(processes, apps: [5: true], restarts: restarts)
-            let result = try #require(await system.ender().end([request], mode: .end).first)
+            let results = await system.ender().end([request], mode: .end)
             #expect(system.log == ["TERM 5"])
-            #expect(result.leader == outcome)
+            // Ended before launchd is waited for, so a quit of TaskMan need not wait for it.
+            #expect(results.map(\.leader) == [.ended])
+            #expect(await system.ender().notRestarted(results).map(\.leader) == (outcome.map { [$0] } ?? []))
         }
     }
 
@@ -202,18 +251,25 @@ struct RunTargetTests {
         defer { try? FileManager.default.removeItem(atPath: root) }
         for folder in [
             "A/Notes.app", "A/Google Chrome.app", "A/Microsoft Word.app", "A/Microsoft Excel.app",
-            "A/Utilities/Terminal.app", "B/Notes.app", "home/Documents/My Files",
+            "A/Utilities/Terminal.app", "B/Notes.app", "A/Python 3.13/IDLE.app", "B/Chrome Apps.localized/Mail.app",
+            "A/GitHub Desktop.app", "S/Finder.app", "S/Remote/Remote Helper.app", "home/Desktop",
+            "home/Documents/My Files",
         ] {
             try FileManager.default.createDirectory(atPath: "\(root)/\(folder)", withIntermediateDirectories: true)
         }
         try Data().write(to: URL(fileURLWithPath: "\(root)/home/todo.txt"))
+        // As Safari is: a link to the same app in another folder.
+        try FileManager.default.createSymbolicLink(
+            atPath: "\(root)/B/Terminal.app", withDestinationPath: "\(root)/A/Utilities/Terminal.app")
         try body(["\(root)/A", "\(root)/B", "\(root)/missing"], "\(root)/home")
     }
 
     @Test("an app by its name, in any case, with .app or in Utilities; the first folder wins")
     func names() throws {
         try withFolders { apps, home in
-            func find(_ text: String) -> RunTarget? { RunTarget.find(text, appFolders: apps, home: home) }
+            func find(_ text: String) -> RunTarget? {
+                RunTarget.find(text, appFolders: apps, systemFolder: "\(home)/../S", home: home)
+            }
             #expect(find("notes") == .path("\(apps[0])/Notes.app"))
             #expect(find(" Notes.app ") == .path("\(apps[0])/Notes.app"))
             #expect(find("terminal") == .path("\(apps[0])/Utilities/Terminal.app"))
@@ -222,10 +278,39 @@ struct RunTargetTests {
         }
     }
 
+    @Test("an app in two folders counts once; folders with a dot in their name are searched")
+    func foldersAndCopies() throws {
+        try withFolders { apps, home in
+            func find(_ text: String) -> RunTarget? {
+                RunTarget.find(text, appFolders: apps, systemFolder: "\(home)/../S", home: home)
+            }
+            #expect(find("term") == .path("\(apps[0])/Utilities/Terminal.app"))
+            #expect(find("not") == .path("\(apps[0])/Notes.app"))
+            #expect(find("idle") == .path("\(apps[0])/Python 3.13/IDLE.app"))
+            #expect(find("mail") == .path("\(apps[1])/Chrome Apps.localized/Mail.app"))
+        }
+    }
+
+    @Test("a folder's own name comes before part of an app's; macOS's helpers are found by their whole name only")
+    func folderBeforePart() throws {
+        try withFolders { apps, home in
+            func find(_ text: String) -> RunTarget? {
+                RunTarget.find(text, appFolders: apps, systemFolder: "\(home)/../S", home: home)
+            }
+            #expect(find("Desktop") == .path("\(home)/Desktop"))
+            #expect(find("github") == .path("\(apps[0])/GitHub Desktop.app"))
+            #expect(find("finder") == .path("\(home)/../S/Finder.app"))
+            #expect(find("find") == .problem("There is no app, file or folder called “find”."))
+            #expect(find("remote helper") == .problem("There is no app, file or folder called “remote helper”."))
+        }
+    }
+
     @Test("a name that fits several apps, or none, opens nothing and says so")
     func problems() throws {
         try withFolders { apps, home in
-            func find(_ text: String) -> RunTarget? { RunTarget.find(text, appFolders: apps, home: home) }
+            func find(_ text: String) -> RunTarget? {
+                RunTarget.find(text, appFolders: apps, systemFolder: "\(home)/../S", home: home)
+            }
             #expect(
                 find("microsoft") == .problem("Several apps match “microsoft”: Microsoft Excel and Microsoft Word."))
             #expect(find("hrome") == .problem("There is no app, file or folder called “hrome”."))
@@ -236,7 +321,9 @@ struct RunTargetTests {
     @Test("a path: whole, from the home folder, or in quotes")
     func paths() throws {
         try withFolders { apps, home in
-            func find(_ text: String) -> RunTarget? { RunTarget.find(text, appFolders: apps, home: home) }
+            func find(_ text: String) -> RunTarget? {
+                RunTarget.find(text, appFolders: apps, systemFolder: "\(home)/../S", home: home)
+            }
             #expect(find("~") == .path(home))
             #expect(find("~/todo.txt") == .path("\(home)/todo.txt"))
             #expect(find("todo.txt") == .path("\(home)/todo.txt"))
@@ -251,5 +338,6 @@ struct RunTargetTests {
         #expect(RunTarget.find("activity monitor") == .path("/System/Applications/Utilities/Activity Monitor.app"))
         guard case .path(let safari)? = RunTarget.find("safari") else { return #expect(Bool(false), "no Safari") }
         #expect(safari.hasSuffix("/Safari.app"))
+        #expect(RunTarget.find("safar") == .path(safari))
     }
 }

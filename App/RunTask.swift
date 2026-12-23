@@ -24,7 +24,10 @@ final class RunTask {
         sheet.styleMask = [.titled]
         sheet.title = "Run New Task"
         self.sheet = sheet
-        window.beginSheet(sheet)
+        // Also closed from outside, when TaskMan is hidden: a search still running must then open nothing.
+        window.beginSheet(sheet) { [weak self, weak sheet] _ in
+            if let self, self.sheet === sheet { self.sheet = nil }
+        }
     }
 
     fileprivate func open() {
@@ -35,6 +38,8 @@ final class RunTask {
         let sheet = sheet
         Task {
             let found = await Self.find(text)
+            // Cancelled during the search.
+            guard let sheet, sheet === self.sheet else { return }
             var problem: String?
             switch found {
             case nil: break
@@ -43,7 +48,7 @@ final class RunTask {
                 do { try await Self.open(URL(fileURLWithPath: path)) } catch { problem = error.localizedDescription }
             }
             // Closed meanwhile, or opened again: this answer is no longer asked for.
-            guard let sheet, sheet === self.sheet else { return }
+            guard sheet === self.sheet else { return }
             opening = false
             self.problem = problem
             if found != nil && problem == nil { close() }

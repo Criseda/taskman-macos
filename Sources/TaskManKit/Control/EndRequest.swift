@@ -20,6 +20,8 @@ public struct EndTarget: Sendable, Equatable {
     public var startTime: UInt64?
     public var ppid: pid_t
     public var path: String?
+    /// True in a process tree for an app that can be asked to quit: what it started ends only once it has quit.
+    public var isApp = false
 
     public init(_ process: ProcessSample) {
         pid = process.pid
@@ -99,8 +101,10 @@ public struct EndRequest: Sendable, Equatable {
     /// selected process inside another selected one's tree ends with that tree.
     ///
     /// As in a group, `kernel_task`, `launchd` and TaskMan itself (`ownPID`) are never ended as part of a tree.
+    /// - apps: the running apps that can be asked to quit. Not told by path: a helper or a command-line tool inside a
+    ///   bundle is no app, and must not keep what it started.
     public static func trees(
-        of pids: [pid_t], processes: [ProcessSample], ownPID: pid_t = getpid()
+        of pids: [pid_t], processes: [ProcessSample], apps: Set<pid_t>, ownPID: pid_t = getpid()
     ) -> [EndRequest] {
         var byPID: [pid_t: ProcessSample] = [:]
         var children: [pid_t: [ProcessSample]] = [:]
@@ -115,15 +119,18 @@ public struct EndRequest: Sendable, Equatable {
             else { return nil }
             var request = EndRequest(process: root)
             request.isTree = true
-            // An app may ask about unsaved work: what it started must outlive that, as its helpers do.
-            request.bundlePath = root.path.flatMap(appBundle)
-            request.isApp = request.bundlePath != nil
+            request.isApp = apps.contains(pid)
+            request.leader.isApp = request.isApp
             // Parent pids are cached, so a stale one can lead round in a circle: each process is taken once.
             var seen: Set<pid_t> = [pid]
             var next = [pid]
             while !next.isEmpty {
                 let found = next.flatMap { children[$0] ?? [] }.filter { seen.insert($0.pid).inserted }
-                request.members += found.filter { $0.pid > 1 && $0.pid != ownPID }.map(EndTarget.init)
+                for p in found where p.pid > 1 && p.pid != ownPID {
+                    var target = EndTarget(p)
+                    target.isApp = apps.contains(p.pid)
+                    request.members.append(target)
+                }
                 next = found.map(\.pid)
             }
             return request
@@ -131,12 +138,13 @@ public struct EndRequest: Sendable, Equatable {
     }
 
     /// The request as Restart if launchd starts its leader again: only that process ends, and nothing else of its
-    /// group. `programs` are `RestartedAgents.programs`.
+    /// group or tree. `programs` are `RestartedAgents.programs`.
     public func restarting(ifIn programs: Set<String>, currentUID: uid_t = getuid()) -> EndRequest {
-        guard !isTree, leader.uid == currentUID, leader.ppid == 1, let path = leader.path, programs.contains(path)
+        guard leader.uid == currentUID, leader.ppid == 1, let path = leader.path, programs.contains(path)
         else { return self }
         var request = self
         request.members = []
+        request.isTree = false
         request.restarts = true
         return request
     }
