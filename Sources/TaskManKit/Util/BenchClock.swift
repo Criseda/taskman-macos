@@ -2,7 +2,7 @@
 import Darwin
 
 /// Times for the bench harness (P6, P7), in nanoseconds of `mach_continuous_time`: the clock signposts use, shared
-/// by every process, so times taken in the app and in `taskman-bench` can be subtracted (AGENTS.md "Benchmarks").
+/// by every process, so times taken in the app and in `taskman-bench` can be subtracted (docs/benchmarks.md).
 public enum BenchClock {
     public static func now() -> UInt64 { MachTime.nanos(fromTicks: mach_continuous_time()) }
 

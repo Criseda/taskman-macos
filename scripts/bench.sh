@@ -3,10 +3,10 @@
 #
 # scripts/bench.sh [ID...]   (`make bench` runs it with no IDs)
 #
-# Measures the budgets of SPEC.md §5 and writes bench.json (format in AGENTS.md). With no IDs it runs every
+# Measures the budgets of SPEC.md §5 and writes bench.json (format in docs/benchmarks.md). With no IDs it runs every
 # automated budget, P1–P7 and P10, in about 6 minutes, before each release (rule 2, AGENTS.md); P8 and P9 are
 # manual (docs/checks.md). P3 and P4 come from 3 launches of 60 s (6 when P3 lands near its budget): launches
-# differ far more than a longer window would fix (AGENTS.md "Benchmarks"). Exits non-zero if a budget is missed,
+# differ far more than a longer window would fix (docs/benchmarks.md). Exits non-zero if a budget is missed,
 # or if a budget is pending that may not be (ALLOWED_PENDING below).
 #
 # Every run is also kept as bench/history/<commit>.json (gitignored); a run of some budgets adds to the commit's
@@ -26,7 +26,7 @@
 #   pending      the app lacks what the budget measures; listed with the reason. SPEC.md §8: v1 cannot ship
 #                with any budget pending.
 #
-# How each budget is measured (AGENTS.md "Benchmarks"); MiB are 2^20 bytes, as footprint and Activity
+# How each budget is measured (docs/benchmarks.md); MiB are 2^20 bytes, as footprint and Activity
 # Monitor count them:
 #   P5   taskman-bench --json.
 #   P10  the Release app zipped with ditto, as the release zip is made.
@@ -78,7 +78,7 @@ fail() { log "bench: $*"; exit 2; }
 ids=()
 for arg; do
     case $arg in
-        --quick) fail "--quick is gone: every run is short now (AGENTS.md \"Benchmarks\")" ;;
+        --quick) fail "--quick is gone: every run is short now (docs/benchmarks.md)" ;;
         *) ids+=("$arg") ;;
     esac
 done

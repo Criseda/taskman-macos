@@ -22,7 +22,7 @@ concurrency:
 jobs:
   test-and-build:
     name: test-and-build
-    # The one Xcode used everywhere: here, in release.yml and on the maintainer's Mac (AGENTS.md "Releasing").
+    # The one Xcode used everywhere: here, in release.yml and on the maintainer's Mac (docs/releasing.md).
     runs-on: xcode-27
     timeout-minutes: 15
     env:

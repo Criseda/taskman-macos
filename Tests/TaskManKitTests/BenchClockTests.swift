@@ -6,7 +6,7 @@ import Testing
 @testable import TaskManKit
 
 /// P6 starts at `BenchClock.processStart()` and P7 subtracts times taken in two processes, so the clock must be
-/// right across processes and across sleep (AGENTS.md "Benchmarks").
+/// right across processes and across sleep (docs/benchmarks.md).
 @Suite("Bench clock")
 struct BenchClockTests {
     @Test("process start agrees with the kernel's wall-clock start time")
