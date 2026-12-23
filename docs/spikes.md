@@ -10,7 +10,7 @@ Spike code lives in `spikes/` and is not part of the app.
 |---|---|---|---|
 | 1 | Can we read processes of other users without privileges? | Not per process. **Yes per coalition.** | Decided: "—" per process, coalitions on Apps group rows (D1). |
 | 2 | Does one sampler pass fit P5 (< 5 ms)? | Back to back: **1.75 ms p50 / 2.8 ms p95**. At the real 1 Hz rhythm: **10.5 ms p50 / 11.1 ms p95**. | Decided: P5 on back-to-back passes (D2); 1 s cost goes to P3. |
-| 3 | Can the window-closed footprint fit P2 (< 30 MB)? | SwiftUI lifecycle 36 MB, AppKit + SwiftUI content 30 MB, **AppKit only 22–23 MB**. | AppKit shell not approved; hybrid SwiftUI lifecycle (D3). |
+| 3 | Can the window-closed footprint fit P2 (< 30 MB)? | SwiftUI lifecycle 36 MB, AppKit + SwiftUI content 30 MB, **AppKit only 22–23 MB**. | Decided: hybrid SwiftUI lifecycle, revised on 2026-12-20 to an AppKit shell (D3). |
 | 4 | Does Sparkle 2 update an ad-hoc signed app? | **Yes** (Sparkle 2.11.0). Tampered archive is refused. | Plan unchanged. |
 | 5 | Does `responsibility_get_pid_responsible_for_pid` work on macOS 26+? | **Yes**, for the user's own processes. | Decided: responsible PID → coalition → bundle path (D4). |
 | – | Can cores be labelled P/E reliably? | **Yes**, I/O Registry `cluster-type` matches `hw.perflevel*`. | Plan unchanged. |
@@ -117,8 +117,9 @@ Phase 1 must still check that `logical-cpu-id` is the index `host_processor_info
   On the Apps tab, group rows use coalition totals. A single-process row of another user shows its coalition's totals only while that coalition contains exactly that one process, re-checked every tick; otherwise it shows "—" (follow-up, same day). *(SPEC §2, §4.1, §4.2, §6 updated.)*
 - **Reference machine:** MacBook Pro 14-inch (Mac15,6, Nov 2023), M3 Pro with 5 P + 6 E cores, 14-core GPU, 18 GB. It is the machine these spikes ran on. *(SPEC §5 updated.)*
 - **D2 — P5:** measured on back-to-back passes; P3 covers the real 1 s rhythm. `make bench` enforces P5 that way; `make bench-1hz` shows the 1 s numbers. *(SPEC §5 updated.)*
-- **D3 — window shell: not approved.** Use the SwiftUI `App` lifecycle with `@NSApplicationDelegateAdaptor` (window control, hotkey, activation policy) and `NSTableView` through `NSViewRepresentable`.
+- **D3 — window shell: AppKit shell not approved on 2026-12-18, adopted on 2026-12-20.** The first decision: use the SwiftUI `App` lifecycle with `@NSApplicationDelegateAdaptor` (window control, hotkey, activation policy) and `NSTableView` through `NSViewRepresentable`.
   Switch to an AppKit `NSWindow` shell only with measured P6/P7 misses, or a concrete window-reuse problem, in that hybrid.
+  Revised by the maintainer on 2026-12-20 (ticket 6, PR #16): TaskMan is a plain AppKit application, and SwiftUI draws the sidebar and the pages inside its window. AGENTS.md ("App shell") describes the shell in use.
 - **D4 — grouping:** responsible PID → resource coalition → bundle path. Private symbols are in `Sources/TaskManKit/PrivateAPI.swift`.
   Before relying on coalitions: `CoalitionTests` (no root needed; matches `top`), plus a manual Activity Monitor check (docs/checks.md).
 
