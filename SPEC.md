@@ -51,6 +51,8 @@ The window follows Windows 11's Task Manager, whose sidebar, toolbar search and 
 - A row's menu has Show in Finder (Windows' "Open file location") besides the actions of §4.5. (M)
 - Several rows can be selected at once; the row's menu and §4.5's actions then apply to all of them. (M)
 - View → Update Speed: High (0.5 s), Normal (1 s, the default), Low (4 s) and Paused, which stops the sampler. The budgets in §5 are measured at Normal. The choice is kept after a relaunch. (T for the intervals, M for the menu)
+- Holding Ctrl keeps a list still, as in Windows: its rows, their order and their numbers stay as they are until Ctrl is released, and then catch up. Sampling and the graphs go on. Ctrl-click still opens the row's menu and Ctrl+Tab still changes page, and the list never stays still once TaskMan is no longer the active app (the maintainer's decision, 2026-12-23, issue #47). (T for when it holds, M for the list)
+- View → Refresh Now (⌘R, and F5 for Windows habits) takes one sample at once. While Paused, it shows that sample and stays Paused (the maintainer's decision, 2026-12-23, issue #47). (T for the sample, M for the keys)
 - Window → Always on Top keeps the window above other apps' windows, and is kept after a relaunch. (M)
 
 ### 4.1 Processes page (default view)
@@ -71,6 +73,7 @@ Every process, one row each (Windows' Details page).
 - Columns: Name, PID, Status, User, CPU %, Memory, Threads, Disk read/s, Disk write/s. Sortable. (M)
 - More columns, hidden until chosen in the header's menu (the sampler reads a column's data only while it is shown):
   - CPU time: the CPU time the process has used since it started, as in Windows' Details page. (T)
+  - Command line: the program and its arguments, as in Windows' Details page, for the user's own processes; "—" for those of other users. The tooltip shows all of it. Arguments can hold passwords, so TaskMan never saves them, and never shows the environment variables that macOS returns with them (the maintainer's decision, 2026-12-23, issue #48). (T)
   - Kind: "Apple silicon", or "Intel" for a process running under Rosetta. (T)
   - Publisher: the developer named in the executable's code signature, "Apple" for Apple's, or "Unsigned"; read once per executable. (T)
   - Preventing sleep: Yes while the process holds a power assertion that keeps the Mac or its display awake (IOKit's `IOPMCopyAssertionsByProcess`). (T)
@@ -201,6 +204,8 @@ Approved by the maintainer for v1.1 (2026-12-20), each with its own acceptance c
 - **Sample process:** a few seconds of a hung app's call stacks, as Activity Monitor's Sample Process does.
 - **Fewer details:** a compact window listing apps, with only End task, as Windows' "Fewer details".
 - **Menu-bar stats:** live figures in the menu-bar item, opt-in, with their own background budget (P1 stays as it is with them off).
+
+Ideas nobody has decided on yet are GitHub issues in the "Backlog" milestone. One moves into this file only when the maintainer approves it.
 
 ## Appendix A — Draft cask (`Casks/taskman.rb` in `Criseda/homebrew-tap`)
 
