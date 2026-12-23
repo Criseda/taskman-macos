@@ -27,10 +27,11 @@ struct PerformancePage: View {
             // The primary action is a double click, as in Windows.
             .contextMenu(forSelectionType: PerformanceResource.self) { _ in
                 Toggle("Summary View", isOn: Binding(get: { window.summaryView }, set: { _ in toggleSummary() }))
+                    .disabled(window.isFullScreen)
             } primaryAction: { _ in
                 toggleSummary()
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) { summaryButton }
+            .safeAreaInset(edge: .bottom, spacing: 0) { if !window.isFullScreen { summaryButton } }
             .frame(width: window.summaryView ? nil : Self.listWidth)
             if !window.summaryView {
                 Divider()

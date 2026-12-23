@@ -24,6 +24,8 @@ final class WindowModel {
     /// Summary View (SPEC 4.3): the window holds only the list of small graphs. Not kept after a relaunch.
     /// `MainWindowController` sets it, with the window's size.
     var summaryView = false
+    /// In full screen there is no Summary View. `MainWindowController` keeps this up to date.
+    var isFullScreen = false
     @ObservationIgnored var toggleSummaryView: () -> Void = {}
     /// Change Graph To → Logical Processors (SPEC 4.3), kept after a relaunch.
     var showsCores: Bool {

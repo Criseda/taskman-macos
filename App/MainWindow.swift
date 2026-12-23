@@ -65,6 +65,10 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
         if !window.setFrameUsingName("main") { window.center() }
         NotificationCenter.default.addObserver(
             self, selector: #selector(resized(_:)), name: NSWindow.didResizeNotification, object: window)
+        for name in [NSWindow.didEnterFullScreenNotification, NSWindow.didExitFullScreenNotification] {
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(fullScreenChanged(_:)), name: name, object: window)
+        }
         follow()
     }
 
@@ -73,6 +77,10 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
 
     @objc private func resized(_ note: Notification) {
         if let window { splitViewController.resized(to: window.frame.width) }
+    }
+
+    @objc private func fullScreenChanged(_ note: Notification) {
+        windowModel.isFullScreen = window?.styleMask.contains(.fullScreen) == true
     }
 
     /// Keeps the title, the search text and the window level in step with the model.
