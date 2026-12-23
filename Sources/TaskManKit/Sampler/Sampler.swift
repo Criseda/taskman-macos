@@ -18,6 +18,11 @@ public actor Sampler {
     private(set) var loop: Task<Void, Never>?
     /// Counts started streams, so a replaced stream's cleanup leaves the new one's state alone.
     private var generation = 0
+    /// The current stream, for `refresh`.
+    private var stream: AsyncStream<Snapshot>.Continuation?
+    /// When the loop takes its next snapshot; nil while a first one is on its way. `refresh` moves it.
+    private var nextTick: Duration?
+    private var refreshing = false
     /// True while the tick loop runs. For tests.
     private(set) var isSampling = false
 
@@ -84,10 +89,30 @@ public actor Sampler {
         loop?.cancel()
         let (stream, continuation) = AsyncStream.makeStream(of: Snapshot.self, bufferingPolicy: .bufferingNewest(1))
         generation += 1
+        self.stream = continuation
+        nextTick = nil
         let task = Task { [generation] in await run(continuation, generation: generation) }
         loop = task
         continuation.onTermination = { _ in task.cancel() }
         return stream
+    }
+
+    /// Takes a snapshot now, for the running stream (View → Refresh Now); the next one follows an interval later. Rates
+    /// over less than `warmUp` are not worth showing, so it waits until that long after the last snapshot. Does nothing
+    /// when a snapshot is due sooner anyway.
+    public func refresh() async {
+        guard !refreshing, let stream, let tick = nextTick, let last = previous?.timeNanos else { return }
+        let earliest = .nanoseconds(Int64(last)) + Self.warmUp
+        guard max(clock.now, earliest) < tick else { return }
+        if clock.now < earliest {
+            refreshing = true
+            defer { refreshing = false }
+            try? await clock.sleep(until: earliest, tolerance: nil)
+            // Another snapshot or stream came first, or the Mac slept.
+            guard previous?.timeNanos == last, clock.now < tick else { return }
+        }
+        stream.yield(snapshot())
+        nextTick = clock.now + interval
     }
 
     /// After a gap (window closed, Mac asleep): rates across it would average the gap, since CPU counters stop
@@ -114,6 +139,8 @@ public actor Sampler {
             continuation.finish()
             if self.generation == generation {
                 isSampling = false
+                stream = nil
+                nextTick = nil
                 previous = nil
             }
         }
@@ -122,14 +149,23 @@ public actor Sampler {
             var next = clock.now
             while true {
                 // Woke more than a tick late: the Mac slept, or the process was stalled.
-                if clock.now - next > interval { try await startFresh() }
+                if clock.now - next > interval {
+                    nextTick = nil
+                    try await startFresh()
+                }
                 continuation.yield(snapshot())
                 next += interval
                 // After sleep or a long stall, skip the missed ticks instead of running them back to back.
                 if next < clock.now { next = clock.now + interval }
-                // The tolerance lets macOS coalesce the wake-up with others; rates use the measured interval.
-                try await clock.sleep(until: next, tolerance: interval / 10)
-                try Task.checkCancellation()
+                nextTick = next
+                repeat {
+                    next = nextTick ?? next
+                    // The tolerance lets macOS coalesce the wake-up with others; rates use the measured interval.
+                    try await clock.sleep(until: next, tolerance: interval / 10)
+                    try Task.checkCancellation()
+                    // `refresh` took a snapshot meanwhile, and moved the next one.
+                } while clock.now < nextTick ?? next
+                next = nextTick ?? next
             }
         } catch {
             return  // cancelled

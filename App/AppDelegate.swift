@@ -114,6 +114,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             mainWindow?.addTaskItems()
             NSApp.mainMenu = menu.build()
             background.start()
+            windowModel.freeze.start()
             askAboutHotkey()
         }
     }

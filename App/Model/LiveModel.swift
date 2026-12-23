@@ -30,6 +30,8 @@ final class LiveModel {
     private(set) var visible = true
     /// True until a snapshot with everything the page shows arrives: Paused samples until then.
     @ObservationIgnored private var awaitingData = true
+    /// Refresh Now while Paused: the graphs take that sample too.
+    @ObservationIgnored private var refreshing = false
     /// What the visible page shows, so the sampler reads nothing else.
     @ObservationIgnored private var needs: SamplingNeeds
     /// The last change of settings sent to the sampler. Each waits for the one before, so they arrive in order;
@@ -101,6 +103,19 @@ final class LiveModel {
         update()
     }
 
+    /// View → Refresh Now (SPEC 4.0): one sample at once. While Paused, sampling runs until it has that one.
+    func refresh() {
+        guard visible else { return }
+        guard speed == .paused else {
+            let sampler = sampler
+            Task.detached { await sampler.refresh() }
+            return
+        }
+        refreshing = true
+        awaitingData = true
+        update()
+    }
+
     /// The window reports when it starts or stops being visible.
     func setVisible(_ visible: Bool) {
         if self.visible != visible { self.visible = visible }
@@ -144,10 +159,11 @@ final class LiveModel {
                         guard let self, !Task.isCancelled else { return false }
                         self.published = snapshot
                         // Paused holds the graphs still: a list opened meanwhile takes one sample of its own.
-                        if self.speed != .paused || self.history.points.isEmpty {
+                        if self.speed != .paused || self.refreshing || self.history.points.isEmpty {
                             self.history.append(snapshot, updateInterval: self.speed.interval ?? .seconds(1))
                         }
                         self.awaitingData = false
+                        self.refreshing = false
                         return self.speed != .paused
                     }
                     // After the hand-over, so at launch it comes after the window's first frame.

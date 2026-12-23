@@ -106,6 +106,12 @@ final class MainMenu: NSObject, NSMenuItemValidation {
             speeds.addItem(item)
         }
         menu.addItem(submenu(speeds))
+        menu.addItem(item("Refresh Now", #selector(refresh(_:)), "r"))
+        // Windows' key for it: an item of its own, as an item has one key.
+        let f5 = item("Refresh Now", #selector(refresh(_:)), String(UnicodeScalar(NSF5FunctionKey)!), [])
+        f5.isHidden = true
+        f5.allowsKeyEquivalentWhenHidden = true
+        menu.addItem(f5)
         menu.addItem(.separator())
         let graphs = NSMenu(title: "Change Graph To")
         for (title, cores) in [("Overall Utilisation", false), ("Logical Processors", true)] {
@@ -175,6 +181,12 @@ final class MainMenu: NSObject, NSMenuItemValidation {
         }
     }
 
+    /// Once for each press: a key held down would fill the graphs with samples.
+    @objc private func refresh(_ sender: Any?) {
+        if let event = NSApp.currentEvent, event.type == .keyDown, event.isARepeat { return }
+        model.refresh()
+    }
+
     @objc private func changeGraph(_ sender: NSMenuItem) {
         if let cores = sender.representedObject as? Bool { window.showsCores = cores }
     }
@@ -193,6 +205,8 @@ final class MainMenu: NSObject, NSMenuItemValidation {
             item.state = (item.representedObject as? String) == window.page.rawValue ? .on : .off
         case #selector(setSpeed(_:)):
             item.state = (item.representedObject as? String) == model.speed.rawValue ? .on : .off
+        case #selector(refresh(_:)):
+            return model.visible && window.page != .settings
         case #selector(changeGraph(_:)):
             item.state = (item.representedObject as? Bool) == window.showsCores ? .on : .off
             return window.page == .performance && window.shownResource(in: model.snapshot) == .cpu

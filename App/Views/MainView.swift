@@ -126,7 +126,8 @@ struct ProcessesPage: View {
 
     var body: some View {
         GroupTable(
-            snapshot: model.snapshot, apps: model.apps, query: window.query, endTasks: endTasks,
+            snapshot: model.snapshot, apps: model.apps, query: window.query, frozen: window.freeze.isOn,
+            endTasks: endTasks,
             goToDetails: { window.goToDetails($0) })
     }
 }
@@ -141,7 +142,7 @@ struct DetailsPage: View {
 
     var body: some View {
         ProcessTable(
-            snapshot: model.snapshot, mode: mode, query: window.query, endTasks: endTasks,
+            snapshot: model.snapshot, mode: mode, query: window.query, frozen: window.freeze.isOn, endTasks: endTasks,
             select: window.detailsSelection,
             selected: { window.detailsSelection = nil }, hiddenBySearch: { window.query = "" },
             threadsShown: threadsShown)

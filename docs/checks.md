@@ -34,6 +34,9 @@ Filled in as features land (Phases 1–5).
 | §4.1 | Sections in order (Apps, Background processes, macOS), sortable, members under expanded groups; search by name, PID or bundle ID | T | `GroupListTests` "sections in order …", "search keeps a group …", "sorting by name …" | pass, 2026-12-20 |
 | §4.0 | Heat map: share of the machine's total to tint level; header totals (CPU busy %, memory used %, disk MB/s) | T | `GroupListTests` "heat levels step up …", "header totals …" | pass, 2026-12-20 |
 | §4.0 | Update Speed intervals: High 0.5 s, Normal 1 s, Low 4 s, Paused stops the sampler; a new interval applies to the next ticks | T | `UpdateSpeedTests` | pass, 2026-12-20 |
+| §4.0 | When Ctrl holds the lists still: from the press to the release, never without TaskMan being active | T | `ListHoldTests` | pass, 2026-12-23, M3 Pro, macOS 27.3 |
+| §4.0 | Refresh Now takes one sample at once, and the next follows an interval later | T | `SamplerTests` "Refresh Now …" | pass, 2026-12-23, M3 Pro, macOS 27.3 |
+| §4.0 | Holding Ctrl and Refresh Now in the app | M | "Window and keys" 11 and 12 below | partly, 2026-12-23, driven from inside the app with a stand-in for the Ctrl key: both lists kept still while the graphs went on, and caught up; ⌘R and F5 at Low and Paused. With a real keyboard, Ctrl-click and Ctrl+Tab: not run yet |
 | §4.0 | Sidebar, page keys, search in the title bar, type-select, ←/→, row menu, Update Speed, Always on Top | M | "Window and keys" below | partly: the menu items and their keys (⌘1–⌘4, ⌃⇥, ⌃⇧⇥, ⌃⌘S, ⌥⌘T, ⌘F) were checked from inside the app, 2026-12-20; the rest passed 2026-12-21 (the maintainer), except VoiceOver, not confirmed yet |
 | §4.0, §4.1 | The Processes page on screen: sections, icons, heat map, header totals, expanding, Go to Details, Resource Values | M | "Processes page" below | pass, 2026-12-21, M3 Pro, macOS 27.3 (the maintainer) |
 | §4.5 | End task sends SIGTERM and Force end SIGKILL; a process that ignores SIGTERM is reported as still running | T | `TaskEnderTests` "End task sends SIGTERM …", "a process that ignores SIGTERM …" | pass, 2026-12-21, M3 Pro, macOS 27.3 |
@@ -123,6 +126,8 @@ The window is marked non-restorable, which keeps AppKit's focus-loss snapshot ou
 8. Window → Always on Top: the window stays above other apps' windows; quit and relaunch: still on.
 9. File → Close (⌘W) closes the window, and quits unless the hotkey is on. The menus carry check marks for the current page, Update Speed, Show Processes as Tree (Details only) and Always on Top.
 10. VoiceOver (⌘F5): on the Processes page it reads the headers with their totals ("CPU, 12 %"), a group as "Safari (14)" with its level and whether it is expanded, and each cell's value; on the Details page each cell. Turn VoiceOver off with ⌘F5.
+11. Hold Ctrl on Processes, then on Details: rows, order, numbers and header totals keep still, and catch up on release. Meanwhile Ctrl-click opens the row's menu, Ctrl+Tab goes to the next page, which shows its data, and a search still filters. Open TaskMan with Ctrl+Shift+Esc: the list is up to date, also while Ctrl is still down. Hold Ctrl and switch to another app: the list goes on. On Performance the graphs never stop, and have no gap afterwards.
+12. At Low, View → Refresh Now (⌘R, or F5, with fn where the keys control the Mac) changes the numbers at once. While Paused it does too, once, and Paused stays ticked. Holding the key down refreshes once.
 
 ### Processes page (§4.1)
 
