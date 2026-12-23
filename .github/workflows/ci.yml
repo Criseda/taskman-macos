@@ -24,6 +24,7 @@ jobs:
     name: test-and-build
     # The one Xcode used everywhere: here, in release.yml and on the maintainer's Mac (AGENTS.md "Releasing").
     runs-on: xcode-27
+    timeout-minutes: 15
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
     steps:
@@ -39,7 +40,7 @@ jobs:
         run: make lint
 
       - name: Run TaskManKit tests
-        run: make test
+        run: scripts/ci-test.sh
 
       - name: Build the app (Debug and Release)
         run: |
@@ -56,9 +57,10 @@ jobs:
   test-macos-26:
     name: test-macos-26
     runs-on: macos-26
+    timeout-minutes: 15
     steps:
       - name: Check out the repo
         uses: actions/checkout@v7
 
       - name: Run TaskManKit tests
-        run: make test
+        run: scripts/ci-test.sh

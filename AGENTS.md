@@ -45,6 +45,7 @@ taskman-macos/
 ├── Tests/TaskManKitTests/      # unit tests + Fixtures/ (process-tree JSON)
 ├── scripts/
 │   ├── bench.sh                # runs every automated budget (P1–P7, P10), writes bench.json
+│   ├── ci-test.sh              # CI's `make test`: prints the threads of a test run that hangs
 │   └── release.sh              # archive, ad-hoc sign, zip, notes (the appcast comes with ticket 11)
 ├── spikes/                     # Phase 0 experiments; not built or shipped
 └── docs/
