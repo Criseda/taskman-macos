@@ -31,18 +31,22 @@ extension Process {
     }
 }
 
-/// Runs a program to the end and returns its standard output.
+/// Runs a program to the end and returns its standard output. The output goes to a file, not a pipe: reading a pipe
+/// waits for as long as the program, or one it started, keeps it open.
 func run(_ path: String, _ arguments: [String]) throws -> String {
+    let file = FileManager.default.temporaryDirectory.appending(path: "taskman-test-\(UUID().uuidString)")
+    try Data().write(to: file)
+    defer { try? FileManager.default.removeItem(at: file) }
+    let output = try FileHandle(forWritingTo: file)
+    defer { try? output.close() }
     let p = Process()
     p.executableURL = URL(fileURLWithPath: path)
     p.arguments = arguments
-    let pipe = Pipe()
-    p.standardOutput = pipe
+    p.standardOutput = output
     p.standardError = FileHandle.nullDevice
     try p.run()
-    let data = pipe.fileHandleForReading.readDataToEndOfFile()
     try p.waitForExit()
-    return String(decoding: data, as: UTF8.self)
+    return String(decoding: try Data(contentsOf: file), as: UTF8.self)
 }
 
 /// True on GitHub's shared runners, which are too noisy for comparisons with `top` and have no physical disks.

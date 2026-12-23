@@ -11,6 +11,14 @@ swift build --build-tests || exit 1
 make test &
 tests=$!
 
+# A process and everything it started, parents first.
+tree() {
+    echo "$1"
+    for child in $(pgrep -P "$1"); do
+        tree "$child"
+    done
+}
+
 (
     left=${HANG_AFTER:-300}
     while [ "$left" -gt 0 ]; do
@@ -19,11 +27,15 @@ tests=$!
         left=$((left - 1))
     done
     echo "The tests are still running after ${HANG_AFTER:-300} s. Their threads:"
-    for pid in $(pgrep -f 'swiftpm-testing|TaskManPackageTests'); do
-        ps -o pid=,command= -p "$pid"
-        sample "$pid" 3 -mayDie -file /dev/stdout
-        pkill -9 -P "$pid" # its children, which would outlive it
-        kill -9 "$pid"
+    # Whatever stands still, make, SwiftPM, the tests or a program they started: all of them are shown.
+    pids=$(tree "$tests")
+    for pid in $pids; do
+        ps -o pid=,ppid=,command= -p "$pid"
+        sample "$pid" 1 -mayDie -file /dev/stdout
+    done
+    # Parents first, so that no test goes on when a program it waits for dies.
+    for pid in $pids; do
+        kill -9 "$pid" 2>/dev/null
     done
 ) &
 watchdog=$!

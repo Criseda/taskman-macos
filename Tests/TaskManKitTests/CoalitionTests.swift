@@ -71,16 +71,9 @@ struct CoalitionTests {
 
     /// pid → MEM from one `top` sample. `top` is setuid root, so it sees every process.
     private func topMemory() throws -> [pid_t: UInt64] {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/top")
-        process.arguments = ["-l", "1", "-stats", "pid,mem"]
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        try process.run()
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        try process.waitForExit()
+        let output = try run("/usr/bin/top", ["-l", "1", "-stats", "pid,mem"])
         var out: [pid_t: UInt64] = [:]
-        for line in String(decoding: data, as: UTF8.self).split(separator: "\n") {
+        for line in output.split(separator: "\n") {
             let f = line.split(separator: " ", omittingEmptySubsequences: true)
             guard f.count == 2, let pid = pid_t(f[0]), let bytes = Self.parseTopSize(f[1]) else { continue }
             out[pid] = bytes
