@@ -22,6 +22,9 @@ public struct ListHold: Sendable, Equatable {
         self.controlDown = controlDown
     }
 
+    /// The window was opened again, as by Ctrl+Shift+Esc while it was minimised: the Ctrl that did it does not hold.
+    public mutating func windowShown() { isOn = false }
+
     public mutating func deactivated() {
         active = false
         isOn = false

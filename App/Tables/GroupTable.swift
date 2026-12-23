@@ -13,8 +13,8 @@ struct GroupTable: NSViewRepresentable {
     /// processes under "Background processes" for a moment.
     let apps: [RunningApp]?
     let query: String
-    /// The user holds Ctrl.
-    let frozen: Bool
+    /// While the user holds Ctrl (`TaskOutlineCoordinator.keeps`).
+    let keepFrom: UInt64?
     let endTasks: EndTasks
     let goToDetails: (pid_t) -> Void
 
@@ -39,7 +39,7 @@ struct GroupTable: NSViewRepresentable {
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         context.coordinator.goToDetails = goToDetails
-        context.coordinator.update(snapshot: snapshot, apps: apps, query: query, frozen: frozen)
+        context.coordinator.update(snapshot: snapshot, apps: apps, query: query, keepFrom: keepFrom)
     }
 }
 
@@ -89,8 +89,8 @@ final class GroupTableCoordinator: TaskOutlineCoordinator<GroupRowID, GroupColum
     static let memoryPercentKey = "processes.memoryAsPercent"
     static let diskPercentKey = "processes.diskAsPercent"
 
-    func update(snapshot newSnapshot: Snapshot?, apps newApps: [RunningApp]?, query: String, frozen: Bool) {
-        let keeps = keepsData(frozen)
+    func update(snapshot newSnapshot: Snapshot?, apps newApps: [RunningApp]?, query: String, keepFrom: UInt64?) {
+        let keeps = keeps(self.snapshot, from: keepFrom)
         let snapshot = keeps ? self.snapshot : newSnapshot
         let apps = keeps ? self.apps : newApps
         guard snapshot?.timeNanos != self.snapshot?.timeNanos || apps != self.apps || query != self.query else {

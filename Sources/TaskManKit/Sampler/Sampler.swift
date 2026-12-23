@@ -112,7 +112,8 @@ public actor Sampler {
             guard previous?.timeNanos == last, clock.now < tick else { return }
         }
         stream.yield(snapshot())
-        nextTick = clock.now + interval
+        // Never sooner than the loop wakes: it still sleeps the old interval out after a change from Low to a faster one.
+        nextTick = max(tick, clock.now + interval)
     }
 
     /// After a gap (window closed, Mac asleep): rates across it would average the gap, since CPU counters stop
@@ -210,6 +211,8 @@ public struct SamplingNeeds: Sendable, Equatable {
 
     /// Every process number: the default, and what budget P5 measures.
     public static let everything = SamplingNeeds(processes: true, threadCounts: true, coalitions: .all)
+    /// What any page shows, for a sample that all of them keep (Refresh Now while Paused).
+    public static let allPages = SamplingNeeds(processes: true, threadCounts: true, coalitions: .all, devices: true)
     /// Only the system numbers.
     public static let systemOnly = SamplingNeeds(processes: false, threadCounts: false, coalitions: .none)
     /// For the Performance page.

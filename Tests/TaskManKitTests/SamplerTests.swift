@@ -125,6 +125,25 @@ struct SamplerTests {
         #expect(try await clock.untilSleeping() == .seconds(1))
     }
 
+    @Test(
+        "Refresh Now after a change to a faster speed: the loop's next tick is still on time", .timeLimit(.minutes(1)))
+    func refreshAfterFasterSpeed() async throws {
+        let clock = ManualClock()
+        let sampler = Sampler(interval: .seconds(4), clock: clock)
+        var snapshots = await sampler.snapshots().makeAsyncIterator()
+        try await clock.wakeNext()
+        _ = await snapshots.next()
+        _ = try await clock.untilSleeping()
+        await sampler.setInterval(.milliseconds(500))
+        clock.advance(by: .milliseconds(500))
+        await sampler.refresh()
+        #expect(await snapshots.next()?.intervalNanos == 500_000_000)
+        #expect(try await clock.wakeNext() == .milliseconds(3500))
+        // Not a new baseline, as after a stall.
+        #expect(await snapshots.next()?.intervalNanos == 3_500_000_000)
+        #expect(try await clock.untilSleeping() == .milliseconds(500))
+    }
+
     @Test("Refresh Now right after a snapshot waits until its rates mean something", .timeLimit(.minutes(1)))
     func refreshTooSoon() async throws {
         let clock = ManualClock()

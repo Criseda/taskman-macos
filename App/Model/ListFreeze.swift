@@ -34,6 +34,9 @@ final class ListFreeze {
         observe(NSMenu.didEndTrackingNotification) { $0.controlChanged(down: $1) }
     }
 
+    /// The window was opened again.
+    func windowShown() { change { $0.windowShown() } }
+
     private func observe(_ name: Notification.Name, _ update: @escaping @MainActor (inout ListHold, Bool) -> Void) {
         NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {

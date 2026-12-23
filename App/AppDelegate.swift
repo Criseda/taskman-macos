@@ -70,6 +70,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// From the hotkey, the menu-bar item, or opening TaskMan again while it runs: the window in front of every app.
     private func showMainWindow() {
+        windowModel.freeze.windowShown()
         // Sampling starts now, not when macOS reports the window visible.
         model.setVisible(true)
         let controller = makeMainWindow()

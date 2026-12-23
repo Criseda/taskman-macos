@@ -30,6 +30,9 @@ final class LiveModel {
     private(set) var visible = true
     /// True until a snapshot with everything the page shows arrives: Paused samples until then.
     @ObservationIgnored private var awaitingData = true
+    /// When the first snapshot with everything the page shows was taken; `.max` until it arrives. While the user holds
+    /// Ctrl a list keeps the snapshot it has only from here on: before, it may lack thread counts.
+    @ObservationIgnored private(set) var completeSince: UInt64 = .max
     /// Refresh Now while Paused: the graphs take that sample too.
     @ObservationIgnored private var refreshing = false
     /// What the visible page shows, so the sampler reads nothing else.
@@ -88,6 +91,7 @@ final class LiveModel {
         }
         stop()
         awaitingData = true
+        completeSince = .max
         if gainsProcesses {
             published = nil
             latest.value.withLock { $0 = nil }
@@ -103,7 +107,8 @@ final class LiveModel {
         update()
     }
 
-    /// View → Refresh Now (SPEC 4.0): one sample at once. While Paused, sampling runs until it has that one.
+    /// View → Refresh Now (SPEC 4.0): one sample at once. While Paused, sampling runs until it has that one, and it is read
+    /// for every page: Paused shows the same moment on all of them (`show`).
     func refresh() {
         guard visible else { return }
         guard speed == .paused else {
@@ -111,8 +116,10 @@ final class LiveModel {
             Task.detached { await sampler.refresh() }
             return
         }
+        stop()
         refreshing = true
         awaitingData = true
+        configureSampler { await $0.setNeeds(.allPages) }
         update()
     }
 
@@ -163,7 +170,12 @@ final class LiveModel {
                             self.history.append(snapshot, updateInterval: self.speed.interval ?? .seconds(1))
                         }
                         self.awaitingData = false
-                        self.refreshing = false
+                        if self.completeSince == .max { self.completeSince = snapshot.timeNanos }
+                        if self.refreshing {
+                            self.refreshing = false
+                            let needs = self.needs
+                            self.configureSampler { await $0.setNeeds(needs) }
+                        }
                         return self.speed != .paused
                     }
                     // After the hand-over, so at launch it comes after the window's first frame.
