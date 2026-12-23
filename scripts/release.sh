@@ -7,7 +7,7 @@
 #
 # X.Y.Z must be the version the app reports (MARKETING_VERSION in the Xcode project) and have a "## X.Y.Z"
 # section in CHANGELOG.md, which becomes the notes. Publishes nothing: .github/workflows/release.yml does that
-# when the tag vX.Y.Z is pushed (AGENTS.md "Releasing").
+# when the tag vX.Y.Z is pushed (docs/releasing.md).
 #
 # The app is archived, not just built: a plain build carries the get-task-allow entitlement, which lets any
 # process of the user attach to TaskMan, and keeps its symbols, which double the binary.

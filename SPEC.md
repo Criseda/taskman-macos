@@ -31,7 +31,7 @@ Licence: GPL-3.0-only. Repo: `Criseda/taskman-macos`. Bundle ID: `io.github.cris
 |---|---|
 | Minimum OS | macOS 26 Tahoe |
 | Architecture | arm64 (Apple Silicon) only |
-| Language/UI | Swift 6 (strict concurrency), SwiftUI shell, AppKit `NSTableView` for process lists |
+| Language/UI | Swift 6 (strict concurrency), AppKit shell, SwiftUI pages, AppKit `NSOutlineView` for process lists |
 | Signing | Ad-hoc (`CODE_SIGN_IDENTITY=-`); not notarised in v1 |
 | Distribution | GitHub Releases zip, plus the `taskman` cask in `Criseda/homebrew-tap` |
 | Updates | Sparkle 2 (EdDSA-signed appcast); Homebrew installs defer to `brew upgrade` |
@@ -147,7 +147,7 @@ P5 is measured on back-to-back passes (warm caches); the cost of the app's real 
 | P3 | Window open, 1 s sampling: CPU | < 2.5 %, median of 3 launches, each averaged over 60 s (6 launches near the budget) | CPU time used (`proc_pid_rusage`) |
 | P4 | Window open: memory footprint | < 80 MB, median of P3's launches, read after each one's 60 s | `footprint` |
 | P5 | One sampler pass (all processes + system) | < 5 ms p95 | `taskman-bench` (signposts) |
-| P6 | Launch to first data rendered | < 400 ms | signpost `launch` → `firstRender` |
+| P6 | Launch to first data rendered | < 400 ms | signpost `launch` → `firstData` |
 | P7 | Hotkey to window visible | < 100 ms | signpost `hotkey` → `windowVisible` |
 | P8 | Scrolling 1,000 rows during live updates | no frame > 16 ms | Instruments, Hitches template (manual) |
 | P9 | Memory growth over 24 h with the window open | < 2 MB | `footprint` at start and end (manual soak) |

@@ -3,7 +3,7 @@ import AppKit
 import TaskManKit
 import os
 
-/// Bench mode, for `scripts/bench.sh` (AGENTS.md "Benchmarks"). With `TASKMAN_BENCH=1` the app writes signposts
+/// Bench mode, for `scripts/bench.sh` (docs/benchmarks.md). With `TASKMAN_BENCH=1` the app writes signposts
 /// as JSON lines to stdout, `{"signpost":"<name>","t":<ns>,"pid":<pid>}` with `t` on `BenchClock`, and closes its
 /// window on SIGUSR1, so the script can measure the window-closed budgets. Without it: no output, no handler.
 ///

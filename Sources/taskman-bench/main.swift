@@ -167,7 +167,7 @@ if args.first == "cputime" {
     guard status == 0 else { exit(1) }
     var timebase = mach_timebase_info_data_t()
     mach_timebase_info(&timebase)
-    // Mach ticks on Apple Silicon (AGENTS.md "CPU time units").
+    // Mach ticks on Apple Silicon (docs/system-apis.md "CPU time units").
     let ticks = usage.ri_user_time + usage.ri_system_time
     let cpu =
         ticks / UInt64(timebase.denom) * UInt64(timebase.numer)
@@ -251,7 +251,7 @@ let result = runBlocking(priority: priority) { await measure() }
 let cold = result.cold, timings = result.timings, last = result.last
 let p95 = timings[Int(Double(timings.count - 1) * 0.95)]
 
-/// The Mac model identifier, e.g. "Mac15,6"; bench.json's "machine" field (AGENTS.md).
+/// The Mac model identifier, e.g. "Mac15,6"; bench.json's "machine" field (docs/benchmarks.md).
 func machineModel() -> String {
     var size = 0
     guard sysctlbyname("hw.model", nil, &size, nil, 0) == 0, size > 0 else { return "unknown" }

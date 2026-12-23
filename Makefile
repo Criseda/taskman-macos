@@ -39,7 +39,7 @@ bench-1hz:
 	.build/release/taskman-bench --needs=processes-no-threads 30 1000
 	.build/release/taskman-bench --needs=system 30 1000
 
-## The release zip, its symbols and notes in dist/ (AGENTS.md "Releasing"): make release VERSION=0.1.0
+## The release zip, its symbols and notes in dist/ (docs/releasing.md): make release VERSION=0.1.0
 release:
 	scripts/release.sh "$(VERSION)"
 

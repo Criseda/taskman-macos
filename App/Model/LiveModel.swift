@@ -13,8 +13,8 @@ import TaskManKit
 @Observable
 final class LiveModel {
     private var published: Snapshot?
-    /// The apps that get their own group on the Processes page (`activationPolicy == .regular`, as AGENTS.md
-    /// "App grouping" says). Nil until the first read, which runs off the main thread while the sampler takes its
+    /// The apps that get their own group on the Processes page (`activationPolicy == .regular`, as
+    /// docs/system-apis.md "App grouping" says). Nil until the first read, which runs off the main thread while the sampler takes its
     /// first pass: on the main thread it took 6–9 ms of the first frame (budget P6).
     private(set) var apps: [RunningApp]?
     /// The Performance page's last 60 s. Kept on every page, so its graphs are full when it opens.

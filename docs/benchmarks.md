@@ -1,0 +1,50 @@
+# Benchmarks
+
+How `scripts/bench.sh` measures each budget of SPEC.md §5, and the format of its result. When to run them is rule 2 of
+AGENTS.md.
+
+Besides `scripts/bench.sh` (AGENTS.md "Commands"):
+
+- `swift run -c release taskman-bench --json` runs P5 alone;
+- `make bench-1hz` shows P5 at the app's real rhythm of one pass a second, for information only: P3 budgets that cost.
+
+## How each budget is measured
+
+- **P5:** `taskman-bench` runs 200 sampler passes back to back after 20 warm-up passes (SPEC §5) and reports p50/p95 using signpost intervals.
+  A pass reads every process and every coalition total. `make bench-1hz` runs passes once a second, for information only; P3 budgets that cost.
+  Each timed pass is a signpost interval (`samplerPass`, category `bench`), visible in Instruments. `--json` prints the result as a `bench.json` result object.
+- **P1–P4:** `scripts/bench.sh` launches the release build through Launch Services (`open`) with `TASKMAN_BENCH=1` and waits 10 s. P3's CPU is the CPU time the app used over 60 s divided by the time elapsed, read twice with `taskman-bench cputime <pid>` (`proc_pid_rusage`): exact, where `top`'s 1 s samples round and drift against the app's 1 s tick (12.61 % against `top`'s 12.46 % on one process over 20 s). P1 still averages `top -l 62 -s 1` with the first two samples dropped (SPEC §5).
+  P3 and P4 come from 3 launches, after one untimed launch unless P6 ran: P3 over each launch's first 60 s, P4 right after as the median of 5 `phys_footprint` readings from `footprint <pid>`, 2 s apart; each budget's value is the median of the launches. Several launches, not a longer window: on 2026-12-19 a 60 s average moved by about 0.04–0.08 points within a run, against about 0.23 points between launches of one build, so one 5-minute launch was less certain than three 60 s ones. Memory was flat from 60 s to 300 s; growth is P9's.
+  P1, P2 and P7 run in the last launch: P2 is read 70 s after the window closed, whether or not P1 runs.
+  The app marks its window non-restorable (`AppDelegate`): otherwise AppKit snapshots the window whenever the app loses focus, and the freed 8.5 MiB buffer stays in the footprint, so P4 read about 20 or 29 MiB depending on whether anything took focus during the run.
+  Then it sends SIGUSR1, on which the app in bench mode closes its window, and repeats for the background numbers (P1, P2). In bench mode the hotkey is on, whatever the saved choice, so the app stays.
+  The script checks that the PID it measures is this build's TaskMan.
+- **P6, P7:** with `TASKMAN_BENCH=1` the app writes signposts as JSON lines to stdout (`App/BenchMode.swift`), and the script collects them.
+  P6 runs over 5 launches, after one untimed launch, from `launch` (the process's creation, from the kernel) to `firstData` (the first frame that shows a snapshot, committed and on screen): median, with the max alongside. `firstFrame` (the window's first frame) is recorded too.
+  The app calls `BenchMode.dataRendered()` when the first snapshot is drawn, and `BenchMode.rendersData` is true; in bench mode the app stops if the call is made without the flag.
+  If P6 misses, first try showing the window immediately and filling it from the first sampler pass, and other speed-ups that leave the design as it is; then report the numbers and propose a budget (the maintainer's instruction, and the design rule in AGENTS.md's workflow rule 4).
+  For P7, `taskman-bench post-hotkey` posts the Ctrl+Shift+Esc key event from a separate process and prints the post time; the script reports the median of 5, with the max alongside. P7 runs from that post time to the app's `windowVisible` signpost, with both times on the same clock (`mach_continuous_time`, which signposts use).
+  Posting key events needs Accessibility permission for Terminal, granted on the dev machine only. Without it P7 counts as missed, so `make bench` fails. TaskMan itself never needs or asks for Accessibility permission.
+- **P8, P9:** manual. Record results in `docs/checks.md`.
+- Run benchmarks on the reference machine (SPEC §5) on mains power, with no other heavy apps open. CI checks correctness (tests, fixtures) and P10, which does not depend on the machine; the other budgets are too noisy on shared runners.
+
+## The result: `bench.json`
+
+`bench.json` format (keep it stable, CI and humans read it). `machine` is filled in automatically from `sysctl hw.model`:
+
+```json
+{ "machine": "Mac15,6", "os": "26.x", "osBuild": "25A354", "xcode": "Xcode 26.0 Build version 17A324",
+  "commit": "abc123", "tree": "<tree hash>", "mode": "launches", "time": 1766100000,
+  "results": [ { "id": "P5", "value": 3.1, "unit": "ms", "budget": 5.0, "pass": true },
+               { "id": "P7", "value": 42.0, "unit": "ms", "budget": 100, "pass": true, "max": 51.3 } ],
+  "pending": [ { "id": "P1", "reason": "…" } ] }
+```
+
+- `commit` ends in `-dirty` when the tree has uncommitted changes; `tree` is then empty. Memory and zip sizes are in MiB (2^20 bytes), labelled `MiB`.
+- `mode` names the measurement method, `launches` since 2026-12-19; history compares only results of the same method (the earlier `full` and `quick` runs averaged `top` over 5 minutes and 60 s). Each run is also kept as `bench/history/<commit>.json` (gitignored); a run of some budgets adds to the commit's file.
+- P6 and P7 give the median as `value` and the slowest of the 5 runs as `max`. P6 also records both of its possible ends, `firstFrame` and `firstData`, each as `{median, max}`; `firstData` is null while the app renders no data.
+- P3 and P4 give the median of their launches as `value`, with `min`, `max` and `runs` (each launch's value, in order). P2 gives the median of 5 `phys_footprint` readings, 2 s apart, with their spread as `min` and `max`.
+- `"pass": null` with `"baseline": true` and a `reason`: P3, P4 and P6 of a build that renders no data (`BenchMode.rendersData` is false). Recorded, not judged; a baseline over its budget is still a miss. The app renders data, so all three are judged.
+- `pending` lists budgets the app cannot be measured on yet, with the reason, and is left out when empty. Only the budgets in `ALLOWED_PENDING` (`scripts/bench.sh`; empty since ticket 10) may be pending. Any other pending budget fails the run, and so does a listed budget that gets measured. SPEC §8: v1 cannot ship with any budget pending.
+
+A measurement that ran but found no value (for example, no window appeared) is a result with `"value": null, "pass": false` and a `reason`.

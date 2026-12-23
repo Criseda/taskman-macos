@@ -14,7 +14,7 @@ struct LoadTests {
     /// depend on the two intervals lining up to the millisecond.
     /// Skipped on GitHub Actions: on a shared runner the busy child does not get a steady core, so our interval
     /// and top's see different loads (93 % vs 98 % on 2026-12-18). Accuracy budgets are measured on the reference
-    /// machine (AGENTS.md, "Benchmarks").
+    /// machine (docs/benchmarks.md).
     @Test(
         "A2: CPU % matches top within ±2 points", .tags(.liveSystem),
         .disabled(if: ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] != nil, "needs a steady machine"))

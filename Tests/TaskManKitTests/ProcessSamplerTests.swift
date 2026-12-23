@@ -65,7 +65,7 @@ struct ProcessSamplerTests {
         #expect(delta < 5_000_000_000)
     }
 
-    /// The sampler reads `RUSAGE_INFO_V2` (AGENTS.md "System API notes"). This fails, to compile or to pass, if a
+    /// The sampler reads `RUSAGE_INFO_V2` (docs/system-apis.md). This fails, to compile or to pass, if a
     /// field it uses is missing from V2 or reports something other than the newest version does.
     @Test("rusage V2 has every field the sampler uses, with the values V6 reports")
     func rusageV2Fields() throws {
