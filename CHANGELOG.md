@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Startup apps** page: the programs apps have installed for macOS to start by itself, with their publisher, when they run
+  and where they are. It is ⌘3, so Details is now ⌘4.
 - **End Process Tree**, in a row's menu on the Details page: ends a process and everything it started, after asking.
 - **Restart** in place of End Task and Force End for Finder, the Dock and the other macOS processes that start again by themselves.
 - **Run New Task** (⌘N, and in the toolbar) opens an app, file or folder by name or path.

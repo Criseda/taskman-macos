@@ -65,4 +65,6 @@ Measured on the reference machine (SPEC.md §5). `docs/spikes.md` has the first 
 - **Space-saving malloc:** `Info.plist` sets `MallocSpaceEfficient=1` through `LSEnvironment`. Three alternating launches a side (2026-12-22, macOS 27.3): 31.2–31.6 MiB against 42.5 MiB with the window closed, 1.79–1.90 % CPU against 1.62–1.70 %, launch and hotkey times within their spread.
   Apple does not document the variable, and only launches through Launch Services get it: an executable started directly from a shell uses more memory.
 - **Startup list:** read plists from the three launchd folders with `PropertyListSerialization`. Don't shell out to `launchctl` or `sfltool` (slow, and some need admin).
+  A plist without a label or a program starts nothing (Google's updater leaves empty ones) and is left out. `ProgramArguments` can hold secrets: only the first, the program, is kept.
+- **Publisher:** from the code signature, with Security, and only if it meets `anchor apple generic`: anyone can make a certificate that names Microsoft. Skipping the check of the program's own bytes keeps it to 5–70 ms a program, 370 ms for the slowest (2026-12-23, macOS 27.3), so it runs in the background.
 - **Homebrew detection:** check whether `/opt/homebrew/Caskroom/taskman` exists.

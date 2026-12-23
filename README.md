@@ -113,7 +113,6 @@ TaskMan is an early preview.
 
 | Missing today | Planned for |
 |---|---|
-| Startup apps page | v1 |
 | GPU and Network columns | v1, if macOS allows it without admin rights |
 | Updates from inside the app | v1 |
 | Per-process numbers for root and system processes | v1.1: macOS only gives them to a privileged helper |

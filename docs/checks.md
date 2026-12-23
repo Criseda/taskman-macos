@@ -39,6 +39,8 @@ Filled in as features land (Phases 1–5).
 | §4.0 | Holding Ctrl and Refresh Now in the app | M | "Window and keys" 11 and 12 below | partly, 2026-12-23, driven from inside the app with a stand-in for the Ctrl key: both lists kept still while the graphs went on, and caught up; ⌘R and F5 at Low and Paused. With a real keyboard, Ctrl-click and Ctrl+Tab: not run yet; 2026-12-24: holding the real key passed (the maintainer), and the line under the title at three window widths, from inside the app |
 | §4.0 | Sidebar, page keys, search in the title bar, type-select, ←/→, row menu, Update Speed, Always on Top | M | "Window and keys" below | partly: the menu items and their keys (⌘1–⌘4, ⌃⇥, ⌃⇧⇥, ⌃⌘S, ⌥⌘T, ⌘F) were checked from inside the app, 2026-12-20; the rest passed 2026-12-21 (the maintainer), except VoiceOver, not confirmed yet |
 | §4.0, §4.1 | The Processes page on screen: sections, icons, heat map, header totals, expanding, Go to Details, Resource Values | M | "Processes page" below | pass, 2026-12-21, M3 Pro, macOS 27.3 (the maintainer) |
+| §4.4 | The three folders' plists: name, publisher, status, scope and program; search and sorting | T | `StartupTests` | pass, 2026-12-23, M3 Pro, macOS 27.3 |
+| §4.4 | The Startup apps page on screen, Open in System Settings, revealing plists | M | "Startup apps page" below | partly, 2026-12-23, driven from inside the app: step 1 and the search passed, in light, dark and the smallest window; steps 2 to 4 not run yet |
 | §4.5 | End task sends SIGTERM and Force end SIGKILL; a process that ignores SIGTERM is reported as still running | T | `TaskEnderTests` "End task sends SIGTERM …", "a process that ignores SIGTERM …" | pass, 2026-12-21, M3 Pro, macOS 27.3 |
 | §4.5 | Nothing is ended unless the pid still has the start time the list showed; the message says it has already exited | T | `TaskEnderTests` "a reused pid is refused …", "a process that exited after the list was drawn …", "an app whose pid was reused …", "a member whose pid was reused …" | pass, 2026-12-21, M3 Pro, macOS 27.3 |
 | §4.5 | Ending an app ends its group, and only once the app has quit; never `kernel_task`, `launchd` or TaskMan as part of a group | T | `TaskEnderTests` "fixtures: ending an app covers exactly its group", "a group's request …", "an app is asked to quit first …", "an app that does not quit …" | pass, 2026-12-21, M3 Pro, macOS 27.3 |
@@ -116,8 +118,8 @@ The window is marked non-restorable, which keeps AppKit's focus-loss snapshot ou
 
 `make run`, then:
 
-1. The window opens on Processes. The sidebar lists Processes, Performance and Details, in that order (Startup apps joins them with ticket 9), and Settings at the bottom, a page like the others (⌘, shows it too); the search field is in the middle of the toolbar, level with the window's buttons. The window opens at 960×640 the first time. The list, not the search field, has the keyboard focus.
-2. ⌘1 to ⌘3 show each page; Ctrl+Tab goes to the next page and Ctrl+Shift+Tab to the previous one, wrapping around.
+1. The window opens on Processes. The sidebar lists Processes, Performance, Startup apps and Details, in that order, and Settings at the bottom, a page like the others (⌘, shows it too); the search field is in the middle of the toolbar, level with the window's buttons. The window opens at 960×640 the first time. The list, not the search field, has the keyboard focus.
+2. ⌘1 to ⌘4 show each page; Ctrl+Tab goes to the next page and Ctrl+Shift+Tab to the previous one, wrapping around.
 3. The toolbar's sidebar button narrows the sidebar to its icons, which stay where they are while the names fade, with each page's name as a tooltip, and widens it again. ⌃⌘S, View → Collapse Sidebar and dragging the sidebar's edge shut do the same. The button stays beside the window's buttons at every size; quit and relaunch: the choice is kept, and so is the width with names. Narrow the window: icons under 720 points, no sidebar under 640; widen it: your choice is back. (2026-12-22: the button, dragging with mouse events, the animation, the widths and the relaunch checked from inside the app, and by the maintainer with the mouse; each icon's tooltip text and accessibility label read through the accessibility API. Not yet: listening with VoiceOver.) Narrow the window: the search field shrinks, then becomes a magnifier button that opens it.
 4. Drag the window by the empty part of the title bar: it moves.
 5. On either list, type the first letters of a name: the first row that starts with them is selected. On the Processes page, → expands the selected group, ← collapses it, and ← on a process inside a group selects the group. On the Details page in tree mode the same keys work on parents.
@@ -143,6 +145,14 @@ The window is marked non-restorable, which keeps AppKit's focus-loss snapshot ou
 6. Right-click → Resource Values → Memory → Percents: Memory shows percentages of the Mac's memory; Disk likewise. The choice is kept after a relaunch.
 7. Type "safari" in the search field: only Safari's group remains, with all its processes. Type "webkit": Safari's group, expanded to the matching processes only.
 8. Quit and relaunch, select a menu-bar app under Background processes and paste its bundle ID into the search field: the row is found within a moment and is still selected.
+
+### Startup apps page (§4.4)
+
+1. ⌘3: a row for each plist in `~/Library/LaunchAgents`, `/Library/LaunchAgents` and `/Library/LaunchDaemons` that names a program. An app's items have its name and icon, the others their label. Publishers fill in within a second: "Apple" for a program in `/bin`, empty for an unsigned one such as Homebrew's. End Task is grey.
+2. Open in System Settings opens General → Login Items.
+3. Right-click a row: Reveal Plist in Finder and Reveal Program in Finder; with several rows selected, all of them.
+4. Copy a plist into `~/Library/LaunchAgents` in Finder and come back to TaskMan: it is listed. Remove it and press ⌘R: it is gone.
+5. VoiceOver reads each header and cell.
 
 ### Ending tasks (§4.5)
 
@@ -192,7 +202,7 @@ The window is marked non-restorable, which keeps AppKit's focus-loss snapshot ou
 
 ### P8 — scrolling 1,000 rows during live updates (Instruments, Hitches)
 
-Method: build the release app (`make build`) and open it, with the Details page (⌘3) sorted by CPU so rows move every second. In Instruments, choose the Animation Hitches template and attach to the running TaskMan. Record for 30 s while scrolling the whole table up and down with the trackpad, fast and slow. Pass: no hitch is reported and no frame in the Frame Lifetimes track takes longer than 16 ms. Record the date, the macOS version, the number of rows and the longest frame.
+Method: build the release app (`make build`) and open it, with the Details page (⌘4) sorted by CPU so rows move every second. In Instruments, choose the Animation Hitches template and attach to the running TaskMan. Record for 30 s while scrolling the whole table up and down with the trackpad, fast and slow. Pass: no hitch is reported and no frame in the Frame Lifetimes track takes longer than 16 ms. Record the date, the macOS version, the number of rows and the longest frame.
 
 _Not run yet._
 

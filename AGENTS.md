@@ -17,8 +17,8 @@ Keep this file short: it is read in every session. Details go in the files above
 
 ## Repository layout
 
-- `App/`: the macOS app target, UI only. A folder-synchronised group in `TaskMan.xcodeproj`: new files need no project edit. `Model/` (snapshots, page, search), `Views/` (SwiftUI pages), `Tables/` (the one table both lists use), `Graphs/`, `Hotkey/` (hotkey, background mode, menu-bar item).
-- `Sources/TaskManKit/`: all system data, no UI. `Sampler/`, `Processes/`, `System/`, `Grouping/`, `Control/` (ending tasks, Run New Task), `Util/`. `PrivateAPI.swift` is the **only** place private symbols are declared.
+- `App/`: the macOS app target, UI only. A folder-synchronised group in `TaskMan.xcodeproj`: new files need no project edit. `Model/` (snapshots, page, search), `Views/` (SwiftUI pages), `Tables/` (the one table all lists use), `Graphs/`, `Hotkey/` (hotkey, background mode, menu-bar item).
+- `Sources/TaskManKit/`: all system data, no UI. `Sampler/`, `Processes/`, `System/`, `Grouping/`, `Control/` (ending tasks, Run New Task), `Startup/`, `Util/`. `PrivateAPI.swift` is the **only** place private symbols are declared.
 - `Sources/taskman-bench/`: the command-line tool behind the benchmarks and the grouping fixtures.
 - `Tests/TaskManKitTests/`, `scripts/`, `docs/`. `spikes/` holds the Phase 0 experiments, neither built nor shipped.
 - `Info.plist` has only the keys Xcode cannot generate. `AppIcon.icon` is an Icon Composer document.
@@ -66,7 +66,7 @@ Name branches `ticket-<n>-<short-name>` (for example `ticket-1-scaffold`) and ad
 - The sampler **stops completely** when no window is visible. Nothing runs on a timer in the background.
 - `Sampler` reads the time and sleeps only through its `SamplerClock`: `MachClock` in the app, `ManualClock` in tests.
 - History lives in a fixed-capacity `RingBuffer` (`PerformanceHistory`: 60 s at High, 155 points). Nothing grows without bound. `LiveModel` adds to it on every page, so the graphs are full when Performance opens; time without sampling is a gap in the line.
-- Both process lists are one `NSOutlineView` implementation (`App/Tables/TaskOutline.swift`): reload only changed rows (`RowTree`), preserve selection and scroll position.
+- Both process lists and the Startup apps list are one `NSOutlineView` implementation (`App/Tables/TaskOutline.swift`): reload only changed rows (`RowTree`), preserve selection and scroll position.
   `ProcessTable` (Details) and `GroupTable` (Processes) subclass its coordinator with their rows, cells and menus only. Put anything a table does in `TaskOutlineCoordinator`, so both pages get it.
   What to move, insert and reload is worked out in `RowTree` and `RowMoves` (`TaskManKit/Util`, tested); the tables only apply it.
 - Graphs are Core Animation layers (`GraphLines`), redrawn once per sample: they step, as Windows' and Activity Monitor's do. Smooth scrolling was built and looked odd to the maintainer (2026-12-22): do not bring it back.
@@ -146,16 +146,15 @@ file.
 
 | # | Ticket | Area | Done when |
 |---|---|---|---|
-| 9 | Startup apps page (then add it to `Page.built`) | new `TaskManKit/Startup/` + UI | SPEC 4.4 |
 | 15 | Details columns: Status, CPU time, Command line, Kind, Publisher, Preventing sleep | `Processes/` + UI | SPEC 4.2's added columns, and Preventing sleep on the Processes page (4.1); P5 and P3 measured with each column shown |
 | 16 | GPU and Network columns | `Processes/` + UI | SPEC 4.9, after a spike on reading them without privileges; P5 and P3 measured with each column shown |
 | 11 | Updates | new `App/Updates/` | SPEC 4.8 |
 | 14 | README + comparison table | docs | SPEC sections 7 and 8 |
 | 13 | The appcast (the zip, workflow and cask are done) | `scripts/release.sh` | SPEC 4.8, 8 |
 
-Tickets 1–8, 10, 12 and 17 are done: `gh pr list --state merged` has the details.
+Tickets 1–10, 12 and 17 are done: `gh pr list --state merged` has the details.
 
-- Ticket 15: Publisher reads code signatures with the Security framework, which `TaskManKit` may not import. Read them in the app target, or ask the maintainer to allow Security in the kit.
+- Ticket 15: Publisher can use `Publishers` (`App/Model/StartupList.swift`), which reads code signatures in the background, in the app target as `TaskManKit` may not import Security.
 - For the Performance page, the maintainer also approved (2026-12-22, no version set): a GPU graph (SPEC §9), memory type and composition bar, load by core type, the top apps for a resource, reading a past value by pointing at the graph, and a notice when the Mac slows down against heat.
 - TaskMan stays ad-hoc signed: no Developer ID for now (the maintainer's decision, 2026-12-21).
 - Manual checks marked "not run yet" in `docs/checks.md` are the maintainer's to run, or yours with computer use.

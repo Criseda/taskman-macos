@@ -17,6 +17,7 @@ final class WindowModel {
     var query = ""
     /// Holding Ctrl keeps the lists still (SPEC 4.0).
     let freeze = ListFreeze()
+    let startup = StartupList()
     /// A process for the Details page to select and scroll to (Go to Details, SPEC 4.1).
     var detailsSelection: pid_t?
     /// The sidebar shows icons without names (`MainSplitViewController`).

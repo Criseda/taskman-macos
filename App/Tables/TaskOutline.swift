@@ -9,8 +9,8 @@ protocol TaskColumn: RawRepresentable, CaseIterable, Equatable where RawValue ==
     var width: CGFloat { get }
     /// The list's name column: it carries the icons and the disclosure triangles.
     static var name: Self { get }
-    /// The first sort is by this column, highest first.
-    static var cpu: Self { get }
+    /// The column of the first sort: numbers highest first, text from A.
+    static var firstSort: Self { get }
 }
 
 /// The table both lists use, on the Processes and the Details page. Each page subclasses it with its rows
@@ -85,9 +85,10 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
         style(table)
         table.autosaveName = autosaveName
         table.autosaveTableColumns = true
-        // The autosave restores the user's last sort; CPU, highest first, until there is one.
+        // The autosave restores the user's last sort.
         if table.sortDescriptors.isEmpty {
-            table.sortDescriptors = [NSSortDescriptor(key: Column.cpu.rawValue, ascending: false)]
+            let first = Column.firstSort
+            table.sortDescriptors = [NSSortDescriptor(key: first.rawValue, ascending: !first.isNumeric)]
         }
         table.dataSource = self
         table.delegate = self
