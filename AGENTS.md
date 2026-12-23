@@ -146,7 +146,6 @@ file.
 
 | # | Ticket | Area | Done when |
 |---|---|---|---|
-| 7 | Performance page: Summary View (the rest is done) | `App/Graphs`, `App/Views` | SPEC 4.3 |
 | 17 | Freeze the list with Ctrl, Refresh Now | `App/Tables`, `App/Model` | SPEC 4.0's two criteria (issue #47) |
 | 9 | Startup apps page (then add it to `Page.built`) | new `TaskManKit/Startup/` + UI | SPEC 4.4 |
 | 15 | Details columns: Status, CPU time, Command line, Kind, Publisher, Preventing sleep | `Processes/` + UI | SPEC 4.2's added columns, and Preventing sleep on the Processes page (4.1); P5 and P3 measured with each column shown |
@@ -155,9 +154,9 @@ file.
 | 14 | README + comparison table | docs | SPEC sections 7 and 8 |
 | 13 | The appcast (the zip, workflow and cask are done) | `scripts/release.sh` | SPEC 4.8, 8 |
 
-Tickets 1–6, 8, 10 and 12 are done: `gh pr list --state merged` has the details.
+Tickets 1–8, 10 and 12 are done: `gh pr list --state merged` has the details.
 
 - Ticket 15: Publisher reads code signatures with the Security framework, which `TaskManKit` may not import. Read them in the app target, or ask the maintainer to allow Security in the kit.
-- For the Performance page after v1's Summary View, the maintainer also approved (2026-12-22, no version set): a GPU graph (SPEC §9), memory type and composition bar, load by core type, the top apps for a resource, reading a past value by pointing at the graph, and a notice when the Mac slows down against heat.
+- For the Performance page, the maintainer also approved (2026-12-22, no version set): a GPU graph (SPEC §9), memory type and composition bar, load by core type, the top apps for a resource, reading a past value by pointing at the graph, and a notice when the Mac slows down against heat.
 - TaskMan stays ad-hoc signed: no Developer ID for now (the maintainer's decision, 2026-12-21).
 - Manual checks marked "not run yet" in `docs/checks.md` are the maintainer's to run, or yours with computer use.

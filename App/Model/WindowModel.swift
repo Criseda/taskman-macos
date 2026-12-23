@@ -9,7 +9,10 @@ import TaskManKit
 @Observable
 final class WindowModel {
     /// TaskMan opens on the Processes page (SPEC 4.0).
-    var page: Page = .processes
+    var page: Page = .processes {
+        // The other pages have no Summary View.
+        didSet { if summaryView && page != .performance { toggleSummaryView() } }
+    }
     /// One search for whichever page is shown.
     var query = ""
     /// A process for the Details page to select and scroll to (Go to Details, SPEC 4.1).
@@ -18,6 +21,12 @@ final class WindowModel {
     var sidebarShowsIcons = false
     /// The Performance page's selected graph.
     var resource: PerformanceResource = .cpu
+    /// Summary View (SPEC 4.3): the window holds only the list of small graphs. Not kept after a relaunch.
+    /// `MainWindowController` sets it, with the window's size.
+    var summaryView = false
+    /// In full screen, and on the way in and out, there is no Summary View. `MainWindowController` keeps this up to date.
+    var isFullScreen = false
+    @ObservationIgnored var toggleSummaryView: () -> Void = {}
     /// Change Graph To → Logical Processors (SPEC 4.3), kept after a relaunch.
     var showsCores: Bool {
         didSet { UserDefaults.standard.set(showsCores, forKey: Self.showsCoresKey) }

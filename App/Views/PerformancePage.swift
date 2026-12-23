@@ -24,11 +24,55 @@ struct PerformancePage: View {
                 }
             }
             .listStyle(.inset)
-            .frame(width: 240)
-            Divider()
-            ResourceDetail(
-                resource: shown, title: Self.title(shown, snapshot), model: model, window: window)
+            // The primary action is a double click, as in Windows.
+            .contextMenu(forSelectionType: PerformanceResource.self) { _ in
+                Toggle("Summary View", isOn: Binding(get: { window.summaryView }, set: { _ in toggleSummary() }))
+                    .disabled(window.isFullScreen)
+            } primaryAction: { _ in
+                toggleSummary()
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) { if !window.isFullScreen { summaryButton } }
+            .frame(width: window.summaryView ? nil : Self.listWidth)
+            if !window.summaryView {
+                Divider()
+                ResourceDetail(
+                    resource: shown, title: Self.title(shown, snapshot), model: model, window: window)
+            }
         }
+    }
+
+    /// Below the list, and in the same place in Summary View: a double click alone is not something people find.
+    private var summaryButton: some View {
+        VStack(spacing: 0) {
+            Divider()
+            Button(action: toggleSummary) {
+                Label(
+                    window.summaryView ? "Full View" : "Summary View",
+                    systemImage: window.summaryView
+                        ? "arrow.up.left.and.arrow.down.right" : "arrow.down.right.and.arrow.up.left")
+            }
+            .buttonStyle(.borderless)
+            .help(window.summaryView ? "Bring back the full window" : "Shrink the window to these graphs")
+            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        }
+        .frame(height: Self.buttonHeight)
+        .background(.background)
+    }
+
+    private static let listWidth: CGFloat = 240
+    private static let buttonHeight: CGFloat = 36
+
+    /// The size of the list and its button, for Summary View.
+    static func summarySize(_ snapshot: Snapshot?) -> CGSize {
+        CGSize(
+            width: listWidth,
+            height: CGFloat(PerformanceResource.all(in: snapshot?.system).count) * 60 + 20 + buttonHeight)
+    }
+
+    /// Once the click is over: the list must not change under the table that is still handling it.
+    private func toggleSummary() {
+        DispatchQueue.main.async { window.toggleSummaryView() }
     }
 
     static func title(_ resource: PerformanceResource, _ snapshot: Snapshot?, inList: Bool = false) -> String {

@@ -19,6 +19,10 @@ final class MainSplitViewController: NSSplitViewController {
     /// While this class moves the edge itself, so that only the user's dragging counts as a choice.
     private var applying = false
     private var slide: (link: CADisplayLink, from: CGFloat, start: CFTimeInterval)?
+    /// Summary View (SPEC 4.3) has no sidebar, whatever the window's width; without it the sidebar is as it was.
+    var isSummary = false {
+        didSet { if isSummary != oldValue { apply(animated: false) } }
+    }
 
     private static let iconsKey = "sidebar.iconsOnly"
     private static let widthKey = "sidebar.width"
@@ -56,6 +60,7 @@ final class MainSplitViewController: NSSplitViewController {
     }
 
     override func toggleSidebar(_ sender: Any?) {
+        guard !isSummary else { return }
         sidebar.toggle()
         changed()
         apply(animated: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
@@ -63,6 +68,7 @@ final class MainSplitViewController: NSSplitViewController {
 
     /// The window was resized.
     func resized(to width: CGFloat) {
+        guard !isSummary else { return }
         let mode = sidebar.mode
         sidebar.resize(to: width)
         if sidebar.mode != mode { apply(animated: false) }
@@ -71,7 +77,7 @@ final class MainSplitViewController: NSSplitViewController {
     override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
         guard item.action == #selector(toggleSidebar(_:)) else { return super.validateUserInterfaceItem(item) }
         (item as? NSMenuItem)?.title = sidebar.mode == .labels ? "Collapse Sidebar" : "Expand Sidebar"
-        return true
+        return !isSummary
     }
 
     /// The user drags the edge: it stays where the names fit, and jumps to the icons' width where they do not.
@@ -114,7 +120,7 @@ final class MainSplitViewController: NSSplitViewController {
         if windowModel.sidebarShowsIcons != icons { windowModel.sidebarShowsIcons = icons }
         endSlide()
         applying = true
-        let hidden = sidebar.mode == .hidden
+        let hidden = isSummary || sidebar.mode == .hidden
         let wasHidden = sidebarItem.isCollapsed
         if wasHidden != hidden { sidebarItem.isCollapsed = hidden }
         if hidden || wasHidden || !animated {

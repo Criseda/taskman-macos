@@ -88,7 +88,7 @@ Laid out as in Windows: a list of CPU, Memory, each disk and each connected netw
 - **Disks:** one entry for each physical disk, appearing and disappearing as disks are plugged in and removed: read and write throughput graph, average response time, volume names, type (SSD, hard drive, USB drive, SD card), capacity and free space, with the model at the top right. No active time: macOS adds up overlapping operations, so it cannot be told. (T for the figures, M for plugging in)
 - **Networks:** one entry for each connected physical interface, by the name System Settings gives it: send and receive throughput graph, link speed and IPv4/IPv6 addresses, read from the Mac itself (no network request). (T for the addresses, M for the graph)
 - Edit → Copy (⌘C) copies the selected resource's figures as text, as in Windows. (T)
-- Summary View (View menu, or double-clicking the list, as in Windows) shrinks the window to the graphs alone; the same again restores it. (M)
+- Summary View (the button below the list, the View menu, or double-clicking the list, as in Windows) shrinks the window to the small graphs and the button that restores it; the same again restores it. Not available in full screen. (M)
 - All graphs keep 60 s of history in fixed-size ring buffers and move on by one step with each sample, as Windows' and Activity Monitor's do: smooth scrolling was built and rejected (the maintainer's decision, 2026-12-22). The large graph has a labelled line every 10 % and every 10 seconds; each core's graph has the same lines without labels, every 20 % when it is small. (T for buffers, M for the graphs)
 
 ### 4.4 Startup apps page
