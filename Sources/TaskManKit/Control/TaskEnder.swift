@@ -9,6 +9,8 @@ public enum EndOutcome: Sendable, Equatable {
     case alreadyExited
     /// It was asked but still runs: it may be asking about unsaved work, or not responding.
     case stillRunning
+    /// Restart: it has exited, but launchd has not started it again.
+    case notRestarted
     /// Nothing was sent, because the group's app or leader did not end.
     case leftAlone
     /// Another user's process: needs the admin helper (v1.1). Nothing was sent.
@@ -22,6 +24,7 @@ public enum EndOutcome: Sendable, Equatable {
         case .ended: nil
         case .alreadyExited: "Has already exited"
         case .stillRunning: "Still running"
+        case .notRestarted: "Ended, but macOS has not started it again"
         case .leftAlone: "Not ended"
         case .notOwned(let uid): "Owned by \(userName(uid)) — not supported yet"
         case .notPermitted: "macOS does not allow ending it — not supported yet"
@@ -58,6 +61,8 @@ struct ProcessControl: Sendable {
     var live: @Sendable (pid_t) -> Live?
     /// Sends a signal; returns 0 or `errno`.
     var signal: @Sendable (pid_t, Int32) -> Int32
+    /// Whether a process of this user runs the executable at this path.
+    var runs: @Sendable (String, uid_t) -> Bool
 
     static let system = ProcessControl(
         live: { pid in
@@ -75,7 +80,17 @@ struct ProcessControl: Sendable {
             }
             return Live(startTime: r == 0 ? usage.ri_proc_start_abstime : nil)
         },
-        signal: { pid, signal in kill(pid, signal) == 0 ? 0 : errno })
+        signal: { pid, signal in kill(pid, signal) == 0 ? 0 : errno },
+        runs: { path, uid in
+            var pids = [pid_t](repeating: 0, count: 8192)
+            let bytes = proc_listpids(UInt32(PROC_UID_ONLY), uid, &pids, Int32(pids.count * MemoryLayout<pid_t>.size))
+            var buffer = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
+            return pids.prefix(max(0, Int(bytes)) / MemoryLayout<pid_t>.size).contains { pid in
+                let length = proc_pidpath(pid, &buffer, UInt32(buffer.count))
+                return length > 0
+                    && path.utf8.elementsEqual(buffer.prefix(Int(length)).lazy.map(UInt8.init(bitPattern:)))
+            }
+        })
 }
 
 /// Ends processes, and only the ones the list showed (SPEC 4.5).
@@ -93,6 +108,9 @@ public struct TaskEnder: Sendable {
     var timeout: Duration = .seconds(5)
     /// How long an app's helpers get to exit by themselves after it quit, before they are ended.
     var grace: Duration = .seconds(1)
+    /// How long launchd gets to start a process again. It does so at once, but holds back one that ran for less than
+    /// 10 s (7.9 s measured, 2026-12-23, macOS 27.3).
+    var restartTimeout: Duration = .seconds(12)
     var control = ProcessControl.system
     var currentUID = getuid()
     var ownPID = getpid()
@@ -126,6 +144,8 @@ public struct TaskEnder: Sendable {
             EndResult(request: request, leader: outcome, members: request.members.map { _ in .leftAlone })
         }
 
+        if request.restarts && mode == .end { return leaderOnly(await restart(request.leader)) }
+
         let refused = send(to: request.leader, mode: mode)
         switch refused {
         case nil: break
@@ -153,8 +173,23 @@ public struct TaskEnder: Sendable {
             })
     }
 
+    /// Ends a process that launchd then starts again. With a signal, also when it is an app: Finder asked to quit exits
+    /// successfully, and launchd would leave it closed.
+    private func restart(_ target: EndTarget) async -> EndOutcome {
+        if let refused = send(to: target, mode: .end, asApp: false) { return refused }
+        guard await exited([target], within: timeout) else { return .stillRunning }
+        guard let path = target.path else { return .notRestarted }
+        let deadline = ContinuousClock.now + restartTimeout
+        while !control.runs(path, target.uid) {
+            guard ContinuousClock.now < deadline, !Task.isCancelled else { return .notRestarted }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        return .ended
+    }
+
     /// Ends one process if it is still the one the list showed. Returns nil once the request is sent, or why not.
-    private func send(to target: EndTarget, mode: EndMode) -> EndOutcome? {
+    /// - asApp: whether an app is asked to quit; otherwise it gets a signal like any process.
+    private func send(to target: EndTarget, mode: EndMode, asApp: Bool = true) -> EndOutcome? {
         guard isRunning(target) else { return .alreadyExited }
         guard target.uid == currentUID else { return .notOwned(target.uid) }
         // To `kill`, 0 and negative pids mean whole groups of processes; 1 is launchd.
@@ -162,7 +197,7 @@ public struct TaskEnder: Sendable {
         // Nothing to tell it from another process by.
         guard target.startTime != nil else { return .alreadyExited }
 
-        if let sent = quitApp(target.pid, mode) {
+        if asApp, let sent = quitApp(target.pid, mode) {
             return sent ? nil : isRunning(target) ? .stillRunning : .alreadyExited
         }
         switch control.signal(target.pid, mode.signal) {

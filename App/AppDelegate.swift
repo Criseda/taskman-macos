@@ -82,7 +82,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// From the menu-bar item, which works while a sheet is open: the sheet's question is answered with Cancel.
     private func hideMainWindow() {
         guard let window = mainWindow?.window else { return }
-        if let sheet = window.attachedSheet { window.endSheet(sheet, returnCode: .cancel) }
+        if let sheet = window.attachedSheet {
+            // Run New Task's Browse panel is a sheet on its sheet.
+            if let inner = sheet.attachedSheet { sheet.endSheet(inner, returnCode: .cancel) }
+            window.endSheet(sheet, returnCode: .cancel)
+        }
         window.close()
     }
 
@@ -103,11 +107,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard menu == nil else { return }
         let menu = MainMenu(
             window: windowModel, model: model, findSearch: { [weak self] in self?.focusSearch() },
-            showSettings: { [weak self] in self?.showSettings() })
+            showSettings: { [weak self] in self?.showSettings() }, runNewTask: { [weak self] in self?.runNewTask() })
         self.menu = menu
         // After this turn of the run loop, so the bench's own `windowVisible` and first-frame marks come first.
         DispatchQueue.main.async { [self] in
-            mainWindow?.addEndTaskItem()
+            mainWindow?.addTaskItems()
             NSApp.mainMenu = menu.build()
             background.start()
             askAboutHotkey()
@@ -135,6 +139,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func showSettings() {
         windowModel.page = .settings
         showMainWindow()
+    }
+
+    /// File → Run New Task… (⌘N), also while the window is minimised.
+    private func runNewTask() {
+        showMainWindow()
+        mainWindow?.runNewTask(nil)
     }
 
     /// Edit → Find (⌘F).

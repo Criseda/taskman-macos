@@ -42,6 +42,10 @@ Filled in as features land (Phases 1–5).
 | §4.5 | Other users' processes: nothing is sent, and the message is "Owned by root — not supported yet" | T | `TaskEnderTests` "another user's process …", "a root helper that leaves with its app …" | pass, 2026-12-21, M3 Pro, macOS 27.3 |
 | §4.5 | Several rows: each process is ended once, and one app that stays open holds up no other | T | `TaskEnderTests` "rows selected together …", "several rows …" | pass, 2026-12-21, M3 Pro, macOS 27.3 |
 | §4.5 | End task asks first when a group holds programs that are not the app's own; the app's helpers, updaters and editor extensions do not count | T | `OtherProgramsTests` over `Fixtures/*.json`, `EndRulesTests` "only End task on one Processes row …" | pass, 2026-12-21, M3 Pro, macOS 27.3 |
+| §4.5 | End Process Tree covers the process and all its descendants, each once, never TaskMan; the sheet names them | T | `EndTreeTests` | pass, 2026-12-23, M3 Pro, macOS 27.3 |
+| §4.5 | Restart shows for the user's processes that launchd starts again, sends SIGTERM only to that process, and says when it does not come back | T | `RestartTests` | pass, 2026-12-23, M3 Pro, macOS 27.3 |
+| §4.5 | Run New Task finds apps by name, and files and folders by path, and says what it cannot find | T | `RunTargetTests` | pass, 2026-12-23, M3 Pro, macOS 27.3 |
+| §4.5 | End Process Tree, Restart and Run New Task in the app | M | "Ending tasks" below, steps 12–14 | partly, 2026-12-23, driven from inside the app: step 12 passed; of step 13 the words and the sheet for Finder, and a real restart of a test job, not of Finder or the Dock; of step 14 the sheet in light and dark, a name that fits several apps, and opening an app by path. Browse…, the keys and VoiceOver not run yet |
 | §4.5 | ⌫ does nothing just after typing a name | T | `EndRulesTests` "⌫ just after typing a name …" | pass, 2026-12-21, M3 Pro, macOS 27.3 |
 | §4.5 | The toolbar, row menu, keys, sheets and notice | M | "Ending tasks" below | partly, 2026-12-21, M3 Pro, macOS 27.3: steps 1–6 passed. 2026-12-22, driven from inside the app: steps 7, 9, 10 and 11 passed (TaskMan quit between 4 and 5 s after its window closed), and of step 8 the search field and the bar in light mode; the sheet in light mode and VoiceOver not run yet |
 | §4.6 | The hotkey is off until the user accepts; asked once; a login launch with it on opens no window | T | `HotkeySettingTests` | pass, 2026-12-22, M3 Pro, macOS 27.3 |
@@ -149,6 +153,9 @@ The window is marked non-restorable, which keeps AppKit's focus-loss snapshot ou
 9. Expand Terminal's group, select its main process and End Task: the same sheet as in step 2. Cancel.
 10. End Task on `loginwindow` (Processes page, macOS): the sheet warns that it can log you out. **Cancel.**
 11. End Task on Terminal, confirm, and close TaskMan's window at once: TaskMan quits by itself within about 5 s (Terminal is asking its own question), not at once and not never.
+12. In Terminal, run `bash -c 'sleep 500 & sleep 501 & wait'`. Details page, right-click that `bash`: End Process Tree… The sheet says "End “bash” and the 2 processes it started?" and names them. Confirm: all three are gone. On a process of root the bar says it is not supported yet.
+13. Select Finder on the Processes page: the toolbar and the row's menu say Restart. Restart acts at once: Finder's windows close, and Finder is back in the list within a second or so, with another PID. On the Details page, and with ⌫, it asks "Restart “Finder”?" first. The same for the Dock. With Finder and another app selected, the button says End Task, and the sheet says that macOS starts Finder again.
+14. ⌘N, File → Run New Task… and the toolbar button open the sheet with the keyboard focus in the field. "safari" and Return opens Safari; "~/Documents" opens the folder; "nosuchapp" says so in the sheet, which stays open; Browse… fills in what is picked; Escape closes it. ⌘N also works with the window minimised. VoiceOver reads the sheet and announces the problem.
 
 ### Hotkey and background (§4.6, §4.7)
 

@@ -23,7 +23,8 @@ taskman-macos/
 │   ├── MainSplitViewController.swift  # the sidebar with names, as icons, or hidden
 │   ├── AppIcon.icon            # the app icon, an Icon Composer document: macOS draws its dark and tinted versions
 │   ├── MainMenu.swift          # the menu bar, built in AppKit after the first frame
-│   ├── EndTasks.swift          # End task and Force end: the sheet, the notice, the keys
+│   ├── EndTasks.swift          # End task, Restart, End Process Tree, Force end: the sheet, the notice, the keys
+│   ├── RunTask.swift           # Run New Task: the sheet that opens an app, file or folder
 │   ├── BenchMode.swift         # TASKMAN_BENCH=1: signposts for scripts/bench.sh
 │   ├── Model/                  # LiveModel (snapshots, running apps) and WindowModel (page, search)
 │   ├── Views/                  # SwiftUI views: the sidebar and the pages (MainView), Settings among them
@@ -38,7 +39,7 @@ taskman-macos/
 │   │   ├── System/             # CPU cores, memory, disk, network totals
 │   │   ├── Grouping/           # process → app grouping
 │   │   ├── Startup/            # (ticket 9) launchd plist listing
-│   │   ├── Control/            # ending tasks: what a row covers, the same-process check, signals
+│   │   ├── Control/            # ending tasks: what a row covers, the same-process check, signals; what Run New Task opens
 │   │   ├── Util/               # RowTree (rows as a tree, table updates), time conversion, BenchClock, BackgroundLookup, RingBuffer, HotkeySetting
 │   │   └── PrivateAPI.swift    # the ONLY place private symbols are declared
 │   └── taskman-bench/          # CLI: sampler cost (P5, `--json`), coalition totals, the P7 hotkey poster
@@ -213,6 +214,8 @@ which lets other processes attach to TaskMan. The benches measure the plain buil
   - **Apps:** End task asks the app to quit, waits up to 5 s, and ends the rest of the group only once the app has gone (after 1 s for helpers to leave by themselves). An app that stays, for example to ask about unsaved work, keeps its helpers. Force end does not wait.
   - **Other programs in a group:** `OtherPrograms` finds what is not the app's own, by whether it has a controlling terminal (`e_tdev` of `PROC_PIDTBSDINFO`, read when the command is picked, not by the sampler), then by path. Paths alone would make Chrome ask every time: `GoogleUpdater` runs from the home folder. In doubt it asks: also for a process without a path (its executable was deleted), and for one that shares the leader's executable but was not started by it (two `node` servers). `taskman-bench groups <app>` prints what End task would ask about.
   - **Never in a group:** `kernel_task`, `launchd` and TaskMan. If a group's leader belongs to another user, nothing in the group is ended, also once that leader has exited.
+  - **Restart:** `RestartedAgents` reads which programs launchd starts again from the plists in `/System/Library/LaunchAgents` (`KeepAlive` true, or `SuccessfulExit` false), once, after the first frame. Restart ends only that process, with SIGTERM and never a quit request: Finder asked to quit exits successfully, and launchd leaves it closed. launchd starts a job again within 0.1 s, but holds back one with `KeepAlive` true that ran for less than 10 s (7.9 s measured 2026-12-23, macOS 27.3), so `TaskEnder` waits 12 s before it says so.
+  - **End Process Tree** walks parent pids in the snapshot (`EndRequest.trees`). An app that leads the tree quits first, as with a group; anything else ends together, because an interactive shell ignores SIGTERM and would keep its children.
   - **An app's main process**, as a row inside its expanded group, stands for the whole app (`EndRequest.row`).
   - **Quitting:** TaskMan quits only once running commands are done (`applicationShouldTerminate`), and never calls `NSApp.terminate` from a main-actor task: a waiting quit would block the tasks it waits for.
 - **Hotkey:** Carbon `RegisterEventHotKey`, `kVK_Escape` (0x35) with `controlKey | shiftKey`. Needs no Accessibility permission. When the last window closes and the hotkey is on, the app delegate switches to `NSApp.setActivationPolicy(.accessory)`.
@@ -321,7 +324,7 @@ Publisher reads code signatures with the Security framework, which `TaskManKit` 
 - **Ticket 4:** done. `Grouping` places each process under its app (responsible pid, then coalition, then bundle path) or in "Background processes" or "macOS" by coalition; fixtures for Safari, Google Chrome, VS Code and Discord pass. The Processes page uses it.
 - **Ticket 5:** done. The Processes tab, which becomes the Details page in ticket 6 (SPEC 4.0): a table over `ProcessListing` (`Sources/TaskManKit/Processes/ProcessList.swift`), flat or as a tree (View menu), with search above the table. Sampling starts at launch and stops while the window cannot be seen. Each tick re-sorts in about 0.2 ms and redraws only the visible cells whose text changed. P3, P4 and P6 are judged from here on.
 - **Ticket 6:** done. The window follows SPEC 4.0, in the AppKit shell above: sidebar pages (Startup apps is left out until ticket 9 builds it: `Page.built`; Settings is a page too, at the bottom), the search in the title bar, ⌘1–⌘4 and Ctrl+Tab, Update Speed, Always on Top, type-select, ←/→ and a row menu. The Processes page is a table over `Grouping` and `GroupListing` (`Sources/TaskManKit/Grouping/GroupList.swift`): coalition totals for a group whose coalition is its alone, the heat map in the accent colour, the machine's totals in the headers. CPU is a share of the whole machine on both pages. The running apps are read off the main thread (`LiveModel`), and grouping runs again only when the processes or the apps change. P3 is measured on the Processes page, which reads coalition totals but no thread counts.
-- **Ticket 8:** done for the 0.1 preview. `TaskEnder` ends processes and groups safely (issue #19's rules); `EndTasks` (`App/EndTasks.swift`) runs it from the toolbar, the row menus and the keys, with the sheet and a notice under the list. End Process Tree, Restart and Run New Task come after the 0.1 preview.
+- **Ticket 8:** done for the 0.1 preview. `TaskEnder` ends processes and groups safely (issue #19's rules); `EndTasks` (`App/EndTasks.swift`) runs it from the toolbar, the row menus and the keys, with the sheet and a notice under the list. End Process Tree, Restart (`RestartedAgents`) and Run New Task (`App/RunTask.swift`, `RunTarget`) followed for v1, so ticket 8 is complete.
 - **Ticket 7:** done for the 0.1 preview: graphs of CPU, memory, each disk and each connected network with their figures, Logical Processors and Copy (`App/Views/PerformancePage.swift`, `App/Graphs`, `Sources/TaskManKit/System`: `PerformanceHistory`, `PerformanceFigures`, `ClockSpeed`, `DiskInfo`). Summary View comes after the preview. The maintainer also approved for after it (2026-12-22): a GPU graph, memory type and composition bar, load by core type, the top apps for a resource, reading a past value by pointing at the graph, and a notice when the Mac slows down against heat.
 - **Ticket 10:** `BackgroundMode` (`App/Hotkey`) turns the hotkey, the menu-bar item and staying open without a window on and off together: the first launch asks, Settings changes it. The closed window is kept, not freed, so the hotkey shows it at once (issue #20); the maintainer raised P2 from 30 to 35 MB for that and approved the space-saving malloc setting (2026-12-22, 31.2 MiB measured). Opened by macOS at login with the hotkey on, TaskMan makes no window until it is asked for.
 - **Ticket 12:** done. `make bench` writes `bench.json`. P3, P4, P5, P6 and P10 are judged (CI checks P10). P1, P2 and P7 are judged since ticket 10.
@@ -329,7 +332,7 @@ Publisher reads code signatures with the Security framework, which `TaskManKit` 
 
 **Next, in order** (the maintainer's decision, 2026-12-21; it replaces the table's order):
 1. For the 0.1 preview (SPEC §8, GitHub milestone "0.1 preview"): ticket 8 (End task and Force end; rules in issue #19), ticket 10 (hotkey and background; issue #20), ticket 7 (the four graphs), ticket 13 (zip and cask, no appcast yet).
-2. For v1: the rest of tickets 7 and 8, then 17, 9, 15, 16, 11, 14, and the appcast part of 13.
+2. For v1: the rest of ticket 7, then 17, 9, 15, 16, 11, 14, and the appcast part of 13.
 
 - TaskMan stays ad-hoc signed: no Developer ID for now (the maintainer's decision, 2026-12-21).
 - P6's budget is 400 ms (the maintainer's decision, 2026-12-22; 0.1.0 measured 305.8 ms). Launch time depends on how

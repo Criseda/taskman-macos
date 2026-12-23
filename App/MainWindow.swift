@@ -16,12 +16,14 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
     private let windowModel: WindowModel
     private let model: LiveModel
     let endTasks = EndTasks()
+    private let runTask = RunTask()
     private let splitViewController: MainSplitViewController
     private weak var searchField: NSSearchField?
     private weak var searchToolbarItem: NSSearchToolbarItem?
 
     private static let searchItem = NSToolbarItem.Identifier("search")
     private static let endTaskItem = NSToolbarItem.Identifier("endTask")
+    private static let runTaskItem = NSToolbarItem.Identifier("runTask")
 
     init(windowModel: WindowModel, model: LiveModel, background: BackgroundMode) {
         self.windowModel = windowModel
@@ -90,7 +92,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        toolbarDefaultItemIdentifiers(toolbar) + [Self.endTaskItem]
+        toolbarDefaultItemIdentifiers(toolbar) + [Self.runTaskItem, Self.endTaskItem]
     }
 
     func toolbar(
@@ -98,6 +100,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
         willBeInsertedIntoToolbar flag: Bool
     ) -> NSToolbarItem? {
         if identifier == Self.endTaskItem { return endTaskToolbarItem() }
+        if identifier == Self.runTaskItem { return runTaskToolbarItem() }
         guard identifier == Self.searchItem else { return nil }
         let item = NSSearchToolbarItem(itemIdentifier: identifier)
         item.preferredWidthForSearchField = 360
@@ -123,18 +126,38 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
         item.visibilityPriority = .user
     }
 
-    /// Adds End task once the window's first frame is on screen, as the menu bar is built: made with the window, it
-    /// delayed that frame by about 18 ms (budget P6, 2026-12-21).
-    func addEndTaskItem() {
+    /// Adds Run new task and End task once the window's first frame is on screen, as the menu bar is built: made with
+    /// the window, End task delayed that frame by about 18 ms (budget P6, 2026-12-21).
+    func addTaskItems() {
         guard let toolbar = window?.toolbar, !toolbar.items.contains(where: { $0.itemIdentifier == Self.endTaskItem })
         else { return }
+        toolbar.insertItem(withItemIdentifier: Self.runTaskItem, at: toolbar.items.count)
         toolbar.insertItem(withItemIdentifier: Self.endTaskItem, at: toolbar.items.count)
+        endTasks.readRestartedPrograms()
+    }
+
+    /// Run new task, left of End task as in Windows 11. In a narrow window it is the first to go: ⌘N stays.
+    private func runTaskToolbarItem() -> NSToolbarItem {
+        let item = NSToolbarItem(itemIdentifier: Self.runTaskItem)
+        item.label = "Run New Task"
+        item.title = "Run New Task"
+        item.toolTip = "Open an app, file or folder"
+        item.isBordered = true
+        item.visibilityPriority = .low
+        item.target = self
+        item.action = #selector(runNewTask(_:))
+        return item
+    }
+
+    @objc func runNewTask(_ sender: Any?) {
+        if let window { runTask.show(in: window) }
     }
 
     /// End task, at the right end as in Windows 11, with Force end in its menu (SPEC 4.5).
     private func endTaskToolbarItem() -> NSToolbarItem {
         let item = EndTaskToolbarItem(itemIdentifier: Self.endTaskItem)
         item.canEnd = { [endTasks] in endTasks.canEnd }
+        item.endTitle = { [endTasks] in endTasks.endTitle }
         endTasks.canEndMayHaveChanged = { [weak item] in item?.validate() }
         item.label = "End Task"
         item.title = "End Task"
@@ -183,5 +206,14 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
 private final class EndTaskToolbarItem: NSMenuToolbarItem {
     var canEnd: () -> Bool = { false }
 
-    override func validate() { isEnabled = canEnd() }
+    var endTitle: () -> String = { "End Task" }
+
+    override func validate() {
+        isEnabled = canEnd()
+        let now = endTitle()
+        guard title != now else { return }
+        title = now
+        label = now
+        toolTip = now == "Restart" ? "End the selected tasks; macOS starts them again" : "End the selected tasks"
+    }
 }

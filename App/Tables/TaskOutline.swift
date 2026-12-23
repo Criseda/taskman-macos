@@ -304,6 +304,8 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
         guard row >= 0 else { return false }
         selected = [id]
         applySelection()
+        // `selected` told the toolbar before the table had the selection, which is what it asks for.
+        endTasks?.canEndMayHaveChanged()
         table.scrollRowToVisible(row)
         table.window?.makeFirstResponder(table)
         return true

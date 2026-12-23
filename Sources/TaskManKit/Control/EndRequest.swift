@@ -42,8 +42,12 @@ public struct EndRequest: Sendable, Equatable {
     public var bundlePath: String?
     /// The process the row stands for.
     public var leader: EndTarget
-    /// The rest of the group; empty for a single process.
+    /// The rest of the group, or of the process tree; empty for a single process.
     public var members: [EndTarget]
+    /// True for End Process Tree: `members` are what the leader started, directly or through others.
+    public var isTree = false
+    /// True when launchd starts the leader again once it has ended: End task is Restart (`restarting`).
+    public var restarts = false
 
     /// One process, on either page.
     public init(process: ProcessSample) {
@@ -89,6 +93,52 @@ public struct EndRequest: Sendable, Equatable {
             }
             return byPID[pid].map(EndRequest.init(process:))
         }
+    }
+
+    /// End Process Tree on the selected `pids` (SPEC 4.5): each with all its descendants, parents before children. A
+    /// selected process inside another selected one's tree ends with that tree.
+    ///
+    /// As in a group, `kernel_task`, `launchd` and TaskMan itself (`ownPID`) are never ended as part of a tree.
+    public static func trees(
+        of pids: [pid_t], processes: [ProcessSample], ownPID: pid_t = getpid()
+    ) -> [EndRequest] {
+        var byPID: [pid_t: ProcessSample] = [:]
+        var children: [pid_t: [ProcessSample]] = [:]
+        for p in processes {
+            byPID[p.pid] = p
+            children[p.ppid, default: []].append(p)
+        }
+        let selected = Set(pids)
+        return pids.compactMap { pid in
+            guard let root = byPID[pid],
+                selected.isDisjoint(with: ProcessListing.ancestors(of: pid, in: byPID))
+            else { return nil }
+            var request = EndRequest(process: root)
+            request.isTree = true
+            // An app may ask about unsaved work: what it started must outlive that, as its helpers do.
+            request.bundlePath = root.path.flatMap(appBundle)
+            request.isApp = request.bundlePath != nil
+            // Parent pids are cached, so a stale one can lead round in a circle: each process is taken once.
+            var seen: Set<pid_t> = [pid]
+            var next = [pid]
+            while !next.isEmpty {
+                let found = next.flatMap { children[$0] ?? [] }.filter { seen.insert($0.pid).inserted }
+                request.members += found.filter { $0.pid > 1 && $0.pid != ownPID }.map(EndTarget.init)
+                next = found.map(\.pid)
+            }
+            return request
+        }
+    }
+
+    /// The request as Restart if launchd starts its leader again: only that process ends, and nothing else of its
+    /// group. `programs` are `RestartedAgents.programs`.
+    public func restarting(ifIn programs: Set<String>, currentUID: uid_t = getuid()) -> EndRequest {
+        guard !isTree, leader.uid == currentUID, leader.ppid == 1, let path = leader.path, programs.contains(path)
+        else { return self }
+        var request = self
+        request.members = []
+        request.restarts = true
+        return request
     }
 
     /// True when it covers `loginwindow`, which runs as the user and holds the login session.

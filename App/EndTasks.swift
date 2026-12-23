@@ -32,6 +32,8 @@ final class EndTasks {
     @ObservationIgnored private var running = 0
     @ObservationIgnored private var quitWaits = false
     @ObservationIgnored private let ender = TaskEnder(quitApp: EndTasks.quitApp)
+    /// The programs launchd starts again; empty until they are read (`readRestartedPrograms`).
+    @ObservationIgnored private var restartedPrograms = Set<String>()
 
     /// Called when `canEnd` may have changed: AppKit checks toolbar items again only after a click or a key, but the
     /// selection also changes when a selected process exits or another page opens.
@@ -39,12 +41,37 @@ final class EndTasks {
 
     var canEnd: Bool { !asking && source?.endRequests().isEmpty == false }
 
+    /// "Restart" while every selected row is one launchd starts again, as Windows shows for Explorer.
+    var endTitle: String {
+        guard !restartedPrograms.isEmpty, let requests = source?.endRequests(), !requests.isEmpty,
+            requests.allSatisfy({ $0.restarting(ifIn: restartedPrograms).restarts })
+        else { return "End Task" }
+        return "Restart"
+    }
+
+    /// Reads which programs launchd starts again, in the background. Once, after the first frame (budget P6).
+    func readRestartedPrograms() {
+        Task {
+            restartedPrograms = await Self.restartedPrograms()
+            canEndMayHaveChanged()
+        }
+    }
+
     /// Ends the selected rows. The sheet names, and `TaskEnder` ends, the processes as they are listed now.
     func end(_ mode: EndMode, fromKeys: Bool = false) {
-        guard !asking, let source, let window, window.attachedSheet == nil else { return }
-        let requests = EndRequest.withoutOverlap(source.endRequests())
+        guard let source else { return }
+        var requests = source.endRequests()
+        if mode == .end { requests = requests.map { $0.restarting(ifIn: restartedPrograms) } }
+        end(requests, mode: mode, trigger: fromKeys ? .keys : source.endTrigger)
+    }
+
+    /// End Process Tree, on the Details page.
+    func end(trees: [EndRequest]) { end(trees, mode: .end, trigger: .detailsPage) }
+
+    private func end(_ requests: [EndRequest], mode: EndMode, trigger: EndTrigger) {
+        guard !asking, let window, window.attachedSheet == nil else { return }
+        let requests = EndRequest.withoutOverlap(requests)
         guard !requests.isEmpty else { return }
-        let trigger = fromKeys ? .keys : source.endTrigger
         asking = true
         notice = nil
         Task {
@@ -89,7 +116,12 @@ final class EndTasks {
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = detail
-        alert.addButton(withTitle: mode == .end ? "End Task" : "Force End").hasDestructiveAction = true
+        let button =
+            mode == .force
+            ? "Force End"
+            : requests.contains(where: \.isTree)
+                ? "End Process Tree" : requests.allSatisfy(\.restarts) ? "Restart" : "End Task"
+        alert.addButton(withTitle: button).hasDestructiveAction = true
         alert.addButton(withTitle: "Cancel")
         return await alert.beginSheetModal(for: window) == .alertFirstButtonReturn
     }
@@ -97,8 +129,13 @@ final class EndTasks {
     /// A system call per process, so off the main thread.
     @concurrent
     private nonisolated static func otherPrograms(in requests: [EndRequest]) async -> [EndTarget] {
-        requests.flatMap { OtherPrograms.find(in: $0) }
+        // The sheet for a tree names everything in it.
+        requests.filter { !$0.isTree }.flatMap { OtherPrograms.find(in: $0) }
     }
+
+    /// Reads about 500 files, so off the main thread.
+    @concurrent
+    private nonisolated static func restartedPrograms() async -> Set<String> { RestartedAgents.programs() }
 
     /// "Owned by …" looks up the user's name, which can wait on a directory server, so off the main thread.
     @concurrent

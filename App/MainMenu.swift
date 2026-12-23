@@ -11,14 +11,17 @@ final class MainMenu: NSObject, NSMenuItemValidation {
     private let model: LiveModel
     private let findSearch: () -> Void
     private let showSettings: () -> Void
+    private let runNewTask: () -> Void
 
     init(
-        window: WindowModel, model: LiveModel, findSearch: @escaping () -> Void, showSettings: @escaping () -> Void
+        window: WindowModel, model: LiveModel, findSearch: @escaping () -> Void, showSettings: @escaping () -> Void,
+        runNewTask: @escaping () -> Void
     ) {
         self.window = window
         self.model = model
         self.findSearch = findSearch
         self.showSettings = showSettings
+        self.runNewTask = runNewTask
     }
 
     func build() -> NSMenu {
@@ -63,6 +66,8 @@ final class MainMenu: NSObject, NSMenuItemValidation {
 
     private func fileMenu() -> NSMenu {
         let menu = NSMenu(title: "File")
+        menu.addItem(item("Run New Task…", #selector(runTask(_:)), "n"))
+        menu.addItem(.separator())
         menu.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         return menu
     }
@@ -154,6 +159,7 @@ final class MainMenu: NSObject, NSMenuItemValidation {
 
     @objc private func find(_ sender: Any?) { findSearch() }
     @objc private func settings(_ sender: Any?) { showSettings() }
+    @objc private func runTask(_ sender: Any?) { runNewTask() }
 
     @objc private func showPage(_ sender: NSMenuItem) {
         if let raw = sender.representedObject as? String, let page = Page(rawValue: raw) { window.page = page }
