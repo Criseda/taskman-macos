@@ -104,7 +104,7 @@ struct TaskEnderLiveTests {
 }
 
 /// A scripted process table: nothing here reaches a real process.
-private final class FakeSystem: Sendable {
+final class FakeSystem: Sendable {
     struct State {
         var live: [pid_t: UInt64?] = [:]
         /// What was sent, in order: "TERM 5", "KILL 5", "quit 5", "force quit 5".
@@ -116,10 +116,14 @@ private final class FakeSystem: Sendable {
     let signalErrors: [pid_t: Int32]
     /// Pids that leave when another one does.
     let followers: [pid_t: [pid_t]]
+    /// Whether launchd starts a process again.
+    let restarts: Bool
+    /// Pids that ignore SIGTERM.
+    let stubborn: Set<pid_t>
 
     init(
         _ processes: [ProcessSample], apps: [pid_t: Bool] = [:], signalErrors: [pid_t: Int32] = [:],
-        followers: [pid_t: [pid_t]] = [:]
+        followers: [pid_t: [pid_t]] = [:], restarts: Bool = true, stubborn: Set<pid_t> = []
     ) {
         var live: [pid_t: UInt64?] = [:]
         for p in processes { live.updateValue(p.usage?.startTime, forKey: p.pid) }
@@ -127,6 +131,8 @@ private final class FakeSystem: Sendable {
         self.apps = apps
         self.signalErrors = signalErrors
         self.followers = followers
+        self.restarts = restarts
+        self.stubborn = stubborn
     }
 
     var log: [String] { state.withLock { $0.log } }
@@ -153,14 +159,16 @@ private final class FakeSystem: Sendable {
                 state.withLock {
                     $0.log.append("\(signal == SIGKILL ? "KILL" : "TERM") \(pid)")
                     if let error = signalErrors[pid] { return error }
-                    exit(pid, &$0)
+                    if signal == SIGKILL || !stubborn.contains(pid) { exit(pid, &$0) }
                     return 0
                 }
-            })
+            },
+            runs: { [restarts] _, _ in restarts })
         ender.currentUID = GroupingTests.me
         ender.ownPID = ownPID
         ender.timeout = .milliseconds(60)
         ender.grace = .milliseconds(20)
+        ender.restartTimeout = .milliseconds(60)
         return ender
     }
 }

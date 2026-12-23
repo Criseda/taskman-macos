@@ -183,7 +183,10 @@ final class ProcessTableCoordinator: TaskOutlineCoordinator<pid_t, ProcessColumn
     // MARK: Menus
 
     override func addRowCommands(to menu: NSMenu) {
-        RowMenu.addEndCommands(to: menu, endTasks: endTasks, alwaysAsks: true)
+        RowMenu.addEndCommands(to: menu, endTasks: endTasks, alwaysAsks: true) { [weak self] in
+            guard let self, let snapshot else { return }
+            endTasks?.endTrees(of: selectedIDs(), processes: snapshot.processes)
+        }
         RowMenu.addShowInFinder(to: menu, paths: selectedIDs().compactMap { byPID[$0]?.path })
     }
 

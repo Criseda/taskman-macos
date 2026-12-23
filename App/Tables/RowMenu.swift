@@ -21,13 +21,23 @@ final class ActionMenuItem: NSMenuItem {
 @MainActor
 enum RowMenu {
     /// End task and Force end (SPEC 4.5), first as in Windows. "…" marks the ones that always ask.
-    static func addEndCommands(to menu: NSMenu, endTasks: EndTasks?, alwaysAsks: Bool) {
+    /// - endTrees: End Process Tree, on the Details page. Left out where Restart shows, like Force end.
+    static func addEndCommands(
+        to menu: NSMenu, endTasks: EndTasks?, alwaysAsks: Bool, endTrees: (() -> Void)? = nil
+    ) {
         let enabled = endTasks?.canEnd == true
+        let restarts = endTasks?.restarts == true
+        let title = restarts ? "Restart" : "End Task"
         menu.addItem(
-            ActionMenuItem(alwaysAsks ? "End Task…" : "End Task", enabled: enabled) { [weak endTasks] in
+            ActionMenuItem(alwaysAsks ? "\(title)…" : title, enabled: enabled) { [weak endTasks] in
                 endTasks?.end(.end)
             })
-        menu.addItem(ActionMenuItem("Force End…", enabled: enabled) { [weak endTasks] in endTasks?.end(.force) })
+        if !restarts {
+            menu.addItem(ActionMenuItem("Force End…", enabled: enabled) { [weak endTasks] in endTasks?.end(.force) })
+        }
+        if let endTrees, !restarts {
+            menu.addItem(ActionMenuItem("End Process Tree…", enabled: enabled, handler: endTrees))
+        }
         menu.addItem(.separator())
     }
 

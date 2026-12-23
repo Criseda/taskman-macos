@@ -115,7 +115,6 @@ TaskMan is an early preview.
 |---|---|
 | Startup apps page | v1 |
 | GPU and Network columns | v1, if macOS allows it without admin rights |
-| Run New Task, End Process Tree | v1 |
 | Updates from inside the app | v1 |
 | Per-process numbers for root and system processes | v1.1: macOS only gives them to a privileged helper |
 

@@ -7,7 +7,9 @@ public enum EndText {
     public static func question(
         mode: EndMode, requests: [EndRequest], otherPrograms: [EndTarget]
     ) -> (title: String, detail: String) {
-        let verb = mode == .end ? "End" : "Force end"
+        if requests.contains(where: \.isTree) { return treeQuestion(requests) }
+        let restarted = requests.filter(\.restarts)
+        let verb = restarted.count == requests.count ? "Restart" : mode == .force ? "Force end" : "End"
         let count = otherPrograms.count
         let more = count == 0 ? "" : count == 1 ? " and 1 other program" : " and \(count) other programs"
         let title =
@@ -17,11 +19,33 @@ public enum EndText {
         var lines: [String] = []
         if requests.count > 1 { lines.append("\(list(requests.map(\.name))).") }
         if count > 0 { lines.append("This also ends \(list(otherPrograms.map(\.name))).") }
+        if !restarted.isEmpty && restarted.count < requests.count {
+            lines.append("macOS starts \(list(restarted.map(\.name))) again.")
+        }
         if requests.contains(where: \.endsSession) {
-            lines.append("This can log you out. Unsaved work in every app would be lost.")
+            lines.append(sessionWarning)
         } else if mode == .force {
             lines.append("Unsaved work will be lost.")
         }
+        return (title, lines.joined(separator: "\n"))
+    }
+
+    private static let sessionWarning = "This can log you out. Unsaved work in every app would be lost."
+
+    /// The sheet for End Process Tree: it names everything that ends.
+    private static func treeQuestion(_ requests: [EndRequest]) -> (title: String, detail: String) {
+        let members = requests.flatMap(\.members)
+        let started =
+            members.isEmpty
+            ? "" : members.count == 1 ? " and the process it started" : " and the \(members.count) processes it started"
+        let title =
+            requests.count == 1 ? "End “\(requests[0].name)”\(started)?" : "End \(requests.count) process trees?"
+        var lines: [String] = []
+        if requests.count > 1 { lines.append("\(list(requests.map(\.name))).") }
+        let restarted = requests.filter(\.restarts)
+        if !restarted.isEmpty { lines.append("macOS starts \(list(restarted.map(\.name))) again.") }
+        if !members.isEmpty { lines.append("This also ends \(list(members.map(\.name))).") }
+        if requests.contains(where: \.endsSession) { lines.append(sessionWarning) }
         return (title, lines.joined(separator: "\n"))
     }
 
@@ -34,7 +58,8 @@ public enum EndText {
                 return nil
             }
             // Terminal asks before it closes a window with something running, others about unsaved work.
-            let hint = result.request.isApp && outcome == .stillRunning ? ". It may be asking you something first" : ""
+            let isApp = result.request.isTree ? target.isApp : result.request.isApp
+            let hint = isApp && outcome == .stillRunning ? ". It may be asking you something first" : ""
             // The leader goes by its row's name; a member by its own, with the row's.
             let name =
                 target.pid == result.request.leader.pid
