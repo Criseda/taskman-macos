@@ -30,6 +30,7 @@ struct PerformancePage: View {
             } primaryAction: { _ in
                 toggleSummary()
             }
+            .safeAreaInset(edge: .bottom, spacing: 0) { summaryButton }
             .frame(width: window.summaryView ? nil : Self.listWidth)
             if !window.summaryView {
                 Divider()
@@ -39,11 +40,33 @@ struct PerformancePage: View {
         }
     }
 
-    private static let listWidth: CGFloat = 240
+    /// Below the list, and in the same place in Summary View: a double click alone is not something people find.
+    private var summaryButton: some View {
+        VStack(spacing: 0) {
+            Divider()
+            Button(action: toggleSummary) {
+                Label(
+                    window.summaryView ? "Full View" : "Summary View",
+                    systemImage: window.summaryView
+                        ? "arrow.up.left.and.arrow.down.right" : "arrow.down.right.and.arrow.up.left")
+            }
+            .buttonStyle(.borderless)
+            .help(window.summaryView ? "Bring back the full window" : "Shrink the window to these graphs")
+            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        }
+        .frame(height: Self.buttonHeight)
+        .background(.background)
+    }
 
-    /// The size of the list alone, for Summary View.
+    private static let listWidth: CGFloat = 240
+    private static let buttonHeight: CGFloat = 36
+
+    /// The size of the list and its button, for Summary View.
     static func summarySize(_ snapshot: Snapshot?) -> CGSize {
-        CGSize(width: listWidth, height: CGFloat(PerformanceResource.all(in: snapshot?.system).count) * 60 + 20)
+        CGSize(
+            width: listWidth,
+            height: CGFloat(PerformanceResource.all(in: snapshot?.system).count) * 60 + 20 + buttonHeight)
     }
 
     /// Once the click is over: the list must not change under the table that is still handling it.
