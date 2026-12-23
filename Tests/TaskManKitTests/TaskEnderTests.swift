@@ -30,7 +30,7 @@ struct TaskEnderLiveTests {
         let results = await Self.ender().end([EndRequest(process: sample)], mode: mode)
         #expect(results.map(\.leader) == [.ended])
         #expect(results.first?.problem == nil)
-        child.waitUntilExit()
+        try child.waitForExit()
         #expect(child.terminationReason == .uncaughtSignal)
         #expect(child.terminationStatus == signal)
     }
@@ -50,7 +50,7 @@ struct TaskEnderLiveTests {
     func alreadyExited() async throws {
         let (child, sample) = try Self.child()
         child.terminate()
-        child.waitUntilExit()
+        try child.waitForExit()
         let result = try #require(await Self.ender().end([EndRequest(process: sample)], mode: .end).first)
         #expect(result.leader == .alreadyExited)
         #expect(result.problem?.outcome.message() == "Has already exited")
@@ -58,7 +58,9 @@ struct TaskEnderLiveTests {
 
     @Test("a process that ignores SIGTERM is still running; Force end ends it")
     func ignoresTerm() async throws {
-        let (child, sample) = try Self.child("/bin/bash", ["-c", "trap '' TERM; while :; do /bin/sleep 0.05; done"])
+        // Bounded, so that an interrupted run cannot leave it looping for good.
+        let script = "trap '' TERM; for i in {1..1200}; do /bin/sleep 0.05; done"
+        let (child, sample) = try Self.child("/bin/bash", ["-c", script])
         defer { kill(child.processIdentifier, SIGKILL) }
         try await Task.sleep(for: .milliseconds(200))  // until bash has set its trap
         let request = EndRequest(process: sample)
