@@ -114,6 +114,7 @@ final class MainMenu: NSObject, NSMenuItemValidation {
             graphs.addItem(item)
         }
         menu.addItem(submenu(graphs))
+        menu.addItem(chained("Summary View", #selector(MainWindowController.toggleSummaryView(_:)), ""))
         menu.addItem(item("Show Processes as Tree", #selector(toggleTree(_:)), "t", [.command, .option]))
         // AppKit adds Enter Full Screen itself.
         return menu

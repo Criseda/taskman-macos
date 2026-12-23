@@ -18,9 +18,12 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
     let endTasks = EndTasks()
     private let runTask = RunTask()
     private let splitViewController: MainSplitViewController
+    /// The window's frame before Summary View; nil outside it.
+    private var fullFrame: NSRect?
     private weak var searchField: NSSearchField?
     private weak var searchToolbarItem: NSSearchToolbarItem?
 
+    private static let minSize = NSSize(width: 600, height: 420)
     private static let searchItem = NSToolbarItem.Identifier("search")
     private static let endTaskItem = NSToolbarItem.Identifier("endTask")
     private static let runTaskItem = NSToolbarItem.Identifier("runTask")
@@ -32,7 +35,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
             contentRect: NSRect(x: 0, y: 0, width: 960, height: 640),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered, defer: true)
-        window.minSize = NSSize(width: 600, height: 420)
+        window.minSize = Self.minSize
         window.toolbarStyle = .unified
         // See `AppDelegate`: a restorable window keeps a snapshot of its pixels in memory (budget P4).
         window.isRestorable = false
@@ -57,6 +60,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
         // After the toolbar, which makes the window taller.
         window.setFrame(NSRect(origin: window.frame.origin, size: size), display: false)
 
+        windowModel.toggleSummaryView = { [weak self] in self?.toggleSummaryView(nil) }
         window.setFrameAutosaveName("main")
         if !window.setFrameUsingName("main") { window.center() }
         NotificationCenter.default.addObserver(
@@ -83,6 +87,54 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
         } onChange: { [weak self] in
             Task { @MainActor in self?.follow() }
         }
+    }
+
+    // MARK: Summary View
+
+    /// View → Summary View, or a double click in the Performance page's list (SPEC 4.3): the window shrinks to the small
+    /// graphs, without sidebar and toolbar, and the same again restores it.
+    @objc func toggleSummaryView(_ sender: Any?) {
+        guard let window else { return }
+        // One change on screen: hiding the toolbar draws the window at once, with the new list in the old size.
+        CATransaction.begin()
+        defer { CATransaction.commit() }
+        if let frame = fullFrame {
+            fullFrame = nil
+            window.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
+            window.collectionBehavior.remove(.fullScreenNone)
+            window.toolbar?.isVisible = true
+            window.setFrame(frame, display: false)
+            window.minSize = Self.minSize
+            // The display it was on may be gone.
+            if !NSScreen.screens.contains(where: { $0.visibleFrame.intersects(frame) }) { window.center() }
+            splitViewController.isSummary = false
+            windowModel.summaryView = false
+            window.setFrameAutosaveName("main")
+        } else if canSummarise {
+            let frame = window.frame
+            fullFrame = frame
+            // The small size is not the one to open with next time.
+            window.saveFrame(usingName: "main")
+            window.setFrameAutosaveName("")
+            windowModel.summaryView = true
+            splitViewController.isSummary = true
+            window.toolbar?.isVisible = false
+            window.collectionBehavior.insert(.fullScreenNone)
+            window.minSize = NSSize(width: 200, height: 120)
+            window.maxSize = NSSize(width: 360, height: CGFloat.greatestFiniteMagnitude)
+            // The page's own smallest width goes with its large graph.
+            window.layoutIfNeeded()
+            var size = window.frameRect(
+                forContentRect: NSRect(origin: .zero, size: PerformancePage.summarySize(model.snapshot))
+            ).size
+            size.height = min(size.height, window.screen?.visibleFrame.height ?? size.height)
+            window.setFrame(
+                NSRect(origin: NSPoint(x: frame.minX, y: frame.maxY - size.height), size: size), display: true)
+        }
+    }
+
+    private var canSummarise: Bool {
+        windowModel.page == .performance && window?.styleMask.contains(.fullScreen) == false
     }
 
     // MARK: Toolbar
@@ -175,6 +227,10 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         if menuItem.action == #selector(copy(_:)) { return windowModel.page == .performance && model.snapshot != nil }
+        if menuItem.action == #selector(toggleSummaryView(_:)) {
+            menuItem.state = windowModel.summaryView ? .on : .off
+            return windowModel.summaryView || canSummarise
+        }
         return endTasks.canEnd && !endTasks.restarts  // Force End
     }
 
@@ -197,6 +253,8 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
     /// ⌘F. The standard item's own way in: in a narrow window, where the toolbar shows the search as a button,
     /// it opens the field first.
     func focusSearch() {
+        // Summary View has no toolbar.
+        if windowModel.summaryView { toggleSummaryView(nil) }
         searchToolbarItem?.beginSearchInteraction()
     }
 }

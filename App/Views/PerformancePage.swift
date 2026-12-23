@@ -24,11 +24,31 @@ struct PerformancePage: View {
                 }
             }
             .listStyle(.inset)
-            .frame(width: 240)
-            Divider()
-            ResourceDetail(
-                resource: shown, title: Self.title(shown, snapshot), model: model, window: window)
+            // The primary action is a double click, as in Windows.
+            .contextMenu(forSelectionType: PerformanceResource.self) { _ in
+                Toggle("Summary View", isOn: Binding(get: { window.summaryView }, set: { _ in toggleSummary() }))
+            } primaryAction: { _ in
+                toggleSummary()
+            }
+            .frame(width: window.summaryView ? nil : Self.listWidth)
+            if !window.summaryView {
+                Divider()
+                ResourceDetail(
+                    resource: shown, title: Self.title(shown, snapshot), model: model, window: window)
+            }
         }
+    }
+
+    private static let listWidth: CGFloat = 240
+
+    /// The size of the list alone, for Summary View.
+    static func summarySize(_ snapshot: Snapshot?) -> CGSize {
+        CGSize(width: listWidth, height: CGFloat(PerformanceResource.all(in: snapshot?.system).count) * 60 + 20)
+    }
+
+    /// Once the click is over: the list must not change under the table that is still handling it.
+    private func toggleSummary() {
+        DispatchQueue.main.async { window.toggleSummaryView() }
     }
 
     static func title(_ resource: PerformanceResource, _ snapshot: Snapshot?, inList: Bool = false) -> String {
