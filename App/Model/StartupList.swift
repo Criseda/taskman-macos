@@ -30,18 +30,18 @@ final class StartupList {
     private nonisolated static func read() async -> [StartupItem] { StartupItem.all() }
 }
 
-/// Each program's developer, from its code signature, looked up once in the background: some take a third of a second.
+/// Each program's developer, from its code signature, looked up in the background: some take a third of a second. Once for
+/// each `ProgramFile`, so an update at the same path is looked up again.
 ///
 /// Here and not in `TaskManKit`, which does not import Security (AGENTS.md).
 enum Publishers {
-    static let lookup = BackgroundLookup<String, String?> { read($0) }
+    static let lookup = BackgroundLookup<ProgramFile, String?> { read($0.path) }
 
     /// Only a certificate Apple issued counts: anyone can make one that says "Microsoft". The program's own bytes are not
     /// checked, which would mean reading all of it; macOS does that when it runs.
     private static func read(_ program: String) -> String? {
         var code: SecStaticCode?
-        guard program.hasPrefix("/"),
-            SecStaticCodeCreateWithPath(URL(fileURLWithPath: program) as CFURL, [], &code) == errSecSuccess, let code,
+        guard SecStaticCodeCreateWithPath(URL(fileURLWithPath: program) as CFURL, [], &code) == errSecSuccess, let code,
             isSigned(code, "anchor apple generic")
         else { return nil }
         if isSigned(code, "anchor apple") { return Publisher.name(apple: true, certificate: nil) }

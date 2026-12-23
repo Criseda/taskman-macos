@@ -51,7 +51,7 @@ final class StartupTableCoordinator: TaskOutlineCoordinator<String, StartupColum
     private var sort = (column: StartupColumn.name, ascending: true)
     private var byID: [String: StartupItem] = [:]
     private var publishersChanged = false
-    private let listing = StartupListing(publisher: { Publishers.lookup.known($0) ?? nil })
+    private let listing = StartupListing(publisher: { $0.file.flatMap { Publishers.lookup.known($0) ?? nil } })
 
     func update(items: [StartupItem], query: String) {
         guard items != self.items || query != self.query else { return }
@@ -85,7 +85,7 @@ final class StartupTableCoordinator: TaskOutlineCoordinator<String, StartupColum
 
     override func configure(_ cell: TableCell, column: StartupColumn, id: String) {
         guard let item = byID[id] else { return }
-        cell.show(listing.text(column, of: item))
+        cell.show(listing.text(column, of: item), unavailable: "TaskMan may not read this item's plist")
         if column == .name {
             cell.showIcon(item.app.flatMap { ProcessIcons.shared.icon(forBundle: $0) }, reserve: true)
         }

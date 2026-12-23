@@ -39,6 +39,10 @@ struct StartupTests {
         #expect(StartupItem.status(["RunAtLoad": false, "KeepAlive": [String: Any]()]) == .onDemand)
         #expect(StartupItem.status(["StartInterval": 3600]) == .onDemand)
         #expect(StartupItem.status([:]) == .onDemand)
+        // Before KeepAlive there was OnDemand.
+        #expect(StartupItem.status(["OnDemand": false]) == .keptRunning)
+        #expect(StartupItem.status(["OnDemand": true, "RunAtLoad": true]) == .atLogin)
+        #expect(StartupItem.status(["OnDemand": false, "KeepAlive": false]) == .onDemand)
     }
 
     @Test("reads the plists of each folder, in both formats, and leaves out what is not one")
@@ -59,6 +63,10 @@ struct StartupTests {
         try write([:], "user/empty.plist", .xml)
         try write(["Label": "c", "Program": "/bin/c"], "user/c.plist.disabled", .xml)
         try Data("not a plist".utf8).write(to: root.appending(path: "user/broken.plist"))
+        try FileManager.default.createDirectory(
+            at: root.appending(path: "user/folder.plist"), withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(
+            atPath: root.appending(path: "user/left.plist").path, withDestinationPath: "/nowhere/left.plist")
         let locked = root.appending(path: "system/locked.plist")
         try Data().write(to: locked)
         try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: locked.path)
@@ -71,6 +79,20 @@ struct StartupTests {
         #expect(items.map(\.scope) == [.user, .system, .system])
         #expect(items.map(\.status) == [.atLogin, .onDemand, nil])
         #expect(items.last?.program == nil)
+    }
+
+    @Test("a program replaced at the same path is another file, so its publisher is read again")
+    func replacedProgram() throws {
+        let program = FileManager.default.temporaryDirectory.appending(path: "program-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: program) }
+        func file() -> ProgramFile? { item(["Label": "a", "Program": program.path])?.file }
+        #expect(file() == nil)
+        try Data("1".utf8).write(to: program)
+        let first = try #require(file())
+        #expect(file() == first)
+        try Data("2".utf8).write(to: program, options: .atomic)
+        #expect(file() != first)
+        #expect(item(["Label": "a", "Program": "tool"])?.file == nil)
     }
 
     @Test("this Mac's three folders are read")
@@ -90,7 +112,7 @@ struct StartupTests {
             make("us.zoom.updater", Self.zoom, .onDemand, .system), make("com.b", "/opt/b", .atLogin, .user),
             make("com.a", "/opt/a", .atLogin, .user),
         ]
-        let listing = StartupListing(publisher: { $0 == Self.zoom ? "Zoom Communications, Inc." : nil })
+        let listing = StartupListing(publisher: { $0.program == Self.zoom ? "Zoom Communications, Inc." : nil })
         func rows(_ query: String = "", _ column: StartupColumn = .name, _ ascending: Bool = true) -> [String] {
             listing.rows(items, query: query, sort: column, ascending: ascending).map(\.label)
         }

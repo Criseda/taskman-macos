@@ -1,6 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import Foundation
 
+/// A program as it is on disk now: a new version at the same path is another one.
+public struct ProgramFile: Sendable, Hashable {
+    public let path: String
+    private let inode: UInt64
+    private let changedSeconds: Int
+    private let changedNanos: Int
+
+    /// Nil when there is no such file, or the path is not a full one.
+    init?(_ path: String) {
+        var info = stat()
+        guard path.hasPrefix("/"), stat(path, &info) == 0 else { return nil }
+        self.path = path
+        inode = info.st_ino
+        // When anything about it changed: an installer can keep the modification date.
+        changedSeconds = info.st_ctimespec.tv_sec
+        changedNanos = info.st_ctimespec.tv_nsec
+    }
+}
+
 /// A program launchd starts, from its plist in one of the three folders apps install into (SPEC 4.4).
 public struct StartupItem: Sendable, Equatable, Identifiable {
     public enum Status: String, Sendable {
@@ -20,6 +39,8 @@ public struct StartupItem: Sendable, Equatable, Identifiable {
     public let label: String
     /// Nil when the plist may not be read.
     public let program: String?
+    /// The program's file when the list was read; nil when it is missing.
+    public let file: ProgramFile?
     public let status: Status?
     public let scope: Scope
 
@@ -37,6 +58,7 @@ public struct StartupItem: Sendable, Equatable, Identifiable {
         self.plist = plist
         self.label = label
         self.program = program
+        file = program.flatMap(ProgramFile.init)
         self.status = status
         self.scope = scope
     }
@@ -51,11 +73,18 @@ public struct StartupItem: Sendable, Equatable, Identifiable {
     }
 
     /// `KeepAlive` counts first: it starts the program at login too, and again when it ends. It is true, or the conditions
-    /// under which launchd does so.
+    /// under which launchd does so. Older plists have `OnDemand` false instead (`man launchd.plist`).
     static func status(_ contents: [String: Any]) -> Status {
         let keepAlive = contents["KeepAlive"]
+        if keepAlive == nil, contents["OnDemand"] as? Bool == false { return .keptRunning }
         if keepAlive as? Bool == true || (keepAlive as? [String: Any])?.isEmpty == false { return .keptRunning }
         return contents["RunAtLoad"] as? Bool == true ? .atLogin : .onDemand
+    }
+
+    /// Whether there is a file at `path` that TaskMan may not read.
+    private static func isLocked(_ path: String) -> Bool {
+        var info = stat()
+        return stat(path, &info) == 0 && info.st_mode & S_IFMT == S_IFREG && access(path, R_OK) != 0
     }
 
     /// The folders, and who their programs are installed for.
@@ -74,7 +103,8 @@ public struct StartupItem: Sendable, Equatable, Identifiable {
                 guard name.hasSuffix(".plist") else { return nil }
                 let path = "\(folder.path)/\(name)"
                 guard let data = FileManager.default.contents(atPath: path) else {
-                    // It may still start something: only what it says is unknown.
+                    // It may still start something: only what it says is unknown. Not a link left behind, or a folder.
+                    guard isLocked(path) else { return nil }
                     return StartupItem(
                         plist: path, label: (name as NSString).deletingPathExtension, program: nil, status: nil,
                         scope: folder.scope)
@@ -106,17 +136,17 @@ public enum StartupColumn: String, CaseIterable, Sendable {
 /// The page's rows: what the search finds, sorted.
 public struct StartupListing {
     /// The developer of a program; nil when unsigned, or not known yet.
-    private let publisher: (String) -> String?
+    private let publisher: (StartupItem) -> String?
 
-    public init(publisher: @escaping (String) -> String?) { self.publisher = publisher }
+    public init(publisher: @escaping (StartupItem) -> String?) { self.publisher = publisher }
 
     public func text(_ column: StartupColumn, of item: StartupItem) -> String {
         switch column {
         case .name: item.name
-        case .publisher: item.program.flatMap(publisher) ?? ""
-        case .status: item.status?.rawValue ?? "—"
+        case .publisher: publisher(item) ?? ""
+        case .status: item.status?.rawValue ?? ProcessFormat.unavailable
         case .scope: item.scope.rawValue
-        case .program: item.program ?? "—"
+        case .program: item.program ?? ProcessFormat.unavailable
         }
     }
 
