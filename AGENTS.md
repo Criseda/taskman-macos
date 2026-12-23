@@ -166,6 +166,8 @@ which lets other processes attach to TaskMan. The benches measure the plain buil
   Count threads with `PROC_PIDLISTTHREADS` (1.7 ms), not `PROC_PIDTASKINFO` (2.8 ms, which adds up every thread's times), and only while the Threads column is shown.
   Static data (user, parent, name, path, coalition, responsible pid) is cached by pid, checked against the start time from `proc_pid_rusage`, and re-read a tenth at a time each pass (`ProcessSampler`).
   For **every** process of another user (about 35 %: root, `_windowserver`, …), all of these except `SHORTBSDINFO` and `proc_pidpath` fail with `EPERM` (docs/spikes.md §1). Show what's available, never crash.
+- **Command lines:** `sysctl(KERN_PROCARGS2)` gives them for the current user's processes only (479 of 479; all 309 of other users failed with `EINVAL`; 2026-12-23, macOS 27.3). One pass over the 479 takes about 2.6 ms, half of P5's budget, so read each once and keep it, not on every pass; `exec` changes it but keeps the start time.
+  The buffer holds the argument count, the executable's path, the arguments and then the environment: stop after the count, because the environment often holds secrets.
 - **CPU time units:** on Apple Silicon, `ri_user_time` and `ri_system_time` are in **Mach absolute time ticks**, not nanoseconds. Convert with `mach_timebase_info`; on M-series it is 125/3 (`Util/MachTime.swift`). Getting this wrong makes CPU % roughly 40× too low.
 - **Per-process memory:** use `ri_phys_footprint`. That's what Activity Monitor's Memory column shows (A1).
 - **Resource coalitions:** `proc_pidinfo(pid, 20 /* PROC_PIDCOALITIONINFO */)` gives any pid's coalition id without privileges. `coalition_info_resource_usage` gives that coalition's totals.
@@ -300,15 +302,16 @@ file.
 | 7 | Performance page | `App/Graphs` | SPEC 4.3 |
 | 8 | Ending tasks | `Control/` + UI | SPEC 4.5 |
 | 9 | Startup apps page | `Startup/` + UI | SPEC 4.4 |
-| 15 | Details columns: Status, CPU time, Kind, Publisher, Preventing sleep | `Processes/` + UI | SPEC 4.2's added columns, and Preventing sleep on the Processes page (4.1); P5 and P3 measured with each column shown |
+| 15 | Details columns: Status, CPU time, Command line, Kind, Publisher, Preventing sleep | `Processes/` + UI | SPEC 4.2's added columns, and Preventing sleep on the Processes page (4.1); P5 and P3 measured with each column shown |
 | 16 | GPU and Network columns | `Processes/` + UI | SPEC 4.9, after a spike on reading them without privileges; P5 and P3 measured with each column shown |
+| 17 | Freeze the list with Ctrl, Refresh Now | `App/Tables`, `App/Model` | SPEC 4.0's two criteria (issue #47) |
 | 10 | Hotkey, background mode, menu bar | `App/Hotkey` | SPEC 4.6, 4.7; P1, P2, P7 pass |
 | 11 | Updates | `App/Updates` | SPEC 4.8 |
 | 12 | Bench harness | `scripts/`, `taskman-bench` | `make bench` covers P1–P7, P10 and writes `bench.json` |
 | 13 | Release pipeline + cask | `scripts/release.sh`, tap | Tagging `vX.Y.Z` produces the zip and appcast; cask from SPEC Appendix A installs it |
 | 14 | README + comparison table | docs | SPEC sections 7 and 8 |
 
-Ticket 12 can start right after ticket 2, so budgets are enforced from early on. Tickets 15 and 16 were added after the others were numbered and come after ticket 9, in that order.
+Ticket 12 can start right after ticket 2, so budgets are enforced from early on. Tickets 15, 16 and 17 were added after the others were numbered; "Next, in order" says when they come.
 Publisher reads code signatures with the Security framework, which `TaskManKit` may not import: the ticket either reads them in the app target or asks the maintainer to allow Security in the kit.
 
 **Where things stand:** Phase 0 is done (docs/spikes.md).
@@ -326,7 +329,7 @@ Publisher reads code signatures with the Security framework, which `TaskManKit` 
 
 **Next, in order** (the maintainer's decision, 2026-12-21; it replaces the table's order):
 1. For the 0.1 preview (SPEC §8, GitHub milestone "0.1 preview"): ticket 8 (End task and Force end; rules in issue #19), ticket 10 (hotkey and background; issue #20), ticket 7 (the four graphs), ticket 13 (zip and cask, no appcast yet).
-2. For v1: the rest of tickets 7 and 8, then 9, 15, 16, 11, 14, and the appcast part of 13.
+2. For v1: the rest of tickets 7 and 8, then 17, 9, 15, 16, 11, 14, and the appcast part of 13.
 
 - TaskMan stays ad-hoc signed: no Developer ID for now (the maintainer's decision, 2026-12-21).
 - P6's budget is 400 ms (the maintainer's decision, 2026-12-22; 0.1.0 measured 305.8 ms). Launch time depends on how
