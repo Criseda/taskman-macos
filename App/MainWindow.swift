@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import AppKit
 import SwiftUI
+import TaskManKit
 
 /// The main window (SPEC 4.0), built in AppKit as a standard Mac window such as Notes': a sidebar of pages in a
 /// split view, and a toolbar with the sidebar button, the page's title and the search field, centred where
@@ -11,7 +12,7 @@ import SwiftUI
 /// the same pages without a sidebar split view or toolbar.
 @MainActor
 final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearchFieldDelegate,
-    NSMenuItemValidation
+    NSMenuItemValidation, NSWindowDelegate
 {
     private let windowModel: WindowModel
     private let model: LiveModel
@@ -65,10 +66,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
         if !window.setFrameUsingName("main") { window.center() }
         NotificationCenter.default.addObserver(
             self, selector: #selector(resized(_:)), name: NSWindow.didResizeNotification, object: window)
-        for name in [NSWindow.didEnterFullScreenNotification, NSWindow.didExitFullScreenNotification] {
-            NotificationCenter.default.addObserver(
-                self, selector: #selector(fullScreenChanged(_:)), name: name, object: window)
-        }
+        window.delegate = self
         follow()
     }
 
@@ -79,9 +77,11 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
         if let window { splitViewController.resized(to: window.frame.width) }
     }
 
-    @objc private func fullScreenChanged(_ note: Notification) {
-        windowModel.isFullScreen = window?.styleMask.contains(.fullScreen) == true
-    }
+    // Full screen counts from the start of its animation to the end of the one back: in between, the window's frame is
+    // neither size, and not one for Summary View to keep.
+    func windowWillEnterFullScreen(_ notification: Notification) { windowModel.isFullScreen = true }
+    func windowDidFailToEnterFullScreen(_ window: NSWindow) { windowModel.isFullScreen = false }
+    func windowDidExitFullScreen(_ notification: Notification) { windowModel.isFullScreen = false }
 
     /// Keeps the title, the search text and the window level in step with the model.
     private func follow() {
@@ -111,12 +111,14 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
             window.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
             window.collectionBehavior.remove(.fullScreenNone)
             window.toolbar?.isVisible = true
-            window.setFrame(frame, display: false)
-            window.minSize = Self.minSize
             // The display it was on may be gone.
-            if !NSScreen.screens.contains(where: { $0.visibleFrame.intersects(frame) }) { window.center() }
+            window.setFrame(
+                WindowPlacement.restored(frame, in: NSScreen.screens.map(\.visibleFrame)), display: false)
+            window.minSize = Self.minSize
             splitViewController.isSummary = false
             windowModel.summaryView = false
+            // Setting the name also applies the frame saved under it.
+            window.saveFrame(usingName: "main")
             window.setFrameAutosaveName("main")
         } else if canSummarise {
             let frame = window.frame
@@ -132,17 +134,16 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
             window.maxSize = NSSize(width: 360, height: CGFloat.greatestFiniteMagnitude)
             // The page's own smallest width goes with its large graph.
             window.layoutIfNeeded()
-            var size = window.frameRect(
+            let size = window.frameRect(
                 forContentRect: NSRect(origin: .zero, size: PerformancePage.summarySize(model.snapshot))
             ).size
-            size.height = min(size.height, window.screen?.visibleFrame.height ?? size.height)
-            window.setFrame(
-                NSRect(origin: NSPoint(x: frame.minX, y: frame.maxY - size.height), size: size), display: true)
+            let area = (window.screen ?? NSScreen.main)?.visibleFrame ?? frame
+            window.setFrame(WindowPlacement.shrunk(frame, to: size, in: area), display: true)
         }
     }
 
     private var canSummarise: Bool {
-        windowModel.page == .performance && window?.styleMask.contains(.fullScreen) == false
+        windowModel.page == .performance && !windowModel.isFullScreen
     }
 
     // MARK: Toolbar
