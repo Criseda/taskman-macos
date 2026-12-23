@@ -157,7 +157,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
     private func endTaskToolbarItem() -> NSToolbarItem {
         let item = EndTaskToolbarItem(itemIdentifier: Self.endTaskItem)
         item.canEnd = { [endTasks] in endTasks.canEnd }
-        item.endTitle = { [endTasks] in endTasks.endTitle }
+        item.restarts = { [endTasks] in endTasks.restarts }
         endTasks.canEndMayHaveChanged = { [weak item] in item?.validate() }
         item.label = "End Task"
         item.title = "End Task"
@@ -175,7 +175,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         if menuItem.action == #selector(copy(_:)) { return windowModel.page == .performance && model.snapshot != nil }
-        return endTasks.canEnd
+        return endTasks.canEnd && !endTasks.restarts  // Force End
     }
 
     /// Edit → Copy on the Performance page: the selected resource's figures as text (SPEC 4.3). A text field with the
@@ -206,14 +206,17 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
 private final class EndTaskToolbarItem: NSMenuToolbarItem {
     var canEnd: () -> Bool = { false }
 
-    var endTitle: () -> String = { "End Task" }
+    var restarts: () -> Bool = { false }
 
     override func validate() {
         isEnabled = canEnd()
-        let now = endTitle()
+        let restarts = restarts()
+        let now = restarts ? "Restart" : "End Task"
         guard title != now else { return }
         title = now
         label = now
-        toolTip = now == "Restart" ? "End the selected tasks; macOS starts them again" : "End the selected tasks"
+        toolTip = restarts ? "End the selected tasks; macOS starts them again" : "End the selected tasks"
+        // Its menu holds only Force End, which Restart replaces.
+        showsIndicator = !restarts
     }
 }

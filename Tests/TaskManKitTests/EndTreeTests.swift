@@ -149,9 +149,23 @@ struct RestartTests {
             #expect(system.log == ["TERM 5"])
             #expect(result.leader == outcome)
         }
-        let system = FakeSystem(processes, apps: [5: true])
-        _ = await system.ender().end([request], mode: .force)
-        #expect(system.log == ["force quit 5"])
+    }
+
+    @Test(
+        "Restart kills a process that ignores the signal; beside a forced row it is killed at once, without its group")
+    func stubborn() async throws {
+        let processes = [5, 6, 7].map { TaskEnderRuleTests.process($0) }
+        let me = GroupingTests.me
+        let restart = try TaskEnderRuleTests.group([processes[0], processes[1]]).restarting(
+            ifIn: ["/opt/a/p5"], currentUID: me)
+        let system = FakeSystem(processes, apps: [5: true], stubborn: [5])
+        let result = try #require(await system.ender().end([restart], mode: .end).first)
+        #expect(system.log == ["TERM 5", "KILL 5"])
+        #expect(result.leader == .ended)
+
+        let forced = FakeSystem(processes, apps: [5: true])
+        _ = await forced.ender().end([restart, EndRequest(process: processes[2])], mode: .force)
+        #expect(Set(forced.log) == ["KILL 5", "KILL 7"])
     }
 
     @Test("finds whether a program runs, by its path")
@@ -174,6 +188,9 @@ struct RestartTests {
         let both = EndText.question(mode: .end, requests: [finder, other], otherPrograms: [])
         #expect(both.title == "End 2 tasks?")
         #expect(both.detail == "p5 and p6.\nmacOS starts p5 again.")
+        let forced = EndText.question(mode: .force, requests: [finder, other], otherPrograms: [])
+        #expect(forced.title == "Force end 2 tasks?")
+        #expect(forced.detail == "p5 and p6.\nmacOS starts p5 again.\nUnsaved work will be lost.")
     }
 }
 

@@ -144,7 +144,7 @@ public struct TaskEnder: Sendable {
             EndResult(request: request, leader: outcome, members: request.members.map { _ in .leftAlone })
         }
 
-        if request.restarts && mode == .end { return leaderOnly(await restart(request.leader)) }
+        if request.restarts { return leaderOnly(await restart(request.leader, mode: mode)) }
 
         let refused = send(to: request.leader, mode: mode)
         switch refused {
@@ -174,10 +174,15 @@ public struct TaskEnder: Sendable {
     }
 
     /// Ends a process that launchd then starts again. With a signal, also when it is an app: Finder asked to quit exits
-    /// successfully, and launchd would leave it closed.
-    private func restart(_ target: EndTarget) async -> EndOutcome {
-        if let refused = send(to: target, mode: .end, asApp: false) { return refused }
-        guard await exited([target], within: timeout) else { return .stillRunning }
+    /// successfully, and launchd would leave it closed. One that does not leave in time is killed: rows with Restart
+    /// have no Force end, and launchd does the same with its jobs.
+    private func restart(_ target: EndTarget, mode: EndMode) async -> EndOutcome {
+        if let refused = send(to: target, mode: mode, asApp: false) { return refused }
+        if await !exited([target], within: timeout) {
+            // Exited just now is as good as killed.
+            if let refused = send(to: target, mode: .force, asApp: false), refused != .alreadyExited { return refused }
+            guard await exited([target], within: timeout) else { return .stillRunning }
+        }
         guard let path = target.path else { return .notRestarted }
         let deadline = ContinuousClock.now + restartTimeout
         while !control.runs(path, target.uid) {

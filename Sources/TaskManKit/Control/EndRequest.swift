@@ -46,7 +46,7 @@ public struct EndRequest: Sendable, Equatable {
     public var members: [EndTarget]
     /// True for End Process Tree: `members` are what the leader started, directly or through others.
     public var isTree = false
-    /// True when launchd starts the leader again once it has ended: End task is Restart (`restarting`).
+    /// True when launchd starts the leader again once it has ended: Restart takes the place of End task and Force end (`restarting`).
     public var restarts = false
 
     /// One process, on either page.

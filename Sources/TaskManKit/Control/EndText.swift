@@ -8,8 +8,8 @@ public enum EndText {
         mode: EndMode, requests: [EndRequest], otherPrograms: [EndTarget]
     ) -> (title: String, detail: String) {
         if requests.contains(where: \.isTree) { return treeQuestion(requests) }
-        let restarted = mode == .end ? requests.filter(\.restarts) : []
-        let verb = mode == .force ? "Force end" : restarted.count == requests.count ? "Restart" : "End"
+        let restarted = requests.filter(\.restarts)
+        let verb = restarted.count == requests.count ? "Restart" : mode == .force ? "Force end" : "End"
         let count = otherPrograms.count
         let more = count == 0 ? "" : count == 1 ? " and 1 other program" : " and \(count) other programs"
         let title =

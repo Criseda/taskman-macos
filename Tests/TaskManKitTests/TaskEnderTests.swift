@@ -118,10 +118,12 @@ final class FakeSystem: Sendable {
     let followers: [pid_t: [pid_t]]
     /// Whether launchd starts a process again.
     let restarts: Bool
+    /// Pids that ignore SIGTERM.
+    let stubborn: Set<pid_t>
 
     init(
         _ processes: [ProcessSample], apps: [pid_t: Bool] = [:], signalErrors: [pid_t: Int32] = [:],
-        followers: [pid_t: [pid_t]] = [:], restarts: Bool = true
+        followers: [pid_t: [pid_t]] = [:], restarts: Bool = true, stubborn: Set<pid_t> = []
     ) {
         var live: [pid_t: UInt64?] = [:]
         for p in processes { live.updateValue(p.usage?.startTime, forKey: p.pid) }
@@ -130,6 +132,7 @@ final class FakeSystem: Sendable {
         self.signalErrors = signalErrors
         self.followers = followers
         self.restarts = restarts
+        self.stubborn = stubborn
     }
 
     var log: [String] { state.withLock { $0.log } }
@@ -156,7 +159,7 @@ final class FakeSystem: Sendable {
                 state.withLock {
                     $0.log.append("\(signal == SIGKILL ? "KILL" : "TERM") \(pid)")
                     if let error = signalErrors[pid] { return error }
-                    exit(pid, &$0)
+                    if signal == SIGKILL || !stubborn.contains(pid) { exit(pid, &$0) }
                     return 0
                 }
             },

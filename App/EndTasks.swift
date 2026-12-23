@@ -41,12 +41,11 @@ final class EndTasks {
 
     var canEnd: Bool { !asking && source?.endRequests().isEmpty == false }
 
-    /// "Restart" while every selected row is one launchd starts again, as Windows shows for Explorer.
-    var endTitle: String {
-        guard !restartedPrograms.isEmpty, let requests = source?.endRequests(), !requests.isEmpty,
-            requests.allSatisfy({ $0.restarting(ifIn: restartedPrograms).restarts })
-        else { return "End Task" }
-        return "Restart"
+    /// True while every selected row is one launchd starts again: Restart then takes the place of End task and Force
+    /// end, as in Windows for Explorer. Such a process always comes back, so "Force End" would promise too much.
+    var restarts: Bool {
+        guard !restartedPrograms.isEmpty, let requests = source?.endRequests(), !requests.isEmpty else { return false }
+        return requests.allSatisfy { $0.restarting(ifIn: restartedPrograms).restarts }
     }
 
     /// Reads which programs launchd starts again, in the background. Once, after the first frame (budget P6).
@@ -60,8 +59,9 @@ final class EndTasks {
     /// Ends the selected rows. The sheet names, and `TaskEnder` ends, the processes as they are listed now.
     func end(_ mode: EndMode, fromKeys: Bool = false) {
         guard let source else { return }
-        var requests = source.endRequests()
-        if mode == .end { requests = requests.map { $0.restarting(ifIn: restartedPrograms) } }
+        let requests = source.endRequests().map { $0.restarting(ifIn: restartedPrograms) }
+        // ⌘⌫ on a row with Restart restarts it, after asking.
+        let mode = requests.allSatisfy(\.restarts) ? .end : mode
         end(requests, mode: mode, trigger: fromKeys ? .keys : source.endTrigger)
     }
 

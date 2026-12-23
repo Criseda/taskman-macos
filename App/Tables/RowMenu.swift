@@ -27,12 +27,15 @@ enum RowMenu {
         to menu: NSMenu, endTasks: EndTasks?, alwaysAsks: Bool, trees: (() -> [EndRequest])? = nil
     ) {
         let enabled = endTasks?.canEnd == true
-        let title = endTasks?.endTitle ?? "End Task"
+        let restarts = endTasks?.restarts == true
+        let title = restarts ? "Restart" : "End Task"
         menu.addItem(
             ActionMenuItem(alwaysAsks ? "\(title)…" : title, enabled: enabled) { [weak endTasks] in
                 endTasks?.end(.end)
             })
-        menu.addItem(ActionMenuItem("Force End…", enabled: enabled) { [weak endTasks] in endTasks?.end(.force) })
+        if !restarts {
+            menu.addItem(ActionMenuItem("Force End…", enabled: enabled) { [weak endTasks] in endTasks?.end(.force) })
+        }
         if let trees {
             menu.addItem(
                 ActionMenuItem("End Process Tree…", enabled: enabled) { [weak endTasks] in
