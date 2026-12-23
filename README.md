@@ -11,13 +11,14 @@
 </h1>
 
 <p align="center">
-  <b>Windows Task Manager, as a proper Mac app.</b><br>
+  <b>A task manager for the Mac that works the way Windows users expect.</b><br>
   See which <i>app</i> is slowing your Mac down, not which of 1,000 processes.
 </p>
 
 <p align="center">
   <a href="#install">Install</a> ·
-  <a href="#what-it-does">What it does</a> ·
+  <a href="#your-habits-still-work">Your habits still work</a> ·
+  <a href="#not-yet">Not yet</a> ·
   <a href="#build">Build</a> ·
   <a href="CHANGELOG.md">Changelog</a>
 </p>
@@ -48,66 +49,89 @@ and move TaskMan to Applications.
 
 To update, run `brew upgrade --cask taskman` or download the new zip.
 
-## What it does
+## Your habits still work
 
-TaskMan is an early preview: these parts work today.
+You know Task Manager. Your Mac came with something else. TaskMan is for
+getting on with the job without learning a new tool first.
 
-### Processes
-
-Each running app is one row, with its helper processes folded underneath.
-CPU, memory and disk are shaded by load, so the heavy one stands out.
-
-### Performance
-
-The last 60 seconds of CPU (as a whole or per core), memory, each disk and
-each network connection.
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/performance-dark.png">
-    <img src="docs/images/performance-light.png" width="860" alt="The Performance page: a graph of the last 60 seconds of CPU use, with the clock speeds and caches of the chip">
-  </picture>
-</p>
-
-### Details
-
-Every process, as a flat list or a tree.
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/details-dark.png">
-    <img src="docs/images/details-light.png" width="860" alt="The Details page as a tree: each process under its parent">
-  </picture>
-</p>
-
-### Keys
-
-| Keys | What they do |
+| On Windows, you… | In TaskMan |
 |---|---|
-| <kbd>⌃</kbd> <kbd>⇧</kbd> <kbd>Esc</kbd> | Open TaskMan from anywhere, once you turn it on |
-| <kbd>⌘</kbd> <kbd>F</kbd> | Search by name, PID or bundle ID |
-| <kbd>⌫</kbd> | End Task |
-| <kbd>⌘</kbd> <kbd>⌫</kbd> | Force End |
+| press <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Esc</kbd> | Same keys, from any app, once you turn them on |
+| look for the strongest colour | Same heat map, in your Mac's accent colour |
+| press <kbd>Delete</kbd> to end a task | <kbd>⌫</kbd>, and it asks first |
+| right-click → Go to details | Same |
+| right-click → Open file location | Show in Finder |
+| change the CPU graph to logical processors | Same |
+| expect CPU to add up to 100 % | It does, however many cores you have |
 
-With the hotkey on, TaskMan stays in the menu bar and measures nothing
-while its window is closed.
+Mac habits work too: <kbd>⌘</kbd> <kbd>F</kbd> searches,
+<kbd>⌘</kbd> <kbd>1</kbd> to <kbd>⌘</kbd> <kbd>3</kbd> switch pages, and
+<kbd>⌘</kbd> <kbd>⌫</kbd> is Force End.
 
-### Limits and plans
+## One app, one row
 
-TaskMan needs no administrator rights. Processes owned by other users
-(root and system accounts) are listed, but macOS only gives their
-per-process numbers to a privileged helper, planned for v1.1.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/grouping-dark.svg">
+    <img src="docs/images/grouping-light.svg" width="760" alt="Ten separate Safari processes on the left become one row on the right: Safari (10), 7.3 % CPU, 3.05 GB">
+  </picture>
+</p>
 
-Planned for v1: a Startup apps page, Run New Task, End Process Tree, more
-columns, and updates from inside the app. [SPEC.md](SPEC.md) has the
-whole plan.
+## And some extras
+
+- 🌳 **A family tree.** See which process started which.
+- 🏎️ **Your chip, core by core.** Performance and Efficiency cores, each
+  with its own clock speed.
+- 🛟 **A safety net.** About to end Terminal with your dev server running
+  in it? TaskMan asks first.
+- 😴 **Real rest.** Close the window and TaskMan stops measuring.
+
+<table>
+  <tr>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/performance-dark.png">
+        <img src="docs/images/performance-light.png" alt="The Performance page: a graph of the last 60 seconds of CPU use, with the clock speeds and caches of the chip">
+      </picture>
+    </td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/details-dark.png">
+        <img src="docs/images/details-light.png" alt="The Details page as a tree: each process under its parent">
+      </picture>
+    </td>
+  </tr>
+  <tr>
+    <td align="center"><b>Performance:</b> CPU, memory, disks and networks</td>
+    <td align="center"><b>Details:</b> every process, as a list or a tree</td>
+  </tr>
+</table>
+
+## Not yet
+
+TaskMan is an early preview.
+
+| Missing today | Planned for |
+|---|---|
+| Startup apps page | v1 |
+| GPU and Network columns | v1, if macOS allows it without admin rights |
+| Run New Task, End Process Tree | v1 |
+| Updates from inside the app | v1 |
+| Per-process numbers for root and system processes | v1.1: macOS only gives them to a privileged helper |
+
+The whole plan is in [SPEC.md](SPEC.md).
 
 ## Budgets
 
-Every release is measured against fixed budgets on a reference machine,
-for example under 2.5 % CPU with the window open and under 0.1 % in the
-background. The full list is in [SPEC.md §5](SPEC.md#5-performance-budgets);
-the v1 README will compare the results with Activity Monitor.
+A task manager should not be the task that needs managing. Every release
+must stay under fixed limits on a reference Mac:
+
+| | CPU | Memory |
+|---|---|---|
+| Window open | under 2.5 % | under 80 MB |
+| In the background | under 0.1 % | under 35 MB |
+
+All ten budgets are in [SPEC.md §5](SPEC.md#5-performance-budgets).
 
 ## Build
 
@@ -128,3 +152,6 @@ for the architecture, conventions and build order, and
 ## License
 
 GNU GPL-3.0, see [LICENSE](LICENSE).
+
+TaskMan is an independent project, not affiliated with or endorsed by
+Microsoft. Windows is a trademark of the Microsoft group of companies.
