@@ -24,8 +24,8 @@ public enum GroupColumn: String, CaseIterable, Sendable {
     /// The first click on its header sorts largest first, and Yes before no.
     public var sortsLargestFirst: Bool { self != .name }
 
-    /// Shown only once chosen in the header's menu.
-    public var startsHidden: Bool { !details.isEmpty }
+    /// Shown only once chosen in the header's menu. Windows' page also opens with Network and without GPU.
+    public var startsHidden: Bool { self == .gpu || self == .preventsSleep }
 
     /// What the sampler has to read for it, beyond what every list shows.
     public var details: ProcessDetails {

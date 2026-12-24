@@ -142,7 +142,10 @@ file.
     `-NSApplicationCrashOnExceptions YES`. After a crash, macOS asks at the next launch whether to reopen the windows,
     before `applicationDidFinishLaunching`; `-ApplePersistenceIgnoreState YES` skips the question;
   - a header cell ignores its font for plain titles and draws the sorted title in its own small bold
-    (`HeaderTitle`).
+    (`HeaderTitle`);
+  - a table's header loses its frosted backing, and rows show through, as soon as `NSTableHeaderView.draw` or
+    `NSTableHeaderCell.draw` is overridden, and AppKit copies header cells byte for byte, so a Swift value stored in one
+    crashes. `TotalsHeaderView` moves AppKit's columns down with `headerRect(ofColumn:)` and draws only the totals;
   - a cell that draws any colour is kept in memory in full colour, and one with only grey text in far less: painting the
     lightest tint behind every number cost about 5 MB, so `TableCell` sets its tint as the layer's background.
 

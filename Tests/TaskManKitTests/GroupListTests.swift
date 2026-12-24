@@ -201,6 +201,11 @@ struct GroupListTests {
         #expect(format.text(.cpu, of: first) == "", "no interval yet: blank, not —")
     }
 
+    @Test("the Processes page opens with Windows' columns: Network, but not GPU")
+    func columnsAtFirst() {
+        #expect(GroupColumn.allCases.filter { !$0.startsHidden } == [.name, .cpu, .memory, .disk, .network])
+    }
+
     @Test("header totals: CPU busy %, memory used %, disk MB/s")
     func headerTotals() {
         let memory = MemorySample(

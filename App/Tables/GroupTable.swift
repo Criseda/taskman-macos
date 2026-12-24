@@ -36,6 +36,7 @@ struct GroupTable: NSViewRepresentable {
             table.intercellSpacing = NSSize(width: 1, height: 0)
             table.rowHeight = 22
             table.floatsGroupRows = false
+            table.headerView = table.headerView.map(TotalsHeaderView.init(replacing:))
             table.target = coordinator
             table.doubleAction = #selector(GroupTableCoordinator.doubleClicked(_:))
         }
@@ -64,8 +65,7 @@ extension GroupColumn: TaskColumn {
         switch self {
         case .name: 300
         case .cpu, .memory, .gpu: 90
-        case .disk: 100
-        case .network: 120
+        case .disk, .network: 100
         case .preventsSleep: 130
         }
     }
