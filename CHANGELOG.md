@@ -7,9 +7,9 @@
   the whole Mac need an administrator's password; those off in System Settings can only be turned on there.
   It is ⌘3, so Details is now ⌘4.
 - **More columns.** Details shows each process's Status: Running, Suspended or, for an app that leaves clicks unanswered,
-  Not responding. Right-click the header for CPU time, Command line, Kind (Apple silicon or Intel), Publisher and
-  Preventing sleep. The Processes page has that menu too, with Preventing sleep. The Details page's column widths, order
-  and sort start afresh once.
+  Not responding. Right-click the header for User, Threads, CPU time, Command line, Kind (Apple silicon or Intel), Publisher and
+  Preventing sleep. The Processes page has that menu too, with Preventing sleep. User and Threads are hidden
+  at first, so that the list fits the window. The Details page's column widths, order and sort start afresh once.
 - **End Process Tree**, in a row's menu on the Details page: ends a process and everything it started, after asking.
 - **Restart** in place of End Task and Force End for Finder, the Dock and the other macOS processes that start again by themselves.
 - **Run New Task** (⌘N, and in the toolbar) opens an app, file or folder by name or path.

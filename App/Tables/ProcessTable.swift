@@ -61,13 +61,14 @@ struct ProcessTable: NSViewRepresentable {
 }
 
 extension ProcessColumn: TaskColumn {
+    /// The columns shown at first are 800 points together, with the space between them: the default window's list.
     var width: CGFloat {
         switch self {
-        case .name: 240
-        case .pid: 60
+        case .name: 184
+        case .pid: 50
         case .user: 90
         case .cpu: 60
-        case .memory: 80
+        case .memory: 78
         case .threads: 60
         case .diskRead, .diskWrite: 90
         case .status: 100

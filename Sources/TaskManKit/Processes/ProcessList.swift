@@ -16,8 +16,8 @@ public enum ProcessColumn: String, CaseIterable, Sendable {
         case .cpu: "CPU %"
         case .memory: "Memory"
         case .threads: "Threads"
-        case .diskRead: "Disk read/s"
-        case .diskWrite: "Disk write/s"
+        case .diskRead: "Disk read"
+        case .diskWrite: "Disk write"
         case .cpuTime: "CPU time"
         case .commandLine: "Command line"
         case .kind: "Kind"
@@ -37,9 +37,9 @@ public enum ProcessColumn: String, CaseIterable, Sendable {
     /// The first click on its header sorts largest first, and Yes before no.
     public var sortsLargestFirst: Bool { isNumeric || self == .preventsSleep }
 
-    /// Shown only once chosen in the header's menu.
+    /// Shown only once chosen in the header's menu. The others fit the default window without scrolling sideways.
     public var startsHidden: Bool {
-        [.cpuTime, .commandLine, .kind, .publisher, .preventsSleep].contains(self)
+        [.user, .threads, .cpuTime, .commandLine, .kind, .publisher, .preventsSleep].contains(self)
     }
 
     /// What the sampler has to read for it, beyond what every list shows.

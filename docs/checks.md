@@ -197,13 +197,13 @@ The window is marked non-restorable, which keeps AppKit's focus-loss snapshot ou
 
 `make run`, then:
 
-1. The table lists every process, sorted by CPU %, highest first. Columns: Name, PID, Status, User, CPU %, Memory, Threads, Disk read/s, Disk write/s. The numbers change every second; the selected row and the scroll position stay.
+1. The table lists every process, sorted by CPU %, highest first. Columns: Name, PID, Status, CPU %, Memory, Disk read, Disk write, which fit the default window (960×640) without scrolling sideways. The numbers change every second; the selected row and the scroll position stay.
 2. Click each column header: the rows sort by it; click again to reverse. Quit and relaunch: the sort and the column widths and order are kept.
    Right-click the header: the menu hides and shows each column except Name, and a hidden column stays hidden after a relaunch.
 3. Rows of other users (root, `_windowserver`, …) show "—" in CPU %, Memory, Threads, both Disk columns, CPU time and Command line. Hovering a "—" shows "Needs admin helper (v1.1)".
 4. On the Details page, ⌘F focuses the search field. Typing "safari", a PID, or a bundle ID such as "com.apple.Safari" narrows the list with each key; clearing it brings every row back. The first search after a launch does not hold up typing; matches by bundle ID may follow a moment later.
 5. View → Show Processes as Tree (⌥⌘T): processes nest under their parents (`launchd` near the top), each parent with a disclosure triangle that collapses and expands it, as on the Processes page: also ←, →, and ⌥-click for everything under it. A parent that is opened again has its children as they were. A search in tree mode keeps each match's parents. The choice is kept after a relaunch.
-6. Right-click the header and show CPU time, Command line, Kind, Publisher and Preventing sleep: each fills within a second, Publisher a moment later. Hovering a command line shows all of it. Play a sound in an app: Preventing sleep says Yes for that app, not for coreaudiod. In Terminal, run `sleep 100` and press Ctrl+Z: its Status is Suspended until `fg`.
+6. Right-click the header and show User, Threads, CPU time, Command line, Kind, Publisher and Preventing sleep: each fills within a second, Publisher a moment later. Hovering a command line shows all of it. Play a sound in an app: Preventing sleep says Yes for that app, not for coreaudiod. In Terminal, run `sleep 100` and press Ctrl+Z: its Status is Suspended until `fg`.
 7. When an app hangs (the pointer turns into the spinning wheel over it), its Status becomes Not responding some 15 seconds after a click it did not answer, and Running again once it answers.
 
 ## Manual records

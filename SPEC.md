@@ -70,8 +70,9 @@ The window follows Windows 11's Task Manager, whose sidebar, toolbar search and 
 ### 4.2 Details page
 Every process, one row each (Windows' Details page).
 - Flat list and tree view (toggle). (M)
-- Columns: Name, PID, Status, User, CPU %, Memory, Threads, Disk read/s, Disk write/s. Sortable. (M)
+- Columns: Name, PID, Status, CPU %, Memory, Disk read, Disk write. Sortable. They fit the default window without scrolling sideways (the maintainer's decision, 2026-12-24). (M)
 - More columns, hidden until chosen in the header's menu (the sampler reads a column's data only while it is shown):
+  - User and Threads. (T)
   - CPU time: the CPU time the process has used since it started, as in Windows' Details page. (T)
   - Command line: the program and its arguments, as in Windows' Details page, for the user's own processes; "—" for those of other users. The tooltip shows all of it. Arguments can hold passwords, so TaskMan never saves them, and never shows the environment variables that macOS returns with them (the maintainer's decision, 2026-12-23, issue #48). (T)
   - Kind: "Apple silicon", or "Intel" for a process running under Rosetta. (T)
