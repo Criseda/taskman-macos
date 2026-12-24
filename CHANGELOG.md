@@ -20,6 +20,7 @@
   and the same again brings it back.
 - **Hold Ctrl** to keep the list still while you aim at a row, as in Windows. The graphs go on. The title says so meanwhile.
 - **Refresh Now** (⌘R or F5, in the View menu) takes a sample at once, also while updates are paused.
+- A click held for a moment no longer loses its selection to the next update: the list keeps still while the button is down.
 - End Task in the toolbar is no longer grey right after Go to Details.
 
 ## 0.1.0

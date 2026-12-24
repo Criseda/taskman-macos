@@ -49,6 +49,8 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
     private var dataShown = false
     /// Called with what the shown columns need, at first and when the user shows or hides one.
     private var columnsShown: (ProcessDetails) -> Void = { _ in }
+    /// A refresh came while the mouse button was down.
+    private var refreshWaits = false
     /// The inspector follows the selection. Called a moment later: the selection can change while SwiftUI updates.
     private var selectionChanged: (ListSelection) -> Void = { _ in }
 
@@ -115,6 +117,10 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
         let headerMenu = NSMenu()
         headerMenu.delegate = self
         table.headerView?.menu = headerMenu
+        table.forceSelected = { [weak self] in self.map { $0.selected = Set($0.selectedIDs()) } }
+        table.released = { [weak self] in
+            if let self, self.refreshWaits { self.refresh() }
+        }
         table.userOpens = { [weak self] item, open, all in self?.userOpens(item, open, all: all) }
         table.endKeys.end = { [weak endTasks] in endTasks?.end($0, fromKeys: true) }
         self.table = table
@@ -155,8 +161,18 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
     }
 
     /// Makes the rows again and applies the difference. Cells change in place, without Core Animation's implicit fades.
-    final func refresh() {
-        guard table != nil else { return }
+    ///
+    /// Not while the mouse button is down on a row, but once it is up: until then the table has not said what the click
+    /// selects, so the refresh would put the old selection back, and rows would move away under the pointer.
+    ///
+    /// - evenPressed: for a change the click itself makes.
+    final func refresh(evenPressed: Bool = false) {
+        guard let table else { return }
+        guard evenPressed || !table.isPressed else {
+            refreshWaits = true
+            return
+        }
+        refreshWaits = false
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         rebuild()
@@ -364,7 +380,7 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
         table.syncing = true
         if open { table.expandItem(item) } else { table.collapseItem(item) }
         table.syncing = false
-        refresh()
+        refresh(evenPressed: true)
     }
 
     func outlineView(_ outlineView: NSOutlineView, shouldCollapseItem item: Any) -> Bool {
@@ -493,6 +509,11 @@ final class TaskOutlineView: NSOutlineView {
     /// before the trackpad is pressed harder, and by then a new sample may have moved it.
     private var pressed: (item: Any, wasSelected: Bool)?
     private var wasForceClick = false
+    /// The mouse button is down on the list.
+    private(set) var isPressed = false
+    var released: (() -> Void)?
+    /// A Force click selected its row: AppKit tells only once the button is up.
+    var forceSelected: (() -> Void)?
 
     /// Follows the pressure while the button is down. AppKit's table reads the events itself until the button is up and
     /// leaves those of the pressure in the queue, so neither `pressureChange` nor `quickLook` is called for a Force click
@@ -500,6 +521,7 @@ final class TaskOutlineView: NSOutlineView {
     override func mouseDown(with event: NSEvent) {
         let row = self.row(at: convert(event.locationInWindow, from: nil))
         wasForceClick = false
+        isPressed = true
         pressed = nil
         if event.modifierFlags.isDisjoint(with: [.command, .shift, .control]), let item = item(atRow: row),
             delegate?.outlineView?(self, shouldSelectItem: item) ?? true
@@ -515,8 +537,10 @@ final class TaskOutlineView: NSOutlineView {
         // What came since the timer last fired.
         readPressure()
         pressed = nil
+        isPressed = false
         // Known only now: a Force click starts as an ordinary one.
         if !wasForceClick { tryToPerform(#selector(MainSplitViewController.endPeek(_:)), with: self) }
+        released?()
     }
 
     private func readPressure() {
@@ -536,6 +560,7 @@ final class TaskOutlineView: NSOutlineView {
         let row = self.row(forItem: item)
         guard row >= 0 else { return }
         if selectedRowIndexes != [row] { selectRowIndexes([row], byExtendingSelection: false) }
+        forceSelected?()
         let action =
             wasSelected
             ? #selector(MainSplitViewController.togglePeek(_:))
