@@ -42,7 +42,8 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
         didSet {
             guard selected != oldValue else { return }
             endTasks?.canEndMayHaveChanged()
-            reportSelection()
+            // The inspector follows once the button is up: an ordinary click may close it instead.
+            if table?.isPressed == true { reportWaits = true } else { reportSelection() }
         }
     }
     private var applyingSelection = false
@@ -51,6 +52,7 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
     private var columnsShown: (ProcessDetails) -> Void = { _ in }
     /// A refresh came while the mouse button was down.
     private var refreshWaits = false
+    private var reportWaits = false
     /// The inspector follows the selection. Called a moment later: the selection can change while SwiftUI updates.
     private var selectionChanged: (ListSelection) -> Void = { _ in }
 
@@ -117,9 +119,15 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
         let headerMenu = NSMenu()
         headerMenu.delegate = self
         table.headerView?.menu = headerMenu
-        table.forceSelected = { [weak self] in self.map { $0.selected = Set($0.selectedIDs()) } }
+        table.forceSelected = { [weak self] in
+            guard let self else { return }
+            self.selected = Set(self.selectedIDs())
+            self.reportSelection()
+        }
         table.released = { [weak self] in
-            if let self, self.refreshWaits { self.refresh() }
+            guard let self else { return }
+            if self.reportWaits { self.reportSelection() }
+            if self.refreshWaits { self.refresh() }
         }
         table.userOpens = { [weak self] item, open, all in self?.userOpens(item, open, all: all) }
         table.endKeys.end = { [weak endTasks] in endTasks?.end($0, fromKeys: true) }
@@ -400,6 +408,7 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
     }
 
     private func reportSelection() {
+        reportWaits = false
         DispatchQueue.main.async { [weak self] in
             // A page that is gone has nothing selected.
             guard let self, self.table?.window != nil || self.selected.isEmpty else { return }
@@ -505,53 +514,57 @@ final class TaskOutlineView: NSOutlineView {
     /// While the coordinator, not the user, opens and closes rows.
     var syncing = false
 
-    /// The row under a click that may become a Force click, and whether it alone was selected before: the click selects it
-    /// before the trackpad is pressed harder, and by then a new sample may have moved it.
-    private var pressed: (item: Any, wasSelected: Bool)?
     private var wasForceClick = false
     /// The mouse button is down on the list.
     private(set) var isPressed = false
     var released: (() -> Void)?
-    /// A Force click selected its row: AppKit tells only once the button is up.
+    /// A Force click selected its row, with the button still down.
     var forceSelected: (() -> Void)?
 
-    /// Follows the pressure while the button is down. AppKit's table reads the events itself until the button is up and
-    /// leaves those of the pressure in the queue, so neither `pressureChange` nor `quickLook` is called for a Force click
-    /// (logged with real presses, 2026-12-24, macOS 27.3).
+    /// Follows a click on a row itself until the button is up or the pointer moves, then hands it to AppKit as it was.
+    ///
+    /// For Force clicks: AppKit's table takes the events of the pressure while the button is down and drops them, so
+    /// neither `pressureChange` nor `quickLook` is called, and reading the queue beside it found only some of them and
+    /// missed presses (logged with real presses, 2026-12-24, macOS 27.3).
     override func mouseDown(with event: NSEvent) {
         let row = self.row(at: convert(event.locationInWindow, from: nil))
         wasForceClick = false
         isPressed = true
-        pressed = nil
         if event.modifierFlags.isDisjoint(with: [.command, .shift, .control]), let item = item(atRow: row),
             delegate?.outlineView?(self, shouldSelectItem: item) ?? true
         {
-            pressed = (item, selectedRowIndexes == [row])
+            let wasSelected = selectedRowIndexes == [row]
+            // As AppKit does: at once, but for a row of a larger selection only when the button is up.
+            if !selectedRowIndexes.contains(row) { selectRowIndexes([row], byExtendingSelection: false) }
+            followPress(from: event.locationInWindow, item: item, wasSelected: wasSelected)
         }
-        let pressure = Timer(timeInterval: 0.02, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.readPressure() }
-        }
-        RunLoop.current.add(pressure, forMode: .eventTracking)
         super.mouseDown(with: event)
-        pressure.invalidate()
-        // What came since the timer last fired.
-        readPressure()
-        pressed = nil
         isPressed = false
         // Known only now: a Force click starts as an ordinary one.
         if !wasForceClick { tryToPerform(#selector(MainSplitViewController.endPeek(_:)), with: self) }
         released?()
     }
 
-    private func readPressure() {
+    private func followPress(from start: NSPoint, item: Any, wasSelected: Bool) {
         while let event = NSApp.nextEvent(
-            matching: .pressure, until: .distantPast, inMode: .eventTracking, dequeue: true)
+            matching: [.leftMouseUp, .leftMouseDragged, .pressure], until: .distantFuture, inMode: .eventTracking,
+            dequeue: true)
         {
-            // Stage 2 is the second, deeper click. Once a press.
-            guard event.stage >= 2, let pressed else { continue }
-            self.pressed = nil
-            wasForceClick = true
-            forceClicked(pressed.item, wasSelected: pressed.wasSelected)
+            switch event.type {
+            case .pressure:
+                // Stage 2 is the second, deeper click. Once a press.
+                guard event.stage >= 2, !wasForceClick else { continue }
+                wasForceClick = true
+                forceClicked(item, wasSelected: wasSelected)
+            case .leftMouseDragged:
+                // A finger that presses harder also moves a little.
+                let moved = hypot(event.locationInWindow.x - start.x, event.locationInWindow.y - start.y)
+                if wasForceClick || moved < 4 { continue }
+                fallthrough
+            default:
+                NSApp.postEvent(event, atStart: true)
+                return
+            }
         }
     }
 
