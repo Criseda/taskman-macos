@@ -44,8 +44,6 @@ struct GroupTable: NSViewRepresentable {
 }
 
 extension GroupColumn: TaskColumn {
-    static var firstSort: Self { .cpu }
-
     /// The widest total the header can show (`GroupFormat.headerTotal`): the column is never narrower.
     fileprivate var widestTotal: String? {
         switch self {

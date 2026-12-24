@@ -65,8 +65,6 @@ struct ProcessTable: NSViewRepresentable {
 }
 
 extension ProcessColumn: TaskColumn {
-    static var firstSort: Self { .cpu }
-
     var width: CGFloat {
         switch self {
         case .name: 240

@@ -42,10 +42,10 @@ enum RowMenu {
     }
 
     /// Show in Finder (Windows' "Open file location"): reveals every path in one Finder window.
-    static func addShowInFinder(to menu: NSMenu, title: String = "Show in Finder", paths: [String]) {
+    static func addShowInFinder(to menu: NSMenu, paths: [String]) {
         let urls = paths.map { URL(fileURLWithPath: $0) }
         menu.addItem(
-            ActionMenuItem(title, enabled: !urls.isEmpty) {
+            ActionMenuItem("Show in Finder", enabled: !urls.isEmpty) {
                 NSWorkspace.shared.activateFileViewerSelecting(urls)
             })
     }

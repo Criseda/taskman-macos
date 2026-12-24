@@ -88,7 +88,7 @@ struct PageView: View {
         case .performance:
             PerformancePage(model: model, window: window)
         case .startupApps:
-            StartupPage(window: window, endTasks: endTasks)
+            StartupPage(window: window)
         case .settings:
             SettingsPage(background: background, login: login)
         }

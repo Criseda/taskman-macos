@@ -13,11 +13,132 @@ struct StartupTests {
         StartupItem(plist: "/x/a.plist", contents: contents, scope: scope)
     }
 
-    @Test("the name is the outermost app's, otherwise the label")
-    func names() {
-        #expect(item(["Label": "us.zoom.updater", "Program": Self.zoom])?.name == "zoom.us")
-        #expect(item(["Label": "us.zoom.updater", "Program": Self.zoom])?.app == "/Applications/zoom.us.app")
-        #expect(item(["Label": "com.me.tool", "Program": "/opt/homebrew/bin/tool"])?.name == "com.me.tool")
+    @Test("items are grouped by the outermost app, or the one they name; others stand alone under their label")
+    func apps() {
+        func make(_ label: String, _ program: String, _ apps: Any? = nil) -> StartupItem {
+            var contents: [String: Any] = ["Label": label, "Program": program]
+            contents["AssociatedBundleIdentifiers"] = apps
+            return StartupItem(plist: "/x/\(label).plist", contents: contents, scope: .user)!
+        }
+        let items = [
+            make("us.zoom.updater", Self.zoom), make("us.zoom.daemon", "/Library/z", ["gone", "us.zoom.xos"]),
+            make("com.me.tool", "/opt/homebrew/bin/tool"), make("com.gone.helper", "/Library/g", "gone"),
+        ]
+        let apps = StartupApp.all(items) { $0 == "us.zoom.xos" ? "/Applications/zoom.us.app" : nil }
+        #expect(apps.map(\.name) == ["zoom.us", "com.gone.helper", "com.me.tool"])
+        #expect(apps.map(\.bundle) == ["/Applications/zoom.us.app", nil, nil])
+        #expect(apps.first?.items.map(\.label) == ["us.zoom.daemon", "us.zoom.updater"])
+        #expect(Set(apps.map(\.id)).count == 3)
+    }
+
+    /// Items of one app, with states as on a Mac where `off` is turned off and `gone` is not loaded.
+    private func states(_ specs: [(label: String, scope: StartupItem.Scope)], offByDefault: Bool = false)
+        -> [StartupItem]
+    {
+        let items = specs.map {
+            StartupItem(
+                plist: "/x/\($0.label).plist", label: $0.label, program: "/x", status: .atLogin, scope: $0.scope,
+                isOffByDefault: offByDefault)
+        }
+        return StartupItem.withState(
+            items, record: DisabledRecord(user: ["off": true, "on": false], system: ["root-off": true]),
+            jobs: LoadedJobs(user: ["on": 7, "idle": nil], system: ["root": 8, "root-off": 9]),
+            usage: { StartupItem.Usage(cpuTimeNanos: UInt64($0) * 1_000_000_000, diskBytes: 1_000_000) })
+    }
+
+    @Test("on, off or not loaded, from launchd's record and its jobs")
+    func state() {
+        let items = states([
+            ("on", .user), ("idle", .everyone), ("off", .user), ("gone", .user), ("root", .system),
+            ("root-off", .system), ("on", .system),
+        ])
+        #expect(items.map(\.state) == [.on, .on, .off, .notLoaded, .on, .off, .notLoaded])
+        #expect(items.map(\.isRunning) == [true, false, false, false, true, true, false])
+        #expect(items[5].stateText == "Off from the next start")
+        #expect(items[0].usage?.cpuTimeNanos == 7_000_000_000)
+        #expect(items[1].usage == nil)
+        // The plist's own Disabled counts until the record has the item.
+        #expect(states([("on", .user), ("idle", .user)], offByDefault: true).map(\.state) == [.on, .off])
+
+        let locked = StartupItem(plist: "/x/on.plist", label: "on", program: nil, status: nil, scope: .user)
+        let plain = StartupItem(plist: "/x/a.plist", label: "a", program: "/a", status: .atLogin, scope: .user)
+        let unread = StartupItem.withState(
+            [locked, plain], record: DisabledRecord(user: ["on": true], system: [:]),
+            jobs: LoadedJobs(user: nil, system: nil), usage: { _ in nil })
+        #expect(unread.map(\.state) == [.unknown, .unknown])
+        #expect(unread.map(\.canSwitch) == [false, false])
+    }
+
+    @Test("an app's switch is on while any item is, and changes only the items that differ and can be changed")
+    func appSwitch() {
+        func app(_ specs: [(label: String, scope: StartupItem.Scope)]) -> StartupApp {
+            StartupApp(id: "a", name: "A", bundle: nil, items: states(specs))
+        }
+        let mixed = app([("on", .user), ("off", .user), ("gone", .user), ("root", .system)])
+        #expect(mixed.isOn && mixed.stateText == "2 of 4 on")
+        #expect(mixed.toSwitch(false).map(\.label) == ["on", "root"])
+        #expect(mixed.toSwitch(true).map(\.label) == ["off"])
+        #expect(mixed.needsAdmin)
+        #expect(mixed.usage == StartupItem.Usage(cpuTimeNanos: 15_000_000_000, diskBytes: 2_000_000))
+        let off = app([("off", .user), ("gone", .user)])
+        #expect(!off.isOn && off.stateText == "Off" && !off.needsAdmin)
+        #expect(off.usage == nil)
+        let gone = app([("gone", .user)])
+        #expect(gone.stateText == "Not loaded" && gone.switchable.isEmpty)
+        #expect(app([("on", .user), ("idle", .user)]).stateText == "On")
+        #expect(app([("root-off", .system)]).stateText == "Off from the next start")
+    }
+
+    @Test("the commands: root's first and in one, everything a separate word")
+    func commands() {
+        let items = states([("off", .everyone), ("root-off", .system)])
+        let off = StartupSwitch.commands(false, items, name: "A", uid: 501)
+        #expect(off.map(\.program) == ["/usr/bin/osascript", "/bin/launchctl"])
+        #expect(off[0].arguments[6] == "/bin/launchctl disable 'system/root-off'")
+        #expect(off[1].arguments == ["disable", "gui/501/off"])
+        let on = StartupSwitch.commands(true, items, name: "A", uid: 501)
+        #expect(
+            on[0].arguments[6]
+                == "/bin/launchctl enable 'system/root-off' && { /bin/launchctl bootstrap system '/x/root-off.plist'; true; }"
+        )
+        #expect(
+            on[2]
+                == .init(
+                    program: "/bin/launchctl", arguments: ["bootstrap", "gui/501", "/x/off.plist"], mustWork: false))
+        #expect(StartupSwitch.accepts("com.a b") && !StartupSwitch.accepts("a/b") && !StartupSwitch.accepts("a\nb"))
+        #expect(!StartupSwitch.accepts(""))
+    }
+
+    @Test("a label cannot add a command of its own to root's", arguments: ["a'; touch x; '", "$(id)", "`id`", #"a"\"#])
+    func quoting(_ label: String) async throws {
+        let shell = Process()
+        let output = Pipe()
+        shell.executableURL = URL(fileURLWithPath: "/bin/sh")
+        shell.arguments = ["-c", "printf %s \(StartupSwitch.quoted(label))"]
+        shell.standardOutput = output
+        try shell.run()
+        let read = try output.fileHandleForReading.readToEnd() ?? Data()
+        #expect(String(decoding: read, as: UTF8.self) == label)
+    }
+
+    @Test("a program's failure and its words come back")
+    func running() async {
+        let failed = await StartupSwitch.run(.init(program: "/bin/sh", arguments: ["-c", "echo no >&2; exit 3"]))
+        #expect(failed.status == 3 && failed.message == "no")
+        #expect(await StartupSwitch.run(.init(program: "/usr/bin/true", arguments: [])).status == 0)
+        #expect(await StartupSwitch.run(.init(program: "/nowhere", arguments: [])).status == -1)
+    }
+
+    @Test("CPU time and disk in few digits")
+    func usageText() {
+        func usage(_ seconds: Double, _ bytes: UInt64) -> [String] {
+            let usage = StartupItem.Usage(cpuTimeNanos: UInt64(seconds * 1e9), diskBytes: bytes)
+            return [usage.cpuText, usage.diskText]
+        }
+        #expect(usage(0.44, 0) == ["0.4 s", "0 KB"])
+        #expect(usage(20.49, 51_300_000) == ["20 s", "51 MB"])
+        #expect(usage(300, 999_900) == ["5 min", "1 MB"])
+        #expect(usage(26_078, 2_196_000_000) == ["7.2 h", "2.2 GB"])
     }
 
     @Test("the program is Program, otherwise the first argument; a plist without one starts nothing")
@@ -75,7 +196,7 @@ struct StartupTests {
             (root.appending(path: "user").path, .user), (root.appending(path: "system").path, .system),
             (root.appending(path: "missing").path, .system),
         ])
-        #expect(items.map(\.name) == ["a", "b", "locked"])
+        #expect(items.map(\.label) == ["a", "b", "locked"])
         #expect(items.map(\.scope) == [.user, .system, .system])
         #expect(items.map(\.status) == [.atLogin, .onDemand, nil])
         #expect(items.last?.program == nil)
@@ -97,34 +218,22 @@ struct StartupTests {
 
     @Test("this Mac's three folders are read")
     func thisMac() {
-        #expect(StartupItem.folders.map(\.scope) == [.user, .system, .system])
-        for item in StartupItem.all() { #expect(!item.name.isEmpty && item.plist.hasSuffix(".plist")) }
+        #expect(StartupItem.folders.map(\.scope) == [.user, .everyone, .system])
+        for item in StartupItem.all() { #expect(!item.label.isEmpty && item.plist.hasSuffix(".plist")) }
     }
 
-    @Test("search finds every column and the label; sorting keeps equal rows by name")
-    func listing() {
-        func make(_ label: String, _ program: String, _ status: StartupItem.Status, _ scope: StartupItem.Scope)
-            -> StartupItem
-        {
-            StartupItem(plist: "/x/\(label).plist", label: label, program: program, status: status, scope: scope)
+    @Test("search finds the app's name, publisher and state, and its items' labels and programs")
+    func search() {
+        let app = StartupApp.all([
+            StartupItem(
+                plist: "/x/a.plist", label: "us.zoom.updater", program: Self.zoom, status: .atLogin, scope: .user)
+        ]) { _ in nil }[0]
+        func finds(_ query: String) -> Bool { app.matches(query, publisher: "Zoom Communications, Inc.") }
+        for query in ["", " ", "zoom.us", "communications", "UPDATER", "at login", " /Contents/MacOS ", "unknown"] {
+            #expect(finds(query), "\(query)")
         }
-        let items = [
-            make("us.zoom.updater", Self.zoom, .onDemand, .system), make("com.b", "/opt/b", .atLogin, .user),
-            make("com.a", "/opt/a", .atLogin, .user),
-        ]
-        let listing = StartupListing(publisher: { $0.program == Self.zoom ? "Zoom Communications, Inc." : nil })
-        func rows(_ query: String = "", _ column: StartupColumn = .name, _ ascending: Bool = true) -> [String] {
-            listing.rows(items, query: query, sort: column, ascending: ascending).map(\.label)
-        }
-        #expect(rows() == ["com.a", "com.b", "us.zoom.updater"])
-        #expect(rows("", .name, false) == ["us.zoom.updater", "com.b", "com.a"])
-        #expect(rows("", .status, true) == ["com.a", "com.b", "us.zoom.updater"])
-        #expect(rows("", .status, false) == ["us.zoom.updater", "com.a", "com.b"])
-        #expect(rows("communications") == ["us.zoom.updater"])
-        #expect(rows("us.zoom.updater") == ["us.zoom.updater"])
-        #expect(rows("at login") == ["com.a", "com.b"])
-        #expect(rows(" /opt/A ") == ["com.a"])
-        #expect(rows("nothing").isEmpty)
+        #expect(!finds("nothing"))
+        #expect(!app.matches("communications", publisher: nil))
     }
 
     @Test("the publisher in a certificate's name")

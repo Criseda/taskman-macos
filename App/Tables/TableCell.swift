@@ -105,13 +105,13 @@ final class TableCell: NSTableCellView {
         return [element]
     }
 
-    /// The text, with a tooltip that says why where it is "—": other users' processes, unless the page has its own (SPEC 4.2).
-    func show(_ text: String, bold: Bool = false, unavailable: String = ProcessFormat.unavailableHelp) {
+    /// The text, with the admin-helper tooltip on "—" (SPEC 4.2).
+    func show(_ text: String, bold: Bool = false) {
         guard self.text != text || self.bold != bold else { return }
         self.text = text
         self.bold = bold
         needsDisplay = true
-        let help = text == ProcessFormat.unavailable ? unavailable : nil
+        let help = text == ProcessFormat.unavailable ? ProcessFormat.unavailableHelp : nil
         if toolTip != help { toolTip = help }
     }
 

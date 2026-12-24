@@ -17,7 +17,7 @@ Keep this file short: it is read in every session. Details go in the files above
 
 ## Repository layout
 
-- `App/`: the macOS app target, UI only. A folder-synchronised group in `TaskMan.xcodeproj`: new files need no project edit. `Model/` (snapshots, page, search), `Views/` (SwiftUI pages), `Tables/` (the one table all lists use), `Graphs/`, `Hotkey/` (hotkey, background mode, menu-bar item).
+- `App/`: the macOS app target, UI only. A folder-synchronised group in `TaskMan.xcodeproj`: new files need no project edit. `Model/` (snapshots, page, search), `Views/` (SwiftUI pages), `Tables/` (the one table both lists use), `Graphs/`, `Hotkey/` (hotkey, background mode, menu-bar item).
 - `Sources/TaskManKit/`: all system data, no UI. `Sampler/`, `Processes/`, `System/`, `Grouping/`, `Control/` (ending tasks, Run New Task), `Startup/`, `Util/`. `PrivateAPI.swift` is the **only** place private symbols are declared.
 - `Sources/taskman-bench/`: the command-line tool behind the benchmarks and the grouping fixtures.
 - `Tests/TaskManKitTests/`, `scripts/`, `docs/`. `spikes/` holds the Phase 0 experiments, neither built nor shipped.
@@ -66,9 +66,10 @@ Name branches `ticket-<n>-<short-name>` (for example `ticket-1-scaffold`) and ad
 - The sampler **stops completely** when no window is visible. Nothing runs on a timer in the background.
 - `Sampler` reads the time and sleeps only through its `SamplerClock`: `MachClock` in the app, `ManualClock` in tests.
 - History lives in a fixed-capacity `RingBuffer` (`PerformanceHistory`: 60 s at High, 155 points). Nothing grows without bound. `LiveModel` adds to it on every page, so the graphs are full when Performance opens; time without sampling is a gap in the line.
-- Both process lists and the Startup apps list are one `NSOutlineView` implementation (`App/Tables/TaskOutline.swift`): reload only changed rows (`RowTree`), preserve selection and scroll position.
+- Both process lists are one `NSOutlineView` implementation (`App/Tables/TaskOutline.swift`): reload only changed rows (`RowTree`), preserve selection and scroll position.
   `ProcessTable` (Details) and `GroupTable` (Processes) subclass its coordinator with their rows, cells and menus only. Put anything a table does in `TaskOutlineCoordinator`, so both pages get it.
   What to move, insert and reload is worked out in `RowTree` and `RowMoves` (`TaskManKit/Util`, tested); the tables only apply it.
+- The Startup apps page is a SwiftUI form like Settings, not a table: the maintainer rejected a table there (2026-12-24, "too much of an excel spreadsheet").
 - Graphs are Core Animation layers (`GraphLines`), redrawn once per sample: they step, as Windows' and Activity Monitor's do. Smooth scrolling was built and looked odd to the maintainer (2026-12-22): do not bring it back.
   Not a `Canvas`: with the page's graphs in canvases the app's footprint was 146 MB, against 29 MB with layers, at the same 3.6 % CPU (2026-12-22, one 20 s run each).
 - `TaskManKit` must not import SwiftUI or AppKit (Foundation, Darwin and IOKit only), so it stays testable and benchmarkable on its own.

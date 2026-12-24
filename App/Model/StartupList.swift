@@ -1,33 +1,117 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import Foundation
+import AppKit
 import Observation
 import Security
+import ServiceManagement
 import TaskManKit
 
 /// The Startup apps page's list (SPEC 4.4), read in the background when the page opens, when TaskMan becomes active
-/// again and on Refresh Now: nothing watches the folders.
+/// again, on Refresh Now and after a change: nothing watches the folders or launchd.
 @MainActor
 @Observable
 final class StartupList {
     /// Nil until the first read.
-    private(set) var items: [StartupItem]?
+    private(set) var apps: [StartupApp]?
+    /// What each row or item is being turned to, by its ID, while macOS works on it or asks for the password.
+    private(set) var changing: [String: Bool] = [:]
+    /// Why a row's or item's last change did not work, by its ID.
+    private(set) var problems: [String: String] = [:]
+    /// The rows that show their items.
+    var expanded = Set<String>()
+    /// Counts up when publishers or icons arrive, so that the rows are drawn again.
+    private var arrivals = 0
     @ObservationIgnored private var reads = 0
     @ObservationIgnored private var published = 0
 
-    func load() {
+    init() {
+        Publishers.lookup.observe(self) { [weak self] in self?.arrivals += 1 }
+        ProcessIcons.shared.observe(self) { [weak self] in self?.arrivals += 1 }
+    }
+
+    func load() { Task { await reload() } }
+
+    private func reload() async {
         reads += 1
         let read = reads
-        Task {
-            let items = await Self.read()
-            // An older read never replaces a newer one.
-            guard read > published else { return }
-            published = read
-            if self.items != items { self.items = items }
-        }
+        let apps = await Self.read()
+        // An older read never replaces a newer one.
+        guard read > published else { return }
+        published = read
+        if self.apps != apps { self.apps = apps }
     }
 
     @concurrent
-    private nonisolated static func read() async -> [StartupItem] { StartupItem.all() }
+    private nonisolated static func read() async -> [StartupApp] {
+        let reader = CoalitionReader()
+        let items = StartupItem.withState(
+            StartupItem.all(), record: .current(), jobs: LaunchdJobs.loaded(), usage: reader.startupUsage(of:))
+        return StartupApp.all(items) {
+            NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0)?.path
+        }
+    }
+
+    /// The developer of the first item that names one; nil when unsigned, or not known yet.
+    func publisher(of app: StartupApp) -> String? {
+        _ = arrivals
+        return app.items.lazy.compactMap { $0.file.flatMap { Publishers.lookup.known($0) ?? nil } }.first
+    }
+
+    /// The app's icon, or its program's for an item that belongs to none; nil until it is loaded.
+    func icon(of app: StartupApp) -> NSImage? {
+        _ = arrivals
+        return (app.bundle ?? app.items.first?.program).flatMap { ProcessIcons.shared.icon(forBundle: $0) }
+    }
+
+    /// Turns `items` on or off.
+    /// - id: the row's or item's, whose switch shows it.
+    /// - name: for the password dialog.
+    func set(_ on: Bool, _ items: [StartupItem], id: String, name: String) {
+        // One change at a time: a second would ask for the password over the first's dialog.
+        guard changing.isEmpty, !items.isEmpty else { return }
+        changing[id] = on
+        problems[id] = nil
+        Task {
+            let outcome = await StartupSwitch.set(on, items, name: name)
+            // Also after a failure: some of the items may have changed.
+            await reload()
+            changing[id] = nil
+            switch outcome {
+            case .cancelled: break
+            case .failed(let words):
+                problems[id] = words.isEmpty ? "macOS did not change it." : "macOS did not change it: \(words)"
+            case .done:
+                let changed = Set(items.map(\.id))
+                if on, (apps ?? []).flatMap(\.items).contains(where: { changed.contains($0.id) && $0.state != .on }) {
+                    problems[id] = "macOS has not loaded it. Turn it on in System Settings too, under Login Items."
+                }
+            }
+        }
+    }
+}
+
+/// The jobs launchd has loaded, from Service Management: about 16 ms, and no administrator needed.
+///
+/// Apple deprecated the call in 10.10 and offers no other way to see jobs that are not the app's own. Called through a
+/// protocol, so that every build does not warn about it.
+enum LaunchdJobs: LaunchdJobReading {
+    static func loaded() -> LoadedJobs {
+        let reader: any LaunchdJobReading.Type = Self.self
+        return LoadedJobs(user: reader.jobs(system: false), system: reader.jobs(system: true))
+    }
+
+    @available(macOS, deprecated: 10.10)
+    static func jobs(system: Bool) -> [String: pid_t?]? {
+        guard let domain = system ? kSMDomainSystemLaunchd : kSMDomainUserLaunchd,
+            let jobs = SMCopyAllJobDictionaries(domain)?.takeRetainedValue() as? [[String: Any]]
+        else { return nil }
+        return Dictionary(
+            jobs.compactMap { job in (job["Label"] as? String).map { ($0, (job["PID"] as? Int).map(pid_t.init)) } },
+            uniquingKeysWith: { $1 })
+    }
+}
+
+private protocol LaunchdJobReading {
+    static func jobs(system: Bool) -> [String: pid_t?]?
 }
 
 /// Each program's developer, from its code signature, looked up in the background: some take a third of a second. Once for

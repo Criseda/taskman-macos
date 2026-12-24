@@ -39,8 +39,9 @@ Filled in as features land (Phases 1–5).
 | §4.0 | Holding Ctrl and Refresh Now in the app | M | "Window and keys" 11 and 12 below | partly, 2026-12-23, driven from inside the app with a stand-in for the Ctrl key: both lists kept still while the graphs went on, and caught up; ⌘R and F5 at Low and Paused. With a real keyboard, Ctrl-click and Ctrl+Tab: not run yet; 2026-12-24: holding the real key passed (the maintainer), and the line under the title at three window widths, from inside the app |
 | §4.0 | Sidebar, page keys, search in the title bar, type-select, ←/→, row menu, Update Speed, Always on Top | M | "Window and keys" below | partly: the menu items and their keys (⌘1–⌘4, ⌃⇥, ⌃⇧⇥, ⌃⌘S, ⌥⌘T, ⌘F) were checked from inside the app, 2026-12-20; the rest passed 2026-12-21 (the maintainer), except VoiceOver, not confirmed yet |
 | §4.0, §4.1 | The Processes page on screen: sections, icons, heat map, header totals, expanding, Go to Details, Resource Values | M | "Processes page" below | pass, 2026-12-21, M3 Pro, macOS 27.3 (the maintainer) |
-| §4.4 | The three folders' plists: name, publisher, status, scope and program; search and sorting | T | `StartupTests` | pass, 2026-12-23, M3 Pro, macOS 27.3 |
-| §4.4 | The Startup apps page on screen, Open in System Settings, revealing plists | M | "Startup apps page" below | partly, 2026-12-23, driven from inside the app: step 1 and the search passed, in light, dark and the smallest window; steps 2 to 4 not run yet |
+| §4.4 | The three folders' plists by app; publisher, when it runs, state and use; search | T | `StartupTests` | pass, 2026-12-24, M3 Pro, macOS 27.3 |
+| §4.4 | The switch's commands, quoting, order, and what each changes | T | `StartupTests` "an app's switch …", "the commands …", "a label cannot …" | pass, 2026-12-24, M3 Pro, macOS 27.3 |
+| §4.4 | The Startup apps page on screen, the switch, System Settings, showing files in Finder | M | "Startup apps page" below | partly, 2026-12-24, driven from inside the app: step 1 in light, dark and the smallest window, and step 3, passed; the others not run yet |
 | §4.5 | End task sends SIGTERM and Force end SIGKILL; a process that ignores SIGTERM is reported as still running | T | `TaskEnderTests` "End task sends SIGTERM …", "a process that ignores SIGTERM …" | pass, 2026-12-21, M3 Pro, macOS 27.3 |
 | §4.5 | Nothing is ended unless the pid still has the start time the list showed; the message says it has already exited | T | `TaskEnderTests` "a reused pid is refused …", "a process that exited after the list was drawn …", "an app whose pid was reused …", "a member whose pid was reused …" | pass, 2026-12-21, M3 Pro, macOS 27.3 |
 | §4.5 | Ending an app ends its group, and only once the app has quit; never `kernel_task`, `launchd` or TaskMan as part of a group | T | `TaskEnderTests` "fixtures: ending an app covers exactly its group", "a group's request …", "an app is asked to quit first …", "an app that does not quit …" | pass, 2026-12-21, M3 Pro, macOS 27.3 |
@@ -148,11 +149,13 @@ The window is marked non-restorable, which keeps AppKit's focus-loss snapshot ou
 
 ### Startup apps page (§4.4)
 
-1. ⌘3: a row for each plist in `~/Library/LaunchAgents`, `/Library/LaunchAgents` and `/Library/LaunchDaemons` that names a program. An app's items have its name and icon, the others their label. Publishers fill in within a second: "Apple" for a program in `/bin`, empty for an unsigned one such as Homebrew's. End Task is grey.
-2. Open in System Settings opens General → Login Items.
-3. Right-click a row: Reveal Plist in Finder and Reveal Program in Finder; with several rows selected, all of them.
-4. Copy a plist into `~/Library/LaunchAgents` in Finder and come back to TaskMan: it is listed. Remove it and press ⌘R: it is gone.
-5. VoiceOver reads each header and cell.
+1. ⌘3: a row for each app with a plist in `~/Library/LaunchAgents`, `/Library/LaunchAgents` or `/Library/LaunchDaemons`, apps first, then items that belong to none, under their label. Publishers and icons fill in within a second. Nothing scrolls sideways, also in the smallest window. End Task is grey.
+2. Click a row: it opens and shows each item, with a switch of its own when there are several. Show Program in Finder and Show Plist in Finder select the files; the row's right-click menu does the same for all of them.
+3. Put a plist with `RunAtLoad` and `/bin/sleep 300` into `~/Library/LaunchAgents`, and press ⌘R: Not loaded, with a Settings… button. In Terminal, `launchctl disable gui/$(id -u)/<label>`, then ⌘R: Off, with a switch. Turn it on: `sleep` runs, and the row shows its CPU and disk. Turn it off: `sleep` goes on, and the row says "Off from the next start". Log out and in: it does not run. Remove the plist.
+4. The switch of an item with a lock: macOS asks for a password. Cancel: nothing changes and no error shows. Again, with the password: it changes; turn it back.
+5. An item that is off both here and in System Settings: turn it on here. The row says to turn it on in System Settings too.
+6. Open System Settings opens General → Login Items. Change an item there and come back: the row follows.
+7. VoiceOver reads each row, says whether a click shows or hides its details, and names each switch and lock.
 
 ### Ending tasks (§4.5)
 

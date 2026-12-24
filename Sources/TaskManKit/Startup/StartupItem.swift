@@ -28,10 +28,36 @@ public struct StartupItem: Sendable, Equatable, Identifiable {
         case onDemand = "On demand"
     }
 
-    /// Who it is installed for.
+    /// The folder it is in, which says who it is installed for and who may turn it off.
     public enum Scope: String, Sendable {
-        case user = "User"
-        case system = "System"
+        /// `~/Library/LaunchAgents`.
+        case user
+        /// `/Library/LaunchAgents`: runs as each user who logs in, and each turns it on or off for themselves.
+        case everyone
+        /// `/Library/LaunchDaemons`: runs as root, for the whole Mac.
+        case system
+    }
+
+    /// Whether macOS starts it.
+    public enum State: Sendable, Equatable {
+        case on
+        case off
+        /// It is not turned off with `launchctl`, but launchd does not have it: usually it is off in System Settings, whose
+        /// list no app may read, or was installed since the last login.
+        case notLoaded
+        /// Its plist, or launchd's list, cannot be read.
+        case unknown
+    }
+
+    /// What its processes have used since launchd first started it, those that have ended included.
+    public struct Usage: Sendable, Equatable {
+        public var cpuTimeNanos: UInt64
+        public var diskBytes: UInt64
+
+        public init(cpuTimeNanos: UInt64, diskBytes: UInt64) {
+            self.cpuTimeNanos = cpuTimeNanos
+            self.diskBytes = diskBytes
+        }
     }
 
     /// The plist's path.
@@ -43,24 +69,32 @@ public struct StartupItem: Sendable, Equatable, Identifiable {
     public let file: ProgramFile?
     public let status: Status?
     public let scope: Scope
+    /// Bundle IDs of the app it belongs to, for programs outside one (`AssociatedBundleIdentifiers`).
+    public let associatedApps: [String]
+    /// The plist's own `Disabled`, which counts until someone turns the item on or off.
+    public let isOffByDefault: Bool
+    public internal(set) var state = State.unknown
+    public internal(set) var isRunning = false
+    /// Nil when it is not running, or its totals cannot be read.
+    public internal(set) var usage: Usage?
 
     public var id: String { plist }
 
     /// The app the program is inside: the outermost one, as an updater deep inside an app belongs to that app.
     public var app: String? { program.flatMap(EndRequest.appBundle) }
 
-    /// The app's name as Finder shows it, otherwise the plist's label.
-    public var name: String {
-        app.map { (($0 as NSString).lastPathComponent as NSString).deletingPathExtension } ?? label
-    }
-
-    public init(plist: String, label: String, program: String?, status: Status?, scope: Scope) {
+    public init(
+        plist: String, label: String, program: String?, status: Status?, scope: Scope,
+        associatedApps: [String] = [], isOffByDefault: Bool = false
+    ) {
         self.plist = plist
         self.label = label
         self.program = program
         file = program.flatMap(ProgramFile.init)
         self.status = status
         self.scope = scope
+        self.associatedApps = associatedApps
+        self.isOffByDefault = isOffByDefault
     }
 
     /// Nil for a plist that starts nothing: some updaters leave an empty one behind.
@@ -69,7 +103,11 @@ public struct StartupItem: Sendable, Equatable, Identifiable {
             let program = contents["Program"] as? String ?? (contents["ProgramArguments"] as? [String])?.first,
             !program.isEmpty
         else { return nil }
-        self.init(plist: path, label: label, program: program, status: Self.status(contents), scope: scope)
+        let apps = contents["AssociatedBundleIdentifiers"]
+        self.init(
+            plist: path, label: label, program: program, status: Self.status(contents), scope: scope,
+            associatedApps: apps as? [String] ?? (apps as? String).map { [$0] } ?? [],
+            isOffByDefault: contents["Disabled"] as? Bool == true)
     }
 
     /// `KeepAlive` counts first: it starts the program at login too, and again when it ends. It is true, or the conditions
@@ -91,7 +129,7 @@ public struct StartupItem: Sendable, Equatable, Identifiable {
     public static var folders: [(path: String, scope: Scope)] {
         [
             ("\(NSHomeDirectory())/Library/LaunchAgents", .user),
-            ("/Library/LaunchAgents", .system),
+            ("/Library/LaunchAgents", .everyone),
             ("/Library/LaunchDaemons", .system),
         ]
     }
@@ -114,56 +152,6 @@ public struct StartupItem: Sendable, Equatable, Identifiable {
                     StartupItem(plist: path, contents: $0, scope: folder.scope)
                 }
             }
-        }
-    }
-}
-
-/// The Startup apps page's columns, in the order shown.
-public enum StartupColumn: String, CaseIterable, Sendable {
-    case name, publisher, status, scope, program
-
-    public var title: String {
-        switch self {
-        case .name: "Name"
-        case .publisher: "Publisher"
-        case .status: "Status"
-        case .scope: "Scope"
-        case .program: "Program"
-        }
-    }
-}
-
-/// The page's rows: what the search finds, sorted.
-public struct StartupListing {
-    /// The developer of a program; nil when unsigned, or not known yet.
-    private let publisher: (StartupItem) -> String?
-
-    public init(publisher: @escaping (StartupItem) -> String?) { self.publisher = publisher }
-
-    public func text(_ column: StartupColumn, of item: StartupItem) -> String {
-        switch column {
-        case .name: item.name
-        case .publisher: publisher(item) ?? ""
-        case .status: item.status?.rawValue ?? ProcessFormat.unavailable
-        case .scope: item.scope.rawValue
-        case .program: item.program ?? ProcessFormat.unavailable
-        }
-    }
-
-    public func rows(
-        _ items: [StartupItem], query: String, sort column: StartupColumn, ascending: Bool
-    ) -> [StartupItem] {
-        let query = query.trimmingCharacters(in: .whitespaces)
-        return items.filter { item in
-            query.isEmpty || item.label.localizedStandardContains(query)
-                || StartupColumn.allCases.contains { text($0, of: item).localizedStandardContains(query) }
-        }
-        .sorted { a, b in
-            let order = text(column, of: a).localizedStandardCompare(text(column, of: b))
-            if order != .orderedSame { return (order == .orderedAscending) == ascending }
-            // The same way round whichever way the column is sorted, so equal rows keep their places.
-            let names = a.name.localizedStandardCompare(b.name)
-            return names == .orderedSame ? a.plist < b.plist : names == .orderedAscending
         }
     }
 }
