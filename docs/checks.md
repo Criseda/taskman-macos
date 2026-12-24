@@ -27,6 +27,8 @@ Filled in as features land (Phases 1–5).
 | §4.2 | Other users' processes show "—" for CPU %, Memory, Threads and Disk; the tooltip text is "Needs admin helper (v1.1)" | T | `ProcessListTests` "other users' processes show — …" | pass, 2026-12-18 |
 | §4.2 | Status, CPU time, Command line, Kind, Preventing sleep: what each shows, only for whom macOS allows, read only while shown; no environment variable in a command line | T | `ProcessDetailsTests`, `ProcessSamplerTests` "what only some columns show is read only when asked for", "a stopped process is suspended until it continues …", `ProcessListTests` "columns that were not read are blank", `GroupListTests` "a group prevents sleep when any of its processes does …" | pass, 2026-12-24, M3 Pro, macOS 27.3 |
 | §4.1, §4.2 | The header menu's columns on both pages; Publisher; "Not responding" for a hung app; a command line's tooltip | M | "Details page" 1, 2, 6 and 7, "Processes page" 9 below | pass, 2026-12-24, M3 Pro, macOS 27.3, driven from inside the app, with a hung test app; "Intel" not run: that Mac has no Rosetta |
+| §4.10 | The inspector reads everything about one process whatever the columns read, and nothing about one that has exited | T | `ProcessDetailsTests` "the inspector …" | pass, 2026-12-24, M3 Pro, macOS 27.3 |
+| §4.10 | The inspector on screen, its button and keys, Force clicks, and lists that keep still during a press | M | "Inspector" below | partly, 2026-12-24, M3 Pro, macOS 27.3: Force clicks passed with real presses (the maintainer: 100 presses, logged, each did what step 3 says); the rest of steps 1–4 driven from inside the app, in dark and light; not run yet: a relaunch and VoiceOver |
 | §4.2 | Search filters by name, PID or bundle ID as you type | T | `ProcessListTests` "search filters by name, PID or bundle ID, ignoring case", "tree mode nests by parent pid; a search keeps the matches' ancestors" | pass, 2026-12-18 |
 | §4.2 | Sorting by each column; tree rows nest by parent pid and collapse | T | `ProcessListTests` "sorting: …", "tree rows run depth first, …", "a process whose parent is gone is a root in tree mode" | pass, 2026-12-18 |
 | §4.2 | Flat list and tree toggle; the eight columns, sortable; the "—" tooltip on screen; search as you type | M | "Details page" below | pass, 2026-12-21, M3 Pro, macOS 27.3 (the maintainer) |
@@ -205,6 +207,16 @@ The window is marked non-restorable, which keeps AppKit's focus-loss snapshot ou
 5. View → Show Processes as Tree (⌥⌘T): processes nest under their parents (`launchd` near the top), each parent with a disclosure triangle that collapses and expands it, as on the Processes page: also ←, →, and ⌥-click for everything under it. A parent that is opened again has its children as they were. A search in tree mode keeps each match's parents. The choice is kept after a relaunch.
 6. Right-click the header and show User, Threads, CPU time, Command line, Kind, Publisher and Preventing sleep: each fills within a second, Publisher a moment later. Hovering a command line shows all of it. Play a sound in an app: Preventing sleep says Yes for that app, not for coreaudiod. In Terminal, run `sleep 100` and press Ctrl+Z: its Status is Suspended until `fg`.
 7. When an app hangs (the pointer turns into the spinning wheel over it), its Status becomes Not responding some 15 seconds after a click it did not answer, and Running again once it answers.
+
+### Inspector (§4.10)
+
+`make run`, on a Mac with a Force Touch trackpad, then:
+
+1. On Processes and on Details, the button at the right end of the toolbar and ⌥⌘I open and close the panel; the View menu says Show or Hide Inspector. On Performance, Startup apps and Settings it is hidden and the button is grey. Quit with it open: it is open after a relaunch.
+2. Select a process of yours, one of root, a group and several rows: the panel follows, with "—" for what macOS does not give, "Main process of …" for the group, and "3 Selected". A long command line has Show All. With updates paused, another row still fills in.
+3. Close it. Force click a row: it opens for that process before you let go. Force click another: it shows that one. Click any row once: it closes. Force click a row twice: it opens and closes. Open it with the button and click other rows: it stays, and follows. Force click one, then click: it closes.
+4. With Update Speed at High, hold the button down on a row for some seconds: the row stays selected, the list keeps still, and catches up on release. Dragging over rows selects them, ⌘-click adds one, and double-clicking a group opens it.
+5. VoiceOver reads the panel's facts with their names, and the toolbar button as "Inspector".
 
 ## Manual records
 

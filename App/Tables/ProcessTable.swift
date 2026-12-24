@@ -19,6 +19,7 @@ struct ProcessTable: NSViewRepresentable {
     let hiddenBySearch: @MainActor () -> Void
     /// Called with what the shown columns need the sampler to read.
     let columnsShown: (ProcessDetails) -> Void
+    let selectionChanged: (ListSelection) -> Void
 
     func makeCoordinator() -> ProcessTableCoordinator { ProcessTableCoordinator() }
 
@@ -30,7 +31,8 @@ struct ProcessTable: NSViewRepresentable {
         let coordinator = context.coordinator
         // "processes" until 0.1.0: its saved layouts would put Status, a default column since, last.
         let scroll = coordinator.makeTable(
-            autosaveName: "details", minColumnWidth: 40, endTasks: endTasks, columnsShown: columnsShown
+            autosaveName: "details", minColumnWidth: 40, endTasks: endTasks, columnsShown: columnsShown,
+            selectionChanged: selectionChanged
         ) { $0.usesAlternatingRowBackgroundColors = true }
         UserNames.shared.lookup.observe(coordinator) { [weak coordinator] in coordinator?.answersArrived() }
         Publishers.names.observe(coordinator) { [weak coordinator] in coordinator?.answersArrived() }
@@ -183,6 +185,8 @@ final class ProcessTableCoordinator: TaskOutlineCoordinator<pid_t, ProcessColumn
         if reveal(row: pid) { return .shown }
         return query.isEmpty || unreadBundleIDs.contains(pid) ? .notYet : .hiddenBySearch
     }
+
+    override func listSelection() -> ListSelection { ListSelection(pids: selectedIDs()) }
 
     override var endTrigger: EndTrigger { .detailsPage }
 

@@ -99,6 +99,9 @@ final class MainMenu: NSObject, NSMenuItemValidation {
         // `MainSplitViewController` handles it and names it Collapse Sidebar or Expand Sidebar.
         menu.addItem(
             chained("Collapse Sidebar", #selector(NSSplitViewController.toggleSidebar(_:)), "s", [.control, .command]))
+        // It too, as Show Inspector or Hide Inspector.
+        menu.addItem(
+            chained("Show Inspector", #selector(NSSplitViewController.toggleInspector(_:)), "i", [.command, .option]))
         let speeds = NSMenu(title: "Update Speed")
         for speed in UpdateSpeed.allCases {
             let item = item(speed.title, #selector(setSpeed(_:)), "")

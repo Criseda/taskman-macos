@@ -23,6 +23,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
     private var fullFrame: NSRect?
     /// Shows that Ctrl holds the list, once it has for a moment; nil while it does not.
     private var holdNotice: Task<Void, Never>?
+    private weak var inspectorButton: NSToolbarItem?
     private weak var searchField: NSSearchField?
     private weak var searchToolbarItem: NSSearchToolbarItem?
 
@@ -30,6 +31,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
     private static let searchItem = NSToolbarItem.Identifier("search")
     private static let endTaskItem = NSToolbarItem.Identifier("endTask")
     private static let runTaskItem = NSToolbarItem.Identifier("runTask")
+    private static let inspectorItem = NSToolbarItem.Identifier("inspector")
 
     init(windowModel: WindowModel, model: LiveModel, background: BackgroundMode) {
         self.windowModel = windowModel
@@ -48,7 +50,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
         splitViewController = MainSplitViewController(
             windowModel: windowModel,
             page: PageView(model: model, window: windowModel, endTasks: endTasks, background: background),
-            width: opened)
+            inspector: ProcessInspector(model: model, window: windowModel), width: opened)
         super.init(window: window)
         endTasks.window = window
 
@@ -89,6 +91,8 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
     private func follow() {
         withObservationTracking {
             window?.title = windowModel.page.title
+            splitViewController.pageChanged()
+            inspectorButton?.validate()
             showHold(windowModel.freeze.isOn && windowModel.page.isList)
             if let searchField, searchField.stringValue != windowModel.query {
                 searchField.stringValue = windowModel.query
@@ -172,7 +176,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        toolbarDefaultItemIdentifiers(toolbar) + [Self.runTaskItem, Self.endTaskItem]
+        toolbarDefaultItemIdentifiers(toolbar) + [Self.runTaskItem, Self.endTaskItem, Self.inspectorItem]
     }
 
     func toolbar(
@@ -181,6 +185,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
     ) -> NSToolbarItem? {
         if identifier == Self.endTaskItem { return endTaskToolbarItem() }
         if identifier == Self.runTaskItem { return runTaskToolbarItem() }
+        if identifier == Self.inspectorItem { return inspectorToolbarItem() }
         guard identifier == Self.searchItem else { return nil }
         let item = NSSearchToolbarItem(itemIdentifier: identifier)
         item.preferredWidthForSearchField = 360
@@ -213,6 +218,8 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
         else { return }
         toolbar.insertItem(withItemIdentifier: Self.runTaskItem, at: toolbar.items.count)
         toolbar.insertItem(withItemIdentifier: Self.endTaskItem, at: toolbar.items.count)
+        toolbar.insertItem(withItemIdentifier: Self.inspectorItem, at: toolbar.items.count)
+        splitViewController.windowShown()
         endTasks.readRestartedPrograms()
     }
 
@@ -226,6 +233,22 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
         item.visibilityPriority = .low
         item.target = self
         item.action = #selector(runNewTask(_:))
+        return item
+    }
+
+    /// At the right end, over the inspector, as in Apple's apps. It answers itself whether it is enabled:
+    /// AppKit kept its own `.toggleInspector`, and any item with that action, disabled whatever the split view controller
+    /// answered (2026-12-24, macOS 27.3).
+    private func inspectorToolbarItem() -> NSToolbarItem {
+        let item = InspectorToolbarItem(itemIdentifier: Self.inspectorItem)
+        item.canShow = { [splitViewController] in splitViewController.canShowInspector }
+        inspectorButton = item
+        item.label = "Inspector"
+        item.image = NSImage(systemSymbolName: "sidebar.trailing", accessibilityDescription: "Inspector")
+        item.toolTip = "Show or hide the inspector. On a Force Touch trackpad, you can also press a row harder."
+        item.isBordered = true
+        item.target = splitViewController
+        item.action = #selector(NSSplitViewController.toggleInspector(_:))
         return item
     }
 
@@ -285,6 +308,12 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
         if windowModel.summaryView { toggleSummaryView(nil) }
         searchToolbarItem?.beginSearchInteraction()
     }
+}
+
+private final class InspectorToolbarItem: NSToolbarItem {
+    var canShow: () -> Bool = { false }
+
+    override func validate() { isEnabled = canShow() }
 }
 
 /// AppKit never asks the target of a toolbar item with a menu whether it is enabled, so this one answers itself

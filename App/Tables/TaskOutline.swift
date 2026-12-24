@@ -39,12 +39,23 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
     private var items: [ID: RowItem<ID>] = [:]
     /// The selection, by row id, so it follows its rows as they move.
     var selected = Set<ID>() {
-        didSet { if selected != oldValue { endTasks?.canEndMayHaveChanged() } }
+        didSet {
+            guard selected != oldValue else { return }
+            endTasks?.canEndMayHaveChanged()
+            // The inspector follows once the button is up: an ordinary click may close it instead.
+            if table?.isPressed == true { reportWaits = true } else { reportSelection() }
+        }
     }
     private var applyingSelection = false
     private var dataShown = false
     /// Called with what the shown columns need, at first and when the user shows or hides one.
     private var columnsShown: (ProcessDetails) -> Void = { _ in }
+    /// A refresh came while the mouse button was down.
+    private var refreshWaits = false
+    private var reportWaits = false
+    private var reported = ListSelection()
+    /// The inspector follows the selection. Called a moment later: the selection can change while SwiftUI updates.
+    private var selectionChanged: (ListSelection) -> Void = { _ in }
 
     // MARK: The page's part
 
@@ -61,6 +72,7 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
     func heading(of id: ID) -> String? { nil }
     /// The total in a column's header, and the widest it can be.
     func total(of column: Column) -> (now: String?, widest: String?) { (nil, nil) }
+    func listSelection() -> ListSelection { fatalError("the page's part") }
     var endTrigger: EndTrigger { fatalError("the page's part") }
     func endRequests() -> [EndRequest] { fatalError("the page's part") }
 
@@ -69,7 +81,8 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
     /// - autosaveName: keeps the user's column widths, order and sort.
     func makeTable(
         autosaveName: String, minColumnWidth: CGFloat, endTasks: EndTasks,
-        columnsShown: @escaping (ProcessDetails) -> Void, style: (TaskOutlineView) -> Void
+        columnsShown: @escaping (ProcessDetails) -> Void, selectionChanged: @escaping (ListSelection) -> Void,
+        style: (TaskOutlineView) -> Void
     ) -> NSScrollView {
         let table = TaskOutlineView()
         for column in Column.allCases {
@@ -107,6 +120,16 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
         let headerMenu = NSMenu()
         headerMenu.delegate = self
         table.headerView?.menu = headerMenu
+        table.forceSelected = { [weak self] in
+            guard let self else { return }
+            self.selected = Set(self.selectedIDs())
+            self.reportSelection()
+        }
+        table.released = { [weak self] in
+            guard let self else { return }
+            if self.reportWaits { self.reportSelection() }
+            if self.refreshWaits { self.refresh() }
+        }
         table.userOpens = { [weak self] item, open, all in self?.userOpens(item, open, all: all) }
         table.endKeys.end = { [weak endTasks] in endTasks?.end($0, fromKeys: true) }
         self.table = table
@@ -117,6 +140,8 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
         adoptSort()
         self.columnsShown = columnsShown
         reportColumns()
+        self.selectionChanged = selectionChanged
+        reportSelection()
 
         let scroll = NSScrollView()
         scroll.documentView = table
@@ -145,12 +170,24 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
     }
 
     /// Makes the rows again and applies the difference. Cells change in place, without Core Animation's implicit fades.
-    final func refresh() {
-        guard table != nil else { return }
+    ///
+    /// Not while the mouse button is down on a row, but once it is up: until then the table has not said what the click
+    /// selects, so the refresh would put the old selection back, and rows would move away under the pointer.
+    ///
+    /// - evenPressed: for a change the click itself makes.
+    final func refresh(evenPressed: Bool = false) {
+        guard let table else { return }
+        guard evenPressed || !table.isPressed else {
+            refreshWaits = true
+            return
+        }
+        refreshWaits = false
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         rebuild()
         CATransaction.commit()
+        // A group's name has the number of its processes.
+        if !selected.isEmpty, listSelection() != reported { reportSelection() }
     }
 
     /// Brings the outline to `tree`.
@@ -354,7 +391,7 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
         table.syncing = true
         if open { table.expandItem(item) } else { table.collapseItem(item) }
         table.syncing = false
-        refresh()
+        refresh(evenPressed: true)
     }
 
     func outlineView(_ outlineView: NSOutlineView, shouldCollapseItem item: Any) -> Bool {
@@ -370,6 +407,16 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
                     column.isHidden.toggle()
                     self?.reportColumns()
                 })
+        }
+    }
+
+    private func reportSelection() {
+        reportWaits = false
+        DispatchQueue.main.async { [weak self] in
+            // A page that is gone has nothing selected.
+            guard let self, self.table?.window != nil || self.selected.isEmpty else { return }
+            self.reported = self.selected.isEmpty ? ListSelection() : self.listSelection()
+            self.selectionChanged(self.reported)
         }
     }
 
@@ -470,6 +517,75 @@ final class TaskOutlineView: NSOutlineView {
     var userOpens: ((_ item: Any, _ open: Bool, _ all: Bool) -> Void)?
     /// While the coordinator, not the user, opens and closes rows.
     var syncing = false
+
+    private var wasForceClick = false
+    /// The mouse button is down on the list.
+    private(set) var isPressed = false
+    var released: (() -> Void)?
+    /// A Force click selected its row, with the button still down.
+    var forceSelected: (() -> Void)?
+
+    /// Follows a click on a row itself until the button is up or the pointer moves, then hands it to AppKit as it was.
+    ///
+    /// For Force clicks: AppKit's table takes the events of the pressure while the button is down and drops them, so
+    /// neither `pressureChange` nor `quickLook` is called, and reading the queue beside it found only some of them and
+    /// missed presses (logged with real presses, 2026-12-24, macOS 27.3).
+    override func mouseDown(with event: NSEvent) {
+        let row = self.row(at: convert(event.locationInWindow, from: nil))
+        wasForceClick = false
+        isPressed = true
+        if event.modifierFlags.isDisjoint(with: [.command, .shift, .control]), let item = item(atRow: row),
+            delegate?.outlineView?(self, shouldSelectItem: item) ?? true
+        {
+            let wasSelected = selectedRowIndexes == [row]
+            // As AppKit does: at once, but for a row of a larger selection only when the button is up.
+            if !selectedRowIndexes.contains(row) { selectRowIndexes([row], byExtendingSelection: false) }
+            followPress(from: event.locationInWindow, item: item, wasSelected: wasSelected)
+        }
+        if !wasForceClick { super.mouseDown(with: event) }
+        isPressed = false
+        // Known only now: a Force click starts as an ordinary one.
+        if !wasForceClick { tryToPerform(#selector(MainSplitViewController.endPeek(_:)), with: self) }
+        released?()
+    }
+
+    private func followPress(from start: NSPoint, item: Any, wasSelected: Bool) {
+        while let event = NSApp.nextEvent(
+            matching: [.leftMouseUp, .leftMouseDragged, .pressure], until: .distantFuture, inMode: .eventTracking,
+            dequeue: true)
+        {
+            switch event.type {
+            case .pressure:
+                // Stage 2 is the second, deeper click. Once a press.
+                guard event.stage >= 2, !wasForceClick else { continue }
+                wasForceClick = true
+                forceClicked(item, wasSelected: wasSelected)
+            case .leftMouseDragged:
+                // A finger that presses harder also moves a little.
+                let moved = hypot(event.locationInWindow.x - start.x, event.locationInWindow.y - start.y)
+                if wasForceClick || moved < 4 { continue }
+                fallthrough
+            default:
+                // A Force click has done its work: as a click it could select nothing, now that the inspector has made the
+                // list narrower, or be the second of a double click.
+                if !wasForceClick { NSApp.postEvent(event, atStart: true) }
+                return
+            }
+        }
+    }
+
+    /// Opens the inspector for the row, and closes it on the row that a Force click opened it for.
+    private func forceClicked(_ item: Any, wasSelected: Bool) {
+        let row = self.row(forItem: item)
+        guard row >= 0 else { return }
+        if selectedRowIndexes != [row] { selectRowIndexes([row], byExtendingSelection: false) }
+        forceSelected?()
+        let action =
+            wasSelected
+            ? #selector(MainSplitViewController.togglePeek(_:))
+            : #selector(MainSplitViewController.peek(_:))
+        tryToPerform(action, with: self)
+    }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if window?.firstResponder === self, endKeys.keyEquivalent(event) { return true }

@@ -10,6 +10,9 @@
   Not responding. Right-click the header for User, Threads, CPU time, Command line, Kind (Apple silicon or Intel),
   Publisher and Preventing sleep. The Processes page has that menu too, with Preventing sleep. User and Threads are
   hidden at first, so that the list fits the window. The Details page's column widths, order and sort start afresh once.
+- **Inspector** (⌥⌘I, the button at the right end of the toolbar, or the View menu): a panel beside the lists with
+  everything about the selected process, such as its full command line, its program and what started it.
+  On a Force Touch trackpad, pressing a row harder opens it too, until the next ordinary click in the list.
 - **End Process Tree**, in a row's menu on the Details page: ends a process and everything it started, after asking.
 - **Restart** in place of End Task and Force End for Finder, the Dock and the other macOS processes that start again by themselves.
 - **Run New Task** (⌘N, and in the toolbar) opens an app, file or folder by name or path.
@@ -17,6 +20,7 @@
   and the same again brings it back.
 - **Hold Ctrl** to keep the list still while you aim at a row, as in Windows. The graphs go on. The title says so meanwhile.
 - **Refresh Now** (⌘R or F5, in the View menu) takes a sample at once, also while updates are paused.
+- A click held for a moment no longer loses its selection to the next update: the list keeps still while the button is down.
 - End Task in the toolbar is no longer grey right after Go to Details.
 
 ## 0.1.0

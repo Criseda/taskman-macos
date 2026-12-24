@@ -120,6 +120,9 @@ final class LiveModel {
         update()
     }
 
+    /// Everything about one process, read in the background (the inspector).
+    func inspect(_ process: ProcessSample) async -> ProcessSample? { await sampler.inspect(process) }
+
     func setSpeed(_ speed: UpdateSpeed) {
         guard speed != self.speed else { return }
         self.speed = speed
