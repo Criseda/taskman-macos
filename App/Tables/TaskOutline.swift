@@ -492,16 +492,20 @@ final class TaskOutlineView: NSOutlineView {
     /// The row under a click that may become a Force click, and whether it alone was selected before: the click selects it
     /// before the trackpad is pressed harder, and by then a new sample may have moved it.
     private var pressed: (item: Any, wasSelected: Bool)?
+    private var wasForceClick = false
 
     /// Follows the pressure while the button is down. AppKit's table reads the events itself until the button is up and
     /// leaves those of the pressure in the queue, so neither `pressureChange` nor `quickLook` is called for a Force click
     /// (logged with real presses, 2026-12-24, macOS 27.3).
     override func mouseDown(with event: NSEvent) {
         let row = self.row(at: convert(event.locationInWindow, from: nil))
-        guard event.modifierFlags.isDisjoint(with: [.command, .shift, .control]), let item = item(atRow: row),
+        wasForceClick = false
+        pressed = nil
+        if event.modifierFlags.isDisjoint(with: [.command, .shift, .control]), let item = item(atRow: row),
             delegate?.outlineView?(self, shouldSelectItem: item) ?? true
-        else { return super.mouseDown(with: event) }
-        pressed = (item, selectedRowIndexes == [row])
+        {
+            pressed = (item, selectedRowIndexes == [row])
+        }
         let pressure = Timer(timeInterval: 0.02, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.readPressure() }
         }
@@ -509,6 +513,8 @@ final class TaskOutlineView: NSOutlineView {
         super.mouseDown(with: event)
         pressure.invalidate()
         pressed = nil
+        // Known only now: a Force click starts as an ordinary one.
+        if !wasForceClick { tryToPerform(#selector(MainSplitViewController.endPeek(_:)), with: self) }
     }
 
     private func readPressure() {
@@ -518,6 +524,7 @@ final class TaskOutlineView: NSOutlineView {
             // Stage 2 is the second, deeper click. Once a press.
             guard event.stage >= 2, let pressed else { continue }
             self.pressed = nil
+            wasForceClick = true
             forceClicked(pressed.item, wasSelected: pressed.wasSelected)
         }
     }
@@ -529,8 +536,8 @@ final class TaskOutlineView: NSOutlineView {
         if selectedRowIndexes != [row] { selectRowIndexes([row], byExtendingSelection: false) }
         let action =
             wasSelected
-            ? #selector(NSSplitViewController.toggleInspector(_:))
-            : #selector(MainSplitViewController.openInspector(_:))
+            ? #selector(MainSplitViewController.togglePeek(_:))
+            : #selector(MainSplitViewController.peek(_:))
         tryToPerform(action, with: self)
     }
 

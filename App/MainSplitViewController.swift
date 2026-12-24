@@ -96,8 +96,21 @@ final class MainSplitViewController: NSSplitViewController {
         showInspector(animated: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
     }
 
-    @objc func openInspector(_ sender: Any?) {
-        if !windowModel.showsInspector { toggleInspector(sender) }
+    /// A Force click on a row.
+    @objc func peek(_ sender: Any?) {
+        guard !windowModel.showsInspector else { return }
+        windowModel.isPeeking = true
+        toggleInspector(sender)
+    }
+
+    /// A Force click on the row the inspector shows, if it is open.
+    @objc func togglePeek(_ sender: Any?) {
+        if windowModel.showsInspector { toggleInspector(sender) } else { peek(sender) }
+    }
+
+    /// An ordinary click in the list. An inspector opened with the button or the menu stays.
+    @objc func endPeek(_ sender: Any?) {
+        if windowModel.isPeeking { toggleInspector(sender) }
     }
 
     func windowShown() {

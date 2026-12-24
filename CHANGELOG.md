@@ -12,7 +12,7 @@
   hidden at first, so that the list fits the window. The Details page's column widths, order and sort start afresh once.
 - **Inspector** (⌥⌘I, the button at the right end of the toolbar, or the View menu): a panel beside the lists with
   everything about the selected process, such as its full command line, its program and what started it.
-  On a Force Touch trackpad, pressing a row harder opens it too.
+  On a Force Touch trackpad, pressing a row harder opens it too, until the next ordinary click in the list.
 - **End Process Tree**, in a row's menu on the Details page: ends a process and everything it started, after asking.
 - **Restart** in place of End Task and Force End for Finder, the Dock and the other macOS processes that start again by themselves.
 - **Run New Task** (⌘N, and in the toolbar) opens an app, file or folder by name or path.

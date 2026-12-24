@@ -10,8 +10,11 @@ import TaskManKit
 final class WindowModel {
     /// TaskMan opens on the Processes page (SPEC 4.0).
     var page: Page = .processes {
-        // The other pages have no Summary View.
-        didSet { if summaryView && page != .performance { toggleSummaryView() } }
+        didSet {
+            // The other pages have no Summary View.
+            if summaryView && page != .performance { toggleSummaryView() }
+            if isPeeking && page != oldValue { showsInspector = false }
+        }
     }
     /// One search for whichever page is shown.
     var query = ""
@@ -24,9 +27,15 @@ final class WindowModel {
     var selection = ListSelection()
     /// The inspector is on screen, also while it slides away. Without this it would go on reading its process when closed.
     var isInspectorOpen = false
+    /// A Force click opened the inspector: the next ordinary click in the list or another page closes it, and a relaunch
+    /// does not bring it back.
+    @ObservationIgnored var isPeeking = false
     /// View → Show Inspector, kept after a relaunch. It shows beside the lists only.
     var showsInspector: Bool {
-        didSet { UserDefaults.standard.set(showsInspector, forKey: Self.showsInspectorKey) }
+        didSet {
+            if !showsInspector { isPeeking = false }
+            UserDefaults.standard.set(showsInspector && !isPeeking, forKey: Self.showsInspectorKey)
+        }
     }
     /// The sidebar shows icons without names (`MainSplitViewController`).
     var sidebarShowsIcons = false
