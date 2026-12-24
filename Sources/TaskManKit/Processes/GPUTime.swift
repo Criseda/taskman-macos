@@ -16,13 +16,14 @@ final class GPUTime {
         var queues: [UInt64]?
         /// The CPU time its process had used when the queues were read. Nil for other users' processes.
         var cpuNanos: UInt64?
-        /// Whether that reading found the same times as the one before.
-        var isQuiet = false
+        /// Readings in a row that found neither CPU nor GPU time added.
+        var quietReadings = 0
 
         /// A process has to run to give the GPU work, so while it does not, its queues need no reading: that is most of
         /// a pass's cost, and most programs with a client are idle (36 of 54 on 2026-12-24, none of whose times moved in
-        /// 40 passes).
-        func isIdle(cpuNanos now: UInt64?) -> Bool { isQuiet && now != nil && now == cpuNanos }
+        /// 40 passes). The GPU's time is added when its work ends, which wakes the process: a few readings more, in case
+        /// it is added just after.
+        func isIdle(cpuNanos now: UInt64?) -> Bool { quietReadings >= 3 && now != nil && now == cpuNanos }
     }
 
     private let accelerators: [io_registry_entry_t]
@@ -107,8 +108,10 @@ final class GPUTime {
                         continue
                     }
                     let queues = Self.queues(of: entry)
+                    let isQuiet = known.map { $0.queues == queues && $0.cpuNanos == cpu } ?? false
                     all[id] = Client(
-                        pid: pid, queues: queues, cpuNanos: cpu, isQuiet: known != nil && known?.queues == queues)
+                        pid: pid, queues: queues, cpuNanos: cpu,
+                        quietReadings: isQuiet ? (known?.quietReadings ?? 0) + 1 : 0)
                 }
             } while IOIteratorIsValid(children) == 0
         }

@@ -42,14 +42,14 @@ struct GPUAndNetworkTests {
         #expect(reader.update(with: [7: .init(pid: 1, queues: [])], alive: [1]) == [1: 0], "reported, and not used yet")
     }
 
-    @Test("a GPU client is idle while its process has not run since a reading that found nothing new")
+    @Test("a GPU client is idle while its process has not run since three readings that found nothing new")
     func idle() {
-        #expect(GPUTime.Client(pid: 1, queues: [5], cpuNanos: 100, isQuiet: true).isIdle(cpuNanos: 100))
-        #expect(!GPUTime.Client(pid: 1, queues: [5], cpuNanos: 100, isQuiet: true).isIdle(cpuNanos: 101), "it ran")
+        #expect(GPUTime.Client(pid: 1, queues: [5], cpuNanos: 100, quietReadings: 3).isIdle(cpuNanos: 100))
+        #expect(!GPUTime.Client(pid: 1, queues: [5], cpuNanos: 100, quietReadings: 3).isIdle(cpuNanos: 101), "it ran")
         #expect(
-            !GPUTime.Client(pid: 1, queues: [5], cpuNanos: 100, isQuiet: false).isIdle(cpuNanos: 100),
+            !GPUTime.Client(pid: 1, queues: [5], cpuNanos: 100, quietReadings: 2).isIdle(cpuNanos: 100),
             "the GPU may still be at its work")
-        #expect(!GPUTime.Client(pid: 1, queues: [5], isQuiet: true).isIdle(cpuNanos: nil), "another user's")
+        #expect(!GPUTime.Client(pid: 1, queues: [5], quietReadings: 3).isIdle(cpuNanos: nil), "another user's")
     }
 
     @Test("the pid in a GPU client's creator")
@@ -93,8 +93,8 @@ struct GPUAndNetworkTests {
 
     @Test("a connection's first counts name no process: they wait for its description")
     func lateProcess() throws {
-        func facts(pid: Int, received: Int? = nil, sent: Int? = nil, isLocal: Bool = false) -> CFDictionary {
-            var facts: [String: Any] = ["processID": pid, isLocal ? "ifLoopback" : "ifWiFi": 1, "interface": 1]
+        func facts(pid: Int, received: Int? = nil, sent: Int? = nil) -> CFDictionary {
+            var facts: [String: Any] = ["processID": pid, "interface": 1]
             facts["rxBytes"] = received
             facts["txBytes"] = sent
             return facts as CFDictionary
@@ -106,26 +106,29 @@ struct GPUAndNetworkTests {
         #expect(first == (7, 320))
         let next = try #require(new.take(facts(pid: 7, received: 300, sent: 30), hasStarted: true))
         #expect(next == (7, 10))
-        #expect(!new.isLocal)
         let old = ConnectionBytes.Connection()
-        let start = try #require(
-            old.take(facts(pid: 7, received: 5_000, sent: 5_000, isLocal: true), hasStarted: false))
+        let start = try #require(old.take(facts(pid: 7, received: 5_000, sent: 5_000), hasStarted: false))
         #expect(start == (7, 0), "from before counting began")
-        // Closed, it has no interface any more.
         let end = try #require(old.take(facts(pid: 7, received: 5_001, sent: 5_000), hasStarted: true))
-        #expect(end == (7, 1) && old.isLocal)
+        #expect(end == (7, 1))
     }
 
-    @Test("a connection seen only once closed is within this Mac, unless its bytes went over a network")
-    func closedAtOnce() {
-        var facts: [String: Any] = ["processID": 7, "ifUnknown": 1, "interface": 0, "rxBytes": 9, "txBytes": 0]
+    @Test("a connection's bytes wait until its network is known, and count only over one")
+    func lateNetwork() throws {
+        func facts(_ bytes: Int, _ more: [String: Int] = [:]) -> CFDictionary {
+            ["processID": 7, "interface": 0, "rxBytes": bytes, "txBytes": 0].merging(more) { $1 } as CFDictionary
+        }
+        let late = ConnectionBytes.Connection()
+        #expect(late.take(facts(9), hasStarted: true) == nil, "within this Mac, if it closes now")
+        #expect(try #require(late.take(facts(20, ["interface": 5]), hasStarted: true)) == (7, 20), "a VPN's, say")
+        #expect(try #require(late.take(facts(21), hasStarted: true)) == (7, 1), "closed, it has none any more")
+        let short = ConnectionBytes.Connection()
+        #expect(try #require(short.take(facts(9, ["rxWiFiBytes": 9]), hasStarted: true)) == (7, 9))
         let local = ConnectionBytes.Connection()
-        _ = local.take(facts as CFDictionary, hasStarted: true)
-        #expect(local.isLocal)
-        facts["rxWiFiBytes"] = 9
-        let remote = ConnectionBytes.Connection()
-        _ = remote.take(facts as CFDictionary, hasStarted: true)
-        #expect(!remote.isLocal)
+        #expect(local.take(facts(9, ["interface": 1, "ifLoopback": 1]), hasStarted: true) == nil)
+        #expect(local.take(facts(12), hasStarted: true) == nil)
+        let all = ConnectionBytes.Connection(countsLocal: true)
+        #expect(try #require(all.take(facts(9), hasStarted: true)) == (7, 9))
     }
 
     /// Sends `count` bytes to this process over a new connection on this Mac, and closes it.
