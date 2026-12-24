@@ -67,16 +67,16 @@ extension ProcessColumn: TaskColumn {
     var width: CGFloat {
         switch self {
         case .name: 184
-        case .pid: 50
+        case .pid: 54
         case .user: 90
         case .cpu: 60
-        case .memory: 78
+        case .memory: 82
         case .threads: 60
-        case .diskRead, .diskWrite: 90
+        case .diskRead, .diskWrite: 94
         case .status: 100
-        case .network: 90
+        case .network: 94
         case .gpu: 60
-        case .cpuTime: 80
+        case .cpuTime: 84
         case .commandLine: 320
         case .kind: 95
         case .publisher: 190
@@ -208,6 +208,11 @@ final class ProcessTableCoordinator: TaskOutlineCoordinator<pid_t, ProcessColumn
     }
 
     // MARK: Cells
+
+    /// A PID has up to five digits, wider than its title: never cut short, also at a width saved before.
+    override func total(of column: ProcessColumn) -> (now: String?, widest: String?) {
+        (nil, column == .pid ? "99999" : nil)
+    }
 
     override func name(of pid: pid_t) -> String? { byPID[pid]?.name }
 

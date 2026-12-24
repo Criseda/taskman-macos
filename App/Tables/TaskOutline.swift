@@ -70,7 +70,7 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
     func name(of id: ID) -> String? { nil }
     /// The text of a section's heading: a row that spans the columns, always open and never selected.
     func heading(of id: ID) -> String? { nil }
-    /// The total in a column's header, and the widest it can be.
+    /// The total in a column's header, and the widest text the column always has room for.
     func total(of column: Column) -> (now: String?, widest: String?) { (nil, nil) }
     func listSelection() -> ListSelection { fatalError("the page's part") }
     var endTrigger: EndTrigger { fatalError("the page's part") }

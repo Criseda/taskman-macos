@@ -30,16 +30,17 @@ import AppKit
             cell.attributedStringValue = title
             cell.setAccessibilityLabel(total.map { "\(name), \($0)" } ?? name)
             // Wide enough for the title in bold with the sort arrow, and for the widest total, so neither is cut short.
-            let bold = make(name, sorted: true, alignment: cell.alignment).size().width + sortArrowRoom
-            let above = widest.map { TotalsHeaderView.text($0).size().width + 2 * TableCell.inset } ?? 0
+            let bold = make(name, sorted: true, alignment: cell.alignment).size().width + arrowRoom(cell.alignment)
+            let above =
+                widest.map { TotalsHeaderView.text($0).size().width + TableCell.inset + TableCell.numberInset } ?? 0
             tableColumn.minWidth = max(tableColumn.minWidth, ceil(max(bold, above)))
         }
         (table.headerView as? TotalsHeaderView)?.totals = totals
         table.headerView?.needsDisplay = true
     }
 
-    /// The sort arrow and the cell's margins beside a title.
-    private static let sortArrowRoom: CGFloat = 32
+    /// The sort arrow and the cell's margins beside a title: AppKit's arrow at the right edge, and ours to the left.
+    private static func arrowRoom(_ alignment: NSTextAlignment) -> CGFloat { alignment == .right ? 28 : 32 }
 
     /// The sort arrow as AppKit draws it, and the space before the title.
     private static func arrow(ascending: Bool) -> NSAttributedString {
@@ -64,6 +65,8 @@ import AppKit
         let style = NSMutableParagraphStyle()
         style.alignment = alignment
         style.lineBreakMode = .byTruncatingTail
+        // Ending with the numbers below: AppKit leaves 2 pt less than the rows' inset, and 1 pt more once sorted.
+        if alignment == .right { style.tailIndent = (sorted ? 3 : 2) - TableCell.numberInset }
         return NSMutableAttributedString(
             string: title,
             attributes: [
@@ -86,9 +89,9 @@ final class LeadingArrowHeaderCell: NSTableHeaderCell {
 
 /// AppKit's header, taller by one line, with the machine's totals above the titles.
 ///
-/// AppKit draws everything but the totals and the dividers beside them, in the lower part, as it draws its one-line header. Neither the header nor its
-/// cells may override `draw`: AppKit then drops the frosted backing, and rows show through. Nor may a cell hold a Swift
-/// value: AppKit copies cells byte for byte, and the copy crashes.
+/// AppKit draws its one-line header in the lower part, and `Overlay` the totals and what is beside them. Neither the
+/// header nor its cells may override `draw`: AppKit then drops the frosted backing, and rows show through. Nor may a
+/// cell hold a Swift value: AppKit copies cells byte for byte, and the copy crashes.
 final class TotalsHeaderView: NSTableHeaderView {
     /// A line of 13 pt text.
     private static let totalHeight: CGFloat = 16
@@ -101,6 +104,8 @@ final class TotalsHeaderView: NSTableHeaderView {
         didSet { if totals != oldValue { overlay.needsDisplay = true } }
     }
     private let overlay = Overlay()
+    /// The column whose total is under a held mouse button, while AppKit does not follow the mouse.
+    private var heldColumn: Int? { didSet { overlay.needsDisplay = true } }
 
     init(replacing header: NSTableHeaderView) {
         var frame = header.frame
@@ -131,16 +136,36 @@ final class TotalsHeaderView: NSTableHeaderView {
     /// a drag has to start sideways, so the event after the press is moved down with it.
     override func mouseDown(with event: NSEvent) {
         guard convert(event.locationInWindow, from: nil).y < Self.totalHeight, let press = onTitle(event) else {
-            return super.mouseDown(with: event)
+            return follow(event)
         }
+        // Until then AppKit does not know of the press, so the column is shown held from here.
+        heldColumn = column(at: convert(event.locationInWindow, from: nil))
         while let next = window?.nextEvent(matching: [.leftMouseUp, .leftMouseDragged]) {
             let moved = abs(next.locationInWindow.x - event.locationInWindow.x)
             guard next.type == .leftMouseUp || moved > 8 else { continue }
             NSApp.postEvent(onTitle(next) ?? next, atStart: true)
             break
         }
-        super.mouseDown(with: press)
+        heldColumn = nil
+        follow(press)
     }
+
+    /// AppKit follows the mouse until the button is up. It moves a dragged column without redrawing the header, so
+    /// meanwhile the totals are redrawn with the screen whenever it has moved.
+    private func follow(_ press: NSEvent) {
+        let link = displayLink(target: self, selector: #selector(dragged))
+        link.add(to: .main, forMode: .eventTracking)
+        super.mouseDown(with: press)
+        link.invalidate()
+        overlay.needsDisplay = true
+    }
+
+    @objc private func dragged() {
+        guard draggedColumn >= 0, drawnDistance != draggedDistance else { return }
+        drawnDistance = draggedDistance
+        overlay.needsDisplay = true
+    }
+    private var drawnDistance: CGFloat = 0
 
     /// The same event, on the title below the total it happened on.
     private func onTitle(_ event: NSEvent) -> NSEvent? {
@@ -197,8 +222,31 @@ final class TotalsHeaderView: NSTableHeaderView {
             ])
     }
 
-    /// Draws the totals, each ending where the numbers below it end, and the dividers between them. Clicks go to the
-    /// header.
+    /// The column that looks held. AppKit sets its cell's state while it draws its part so, which it does not when the
+    /// press was on the total. One being dragged is where the pointer has taken it.
+    private func held(in table: NSTableView) -> Held? {
+        let own = heldColumn.flatMap { table.tableColumns.indices.contains($0) ? $0 : nil }
+        let dragged = table.tableColumns.indices.contains(draggedColumn) ? draggedColumn : nil
+        guard
+            let column = own ?? dragged ?? table.tableColumns.firstIndex(where: { $0.headerCell.state == .on })
+        else { return nil }
+        return Held(
+            column: column, title: headerRect(ofColumn: column),
+            byAppKit: table.tableColumns[column].headerCell.state == .on,
+            dragged: own == nil && dragged != nil ? draggedDistance : nil)
+    }
+
+    private struct Held {
+        let column: Int
+        /// Where the column stands when it is not dragged.
+        let title: NSRect
+        let byAppKit: Bool
+        /// How far it is dragged.
+        let dragged: CGFloat?
+    }
+
+    /// Draws the totals, each ending where the numbers below it end, and beside them what AppKit draws beside the
+    /// titles only: the dividers, and the fill and edges of a held column. Clicks go to the header.
     private final class Overlay: NSView {
         override var isFlipped: Bool { true }
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -206,19 +254,62 @@ final class TotalsHeaderView: NSTableHeaderView {
         override func draw(_ dirtyRect: NSRect) {
             guard let header = superview as? TotalsHeaderView, let table = header.tableView else { return }
             let end = header.columnsEnd
-            NSColor.separatorColor.setFill()
-            NSRect(x: end, y: bounds.maxY - 1, width: max(0, bounds.maxX - end), height: 1).fill()
+            fill(NSRect(x: end, y: bounds.maxY - 1, width: max(0, bounds.maxX - end), height: 1), .separatorColor)
+
+            let held = header.held(in: table)
             for (index, column) in table.tableColumns.enumerated() where !column.isHidden {
-                // AppKit's divider stands beside the title only: this is the rest of it, beside the total.
-                let title = header.headerRect(ofColumn: index), margin = TotalsHeaderView.dividerMargin
-                // Every time: drawing a total changes the colour.
-                NSColor.separatorColor.setFill()
-                NSRect(x: title.maxX - 1, y: margin, width: 1, height: title.minY).fill()
-                guard let total = header.totals[column.identifier] else { continue }
-                let text = TotalsHeaderView.text(total), size = text.size()
-                let end = title.minX + column.width - TableCell.inset
-                text.draw(at: NSPoint(x: end - size.width, y: TotalsHeaderView.totalHeight + 6 - size.height))
+                let title = header.headerRect(ofColumn: index)
+                // The edges of a held column are drawn with it, but for one being dragged, which leaves its place.
+                let isEdge = held.map { title.maxX == $0.title.minX || title.maxX == $0.title.maxX } ?? false
+                if !isEdge || held?.dragged != nil {
+                    // Down to AppKit's divider, which leaves the same margin.
+                    drawEdge(
+                        at: title.maxX, from: TotalsHeaderView.dividerMargin,
+                        to: title.minY + TotalsHeaderView.dividerMargin)
+                }
+                if index != held?.column { drawTotal(of: column, at: title.minX, in: header) }
             }
+            if let held { drawHeld(held, in: header, table: table) }
+        }
+
+        private func drawHeld(_ held: Held, in header: TotalsHeaderView, table: NSTableView) {
+            let title = held.title.offsetBy(dx: held.dragged ?? 0, dy: 0)
+            // The part beside the title too, if AppKit does not do it.
+            let bottom = held.byAppKit ? title.minY : title.maxY
+            let isDark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            // As strong as AppKit's. The system's fill colours come out opaque here and hide the title.
+            fill(
+                NSRect(x: title.minX, y: 0, width: title.width - 1, height: bottom),
+                NSColor(white: isDark ? 1 : 0, alpha: isDark ? 0.08 : 0.05))
+            for x in [title.minX, title.maxX] {
+                if held.byAppKit {
+                    drawEdge(at: x, from: 0, to: bottom)
+                } else {
+                    // Around AppKit's divider.
+                    drawEdge(at: x, from: 0, to: title.minY + TotalsHeaderView.dividerMargin)
+                    drawEdge(at: x, from: bottom - TotalsHeaderView.dividerMargin, to: bottom)
+                }
+            }
+            drawTotal(of: table.tableColumns[held.column], at: title.minX, in: header)
+        }
+
+        /// The last point of a column that ends at `x`.
+        private func drawEdge(at x: CGFloat, from top: CGFloat, to bottom: CGFloat) {
+            fill(NSRect(x: x - 1, y: top, width: 1, height: bottom - top), .separatorColor)
+        }
+
+        private func fill(_ rect: NSRect, _ color: NSColor) {
+            color.setFill()
+            rect.fill(using: .sourceOver)
+        }
+
+        private func drawTotal(of column: NSTableColumn, at x: CGFloat, in header: TotalsHeaderView) {
+            guard let total = header.totals[column.identifier] else { return }
+            let text = TotalsHeaderView.text(total), size = text.size()
+            text.draw(
+                at: NSPoint(
+                    x: x + column.width - TableCell.numberInset - size.width,
+                    y: TotalsHeaderView.totalHeight + 6 - size.height))
         }
     }
 }
