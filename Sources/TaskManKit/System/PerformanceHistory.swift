@@ -12,6 +12,9 @@ public struct PerformancePoint: Sendable, Equatable {
     /// 0–100. Nil if it could not be read.
     public var cpuPercent: Double?
     public var memoryPercent: Double?
+    public var gpuPercent: Double?
+    /// Of the Mac's memory, which the GPU shares.
+    public var gpuMemoryPercent: Double?
     /// Each core's, in `SystemSample.cores`' order.
     public var corePercents: [Double]
     /// By the keys of `SystemSample.disks` and `interfaces`.
@@ -46,10 +49,15 @@ public struct PerformanceHistory: Sendable {
             guard time > last.timeNanos else { return }
             continues = time - last.timeNanos <= max(interval, Self.nanos(updateInterval)) + Self.longestBreakNanos
         }
+        let memory = snapshot.system.memory
+        let gpu = snapshot.system.gpu
         points.append(
             PerformancePoint(
                 timeNanos: time, intervalNanos: interval, continues: continues, cpuPercent: rates.totalCPUPercent,
-                memoryPercent: snapshot.system.memory?.usedPercent,
+                memoryPercent: memory?.usedPercent, gpuPercent: gpu?.percent,
+                gpuMemoryPercent: gpu?.memoryBytes.flatMap { used in
+                    memory.map { Double(used) / Double($0.totalBytes) * 100 }
+                },
                 corePercents: rates.corePercents, disks: rates.disks, interfaces: rates.interfaces))
     }
 

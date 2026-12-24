@@ -15,6 +15,8 @@ public struct SystemSample: Sendable, Equatable {
     public var speeds: [CoreKind: [Double]]
     /// Nil if it cannot be read.
     public var memory: MemorySample?
+    /// Nil on a Mac that does not report it.
+    public var gpu: GPUSample?
     /// Physical disks, by I/O Registry entry ID.
     public var disks: [UInt64: DiskCounters]
     /// What each of them is; only those that hold a disk.
@@ -33,7 +35,7 @@ public struct SystemSample: Sendable, Equatable {
         disks: [UInt64: DiskCounters] = [:], interfaces: [String: NetworkCounters] = [:],
         addresses: [String: InterfaceAddresses] = [:], counts: SystemCounts? = nil, bootTime: Int? = nil,
         cpu: CPUInfo? = nil, speedTimes: SpeedTimes = [:], speeds: [CoreKind: [Double]] = [:],
-        diskInfo: [UInt64: DiskInfo] = [:]
+        diskInfo: [UInt64: DiskInfo] = [:], gpu: GPUSample? = nil
     ) {
         self.cores = cores
         self.coreKinds = coreKinds
@@ -47,6 +49,7 @@ public struct SystemSample: Sendable, Equatable {
         self.speedTimes = speedTimes
         self.speeds = speeds
         self.diskInfo = diskInfo
+        self.gpu = gpu
     }
 }
 
@@ -80,6 +83,8 @@ public struct SystemRates: Sendable, Equatable {
     public var interfaces: [String: NetworkRates] = [:]
     /// Each core type's average speed in MHz while it was not idle.
     public var megahertz: [CoreKind: Double] = [:]
+    /// The GPU's average speed in MHz while it was at work.
+    public var gpuMegahertz: Double?
 }
 
 /// Reads the system-wide counters. Not thread-safe: `Sampler` owns it.
@@ -95,6 +100,7 @@ final class SystemSampler {
     private var diskIDs: Set<UInt64> = []
     private let disks = DiskReader()
     private let network = NetworkReader()
+    private let gpu = GPUReader()
     /// Addresses rarely change, and listing them costs far more than the counters: read again every 5 s.
     private var addresses: [String: InterfaceAddresses] = [:]
     private var addressesRead: UInt64?
@@ -134,7 +140,8 @@ final class SystemSampler {
             cores: CPU.ticks(host: host) ?? [], coreKinds: coreKinds, memory: memory, disks: counters,
             interfaces: interfaces, addresses: addresses.filter { interfaces[$0.key] != nil },
             counts: SystemCounts.read(host: host), bootTime: SystemCounts.bootTime(),
-            cpu: cpu, speedTimes: speedTimes, speeds: (clock ?? nil)?.speeds ?? [:], diskInfo: diskInfo)
+            cpu: cpu, speedTimes: speedTimes, speeds: (clock ?? nil)?.speeds ?? [:], diskInfo: diskInfo,
+            gpu: gpu?.read(speed: devices))
     }
 
     private func readSpeedTimes() -> SpeedTimes {
@@ -199,6 +206,8 @@ extension SystemRates {
             interfaces[name] = NetworkRates(receivedBytesPerSecond: r / seconds, sentBytesPerSecond: s / seconds)
         }
         megahertz = ClockReader.averages(now: now.speedTimes, then: then.speedTimes, speeds: now.speeds)
+        gpuMegahertz = ClockReader.average(
+            now: now.gpu?.speedTimes, then: then.gpu?.speedTimes, speeds: now.gpu?.speeds)
         diskReadBytesPerSecond = read / seconds
         diskWriteBytesPerSecond = written / seconds
         networkReceivedBytesPerSecond = received / seconds

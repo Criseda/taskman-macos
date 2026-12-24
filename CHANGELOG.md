@@ -13,6 +13,8 @@
 - **GPU and Network columns** on Processes and Details. Processes shows Network from the start, as Windows does; right-click
   the header for the others. GPU covers every process,
   macOS's own included; Network covers yours, and leaves out traffic between programs on the same Mac.
+- **GPU on the Performance page:** how busy the graphics processor is, how much of that is drawing, its clock speed and
+  the memory it uses.
 - **Inspector** (⌥⌘I, the button at the right end of the toolbar, or the View menu): a panel beside the lists with
   everything about the selected process, such as its full command line, its program and what started it.
   On a Force Touch trackpad, pressing a row harder opens it too, until the next ordinary click in the list.

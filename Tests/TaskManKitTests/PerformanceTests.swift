@@ -236,7 +236,81 @@ struct PerformanceTests {
         #expect(text.contains("\nP-core speed\t3.25 GHz\n") && text.contains("\nL2 cache\t16 MB\t4 MB"))
     }
 
+    @Test("the GPU: listed last if macOS reports it, with its share of drawing, speed and memory")
+    func gpu() throws {
+        let gb: UInt64 = 1_073_741_824
+        let memory = MemorySample(
+            totalBytes: 16 * gb, appBytes: 4 * gb, wiredBytes: 2 * gb, compressedBytes: 0, cachedBytes: 0,
+            pressure: .normal, swapUsedBytes: 0)
+        func sample(_ times: [UInt64]?) -> SystemSample {
+            SystemSample(
+                memory: memory,
+                gpu: GPUSample(
+                    name: "Apple M3 Pro", cores: 14, percent: 95, graphicsPercent: 50, memoryBytes: gb,
+                    speedTimes: times, speeds: [400, 1_200]))
+        }
+        func snapshot(_ then: [UInt64]?, _ now: [UInt64]?) -> Snapshot {
+            let first = Snapshot(
+                timeNanos: 1, processes: [], coalitionUsage: [:], system: sample(then), previous: nil)
+            return Snapshot(
+                timeNanos: 1 + Self.second, processes: [], coalitionUsage: [:], system: sample(now), previous: first)
+        }
+        let s = snapshot([0, 0], [10, 30])
+        #expect(PerformanceResource.all(in: s.system) == [.cpu, .memory, .gpu])
+        #expect(PerformanceFigures.summary(.gpu, s) == ["95%"])
+        #expect(
+            PerformanceFigures.text(.gpu, s, now: 0) == """
+                GPU
+                Apple M3 Pro
+
+                Utilisation\t95%
+                Graphics\t50%
+                Speed\t1.00 GHz
+                Memory in use\t1.00 GB
+
+                Cores\t14
+                Maximum speed\t1.20 GHz
+                Shared memory\t16 GB
+                """)
+        #expect(PerformanceFigures.figures(.gpu, snapshot([5, 5], [5, 5]), now: 0)[2].value == "Idle")
+        #expect(
+            PerformanceFigures.figures(.gpu, snapshot(nil, nil), now: 0).map(\.label)
+                == ["Utilisation", "Graphics", "Memory in use"], "a speed that cannot be read is left out")
+        var history = PerformanceHistory()
+        history.append(s, updateInterval: .seconds(1))
+        let point = try #require(history.points.last)
+        #expect(point.gpuPercent == 95 && point.gpuMemoryPercent == 6.25)
+    }
+
+    @Test("the GPU's statistics: none without a total, and drawing never above it")
+    func gpuStatistics() {
+        #expect(GPUReader.sample(["Renderer Utilization %": 3]) == nil)
+        #expect(GPUReader.sample(["Device Utilization %": 40]) == GPUSample(percent: 40))
+        #expect(
+            GPUReader.sample([
+                "Device Utilization %": 40, "Renderer Utilization %": 41, "In use system memory": 700,
+            ]) == GPUSample(percent: 40, graphicsPercent: 40, memoryBytes: 700))
+    }
+
+    @Test("the GPU's spare speed states are left out; one with time in it gives no speeds")
+    func gpuStates() {
+        #expect(GPUClockReader.times([4, 5, 0, 0], speeds: 2) == [4, 5])
+        #expect(GPUClockReader.times([4, 5, 1, 0], speeds: 2) == nil)
+        #expect(GPUClockReader.times([4], speeds: 2) == nil)
+        #expect(GPUClockReader.times([], speeds: 0) == nil)
+    }
+
     // MARK: The live system
+
+    @Test("the GPU's speeds match the states macOS counts", .tags(.liveSystem))
+    func liveGPU() throws {
+        // Virtual machines, as CI's, have neither.
+        guard let gpu = GPUReader()?.read(speed: true), !gpu.speeds.isEmpty else { return }
+        #expect(gpu.speedTimes?.count == gpu.speeds.count)
+        #expect(try #require(gpu.speeds.max()) > 500)
+        #expect(try #require(gpu.cores) > 0 && gpu.name?.isEmpty == false)
+        #expect(try #require(gpu.memoryBytes) > 0)
+    }
 
     @Test("the startup disk's size and volume equal diskutil's", .tags(.liveSystem))
     func startupDisk() throws {

@@ -17,6 +17,7 @@ extension PerformanceResource {
         case .memory: .purple
         case .disk: .green
         case .network: .orange
+        case .gpu: .teal
         }
     }
 
@@ -34,6 +35,7 @@ extension PerformanceResource {
                 GraphLine(name: "Receive", value: { $0.interfaces[name]?.receivedBytesPerSecond }),
                 GraphLine(name: "Send", value: { $0.interfaces[name]?.sentBytesPerSecond }, dashed: true),
             ]
+        case .gpu: [GraphLine(name: "Utilisation", value: \.gpuPercent)]
         }
     }
 
@@ -41,7 +43,7 @@ extension PerformanceResource {
     /// on the graph.
     func top(_ history: PerformanceHistory) -> Double {
         switch self {
-        case .cpu, .memory: 100
+        case .cpu, .memory, .gpu: 100
         case .disk, .network: PerformanceHistory.scale(peak: lines.compactMap { $0.highest(history) }.max() ?? 0)
         }
     }
@@ -49,7 +51,7 @@ extension PerformanceResource {
     /// A value on the graph's scale.
     func format(_ value: Double) -> String {
         switch self {
-        case .cpu, .memory: PerformanceFigures.percent(value)
+        case .cpu, .memory, .gpu: PerformanceFigures.percent(value)
         case .disk, .network: ProcessFormat.rate(value)
         }
     }
@@ -59,15 +61,15 @@ extension GraphLine {
     func highest(_ history: PerformanceHistory) -> Double? { history.visible.compactMap(value).max() }
 }
 
-/// The last 60 seconds of one resource, or of one core. It moves on by one step with each sample, as Windows' and
+/// The last 60 seconds of one resource, of one core, or of the GPU's memory. It moves on by one step with each sample, as Windows' and
 /// Activity Monitor's graphs do.
 struct HistoryGraph: View {
     let title: String
     let resource: PerformanceResource
     let history: PerformanceHistory
-    /// The core whose load is drawn, instead of the resource's own lines.
-    var core: Int?
-    /// The large graph and the cores' have grid lines.
+    /// Drawn instead of the resource's own lines.
+    var line: GraphLine?
+    /// The large graph and those with a line of their own have grid lines.
     var isLarge = false
 
     var body: some View {
@@ -76,7 +78,7 @@ struct HistoryGraph: View {
             width: isLarge ? 2 : 1
         )
         .background {
-            if isLarge || core != nil { GridLines().stroke(.primary.opacity(isLarge ? 0.1 : 0.08), lineWidth: 1) }
+            if isLarge || line != nil { GridLines().stroke(.primary.opacity(isLarge ? 0.1 : 0.08), lineWidth: 1) }
         }
         .background(resource.color.opacity(0.06))
         .overlay { Rectangle().strokeBorder(resource.color.opacity(0.5), lineWidth: 1) }
@@ -86,14 +88,7 @@ struct HistoryGraph: View {
         .accessibilityValue(spoken)
     }
 
-    private var lines: [GraphLine] {
-        guard let core else { return resource.lines }
-        return [
-            GraphLine(
-                name: "Utilisation",
-                value: { $0.corePercents.indices.contains(core) ? $0.corePercents[core] : nil })
-        ]
-    }
+    private var lines: [GraphLine] { line.map { [$0] } ?? resource.lines }
 
     private var spoken: String {
         guard let last = history.points.last else { return "No data yet" }
@@ -138,7 +133,7 @@ struct ValueLabels: View {
 
     private func label(_ value: Double) -> String {
         switch resource {
-        case .cpu, .memory: PerformanceFigures.percent(value)
+        case .cpu, .memory, .gpu: PerformanceFigures.percent(value)
         case .disk, .network: PerformanceFigures.scaleRate(value)
         }
     }
@@ -211,7 +206,10 @@ struct CoreGraphs: View {
                         .accessibilityHidden(true)
                         HistoryGraph(
                             title: "CPU \(core)" + (kind.map { ", \($0.name.lowercased()) core" } ?? ""),
-                            resource: .cpu, history: history, core: core)
+                            resource: .cpu, history: history,
+                            line: GraphLine(
+                                name: "Utilisation",
+                                value: { $0.corePercents.indices.contains(core) ? $0.corePercents[core] : nil }))
                     }
                     .frame(height: max(Self.label + 10, height))
                 }

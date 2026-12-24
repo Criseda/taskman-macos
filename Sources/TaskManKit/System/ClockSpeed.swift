@@ -53,7 +53,10 @@ struct ClockTables: Equatable {
         }
     }
 
-    static func read() -> ClockTables? {
+    static func read() -> ClockTables? { power { ClockTables(property: $0) } }
+
+    /// What `body` finds in the power manager's nodes: the first answer that is not nil.
+    static func power<Found>(_ body: ((String) -> Data?) -> Found?) -> Found? {
         var nodes: io_iterator_t = 0
         guard
             IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("AppleARMIODevice"), &nodes)
@@ -66,11 +69,11 @@ struct ClockTables: Equatable {
             guard IORegistryEntryGetName(node, &name) == KERN_SUCCESS else { continue }
             let text = String(decoding: name.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
             guard text == "pmgr" || text == "pmgr-child" else { continue }
-            let tables = ClockTables { key in
+            let found = body { key in
                 IORegistryEntryCreateCFProperty(node, key as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue()
                     as? Data
             }
-            if let tables { return tables }
+            if let found { return found }
         }
         return nil
     }
@@ -116,12 +119,7 @@ final class ClockReader {
             guard let name = functions.channelName(channel)?.takeUnretainedValue() as String?,
                 let kind = Self.kind(channel: name, among: kinds)
             else { continue }
-            var times: [UInt64] = []
-            for i in 0..<functions.stateCount(channel) {
-                let state = functions.stateName(channel, i)?.takeUnretainedValue() as String? ?? ""
-                if ["IDLE", "DOWN", "OFF"].contains(state) { continue }
-                times.append(UInt64(max(0, functions.stateResidency(channel, i))))
-            }
+            let times = functions.activeTimes(channel)
             guard times.count == speeds[kind]?.count else {
                 unknown.insert(kind)
                 continue
@@ -142,13 +140,25 @@ final class ClockReader {
     static func averages(now: SpeedTimes, then: SpeedTimes, speeds: [CoreKind: [Double]]) -> [CoreKind: Double] {
         var result: [CoreKind: Double] = [:]
         for (kind, times) in now {
-            guard let before = then[kind], let table = speeds[kind], times.count == table.count,
-                before.count == times.count
-            else { continue }
-            let spent = zip(times, before).map { $0 >= $1 ? Double($0 - $1) : 0 }
-            let total = spent.reduce(0, +)
-            if total > 0 { result[kind] = zip(spent, table).reduce(0) { $0 + $1.0 * $1.1 } / total }
+            result[kind] = average(now: times, then: then[kind], speeds: speeds[kind])
         }
         return result
+    }
+
+    static func average(now: [UInt64]?, then: [UInt64]?, speeds: [Double]?) -> Double? {
+        guard let now, let then, let speeds, now.count == speeds.count, then.count == now.count else { return nil }
+        let spent = zip(now, then).map { $0 >= $1 ? Double($0 - $1) : 0 }
+        let total = spent.reduce(0, +)
+        return total > 0 ? zip(spent, speeds).reduce(0) { $0 + $1.0 * $1.1 } / total : nil
+    }
+}
+
+extension PrivateAPI.IOReport.Functions {
+    /// The time a channel spent in each of its states, without those in which nothing runs.
+    func activeTimes(_ channel: CFDictionary) -> [UInt64] {
+        (0..<stateCount(channel)).compactMap { i in
+            let state = stateName(channel, i)?.takeUnretainedValue() as String? ?? ""
+            return ["IDLE", "DOWN", "OFF"].contains(state) ? nil : UInt64(max(0, stateResidency(channel, i)))
+        }
     }
 }

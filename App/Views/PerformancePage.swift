@@ -2,8 +2,8 @@
 import SwiftUI
 import TaskManKit
 
-/// The Performance page (SPEC 4.3), laid out as in Windows: the processor, the memory, each disk and each network with a
-/// small graph, and the selected one's large graph with its figures below.
+/// The Performance page (SPEC 4.3), laid out as in Windows: the processor, the memory, each disk, each network and the GPU
+/// with a small graph, and the selected one's large graph with its figures below.
 struct PerformancePage: View {
     let model: LiveModel
     let window: WindowModel
@@ -161,6 +161,7 @@ private struct ResourceDetail: View {
                 } else {
                     largeGraph
                 }
+                if resource == .gpu, let memory = model.snapshot?.system.memory { memoryGraph(memory) }
             }
             .contextMenu {
                 if resource == .cpu {
@@ -190,16 +191,34 @@ private struct ResourceDetail: View {
         }
     }
 
+    /// The GPU's memory, below its load and flatter, as in Windows.
+    private func memoryGraph(_ memory: MemorySample) -> some View {
+        VStack(spacing: 6) {
+            Text("% of the Mac's \(PerformanceFigures.gigabytes(memory.totalBytes)) memory in use by the GPU")
+                .font(.caption).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityHidden(true)
+            HStack(spacing: 6) {
+                HistoryGraph(
+                    title: "GPU memory", resource: .gpu, history: model.history,
+                    line: GraphLine(name: "Memory in use", value: \.gpuMemoryPercent))
+                ValueLabels(resource: .gpu, top: 100).frame(width: labelWidth)
+            }
+            .frame(height: 56)
+        }
+        .padding(.top, 6)
+    }
+
     private var labelWidth: CGFloat {
         switch resource {
-        case .cpu, .memory: 32
+        case .cpu, .memory, .gpu: 32
         case .disk, .network: 56
         }
     }
 
     private var axisName: String {
         switch resource {
-        case .cpu: "% Utilisation over 60 seconds"
+        case .cpu, .gpu: "% Utilisation over 60 seconds"
         case .memory: "% Memory used over 60 seconds"
         case .disk, .network: "Throughput over 60 seconds"
         }
@@ -225,8 +244,8 @@ private struct ResourceDetail: View {
     @ViewBuilder private func figures(_ snapshot: Snapshot) -> some View {
         let figures = PerformanceFigures.figures(
             resource, snapshot, now: Int(Date.now.timeIntervalSince1970))
-        if resource == .cpu {
-            ProcessorFigures(figures: figures, table: PerformanceFigures.cores(snapshot))
+        if resource == .cpu || resource == .gpu {
+            ProcessorFigures(figures: figures, table: PerformanceFigures.specifications(resource, snapshot))
         } else {
             figureGrid(figures, snapshot)
         }
@@ -259,7 +278,7 @@ private struct ResourceDetail: View {
     private static let wide = "IPv6 address"
 }
 
-/// The CPU's figures, as Windows lays them out: what changes in large type on the left, what the chip is in small type
+/// The CPU's and the GPU's figures, as Windows lays them out: what changes in large type on the left, what the chip is in small type
 /// on the right. In a narrow window the one goes below the other.
 private struct ProcessorFigures: View {
     let figures: [PerformanceFigure]
@@ -287,9 +306,12 @@ private struct ProcessorFigures: View {
         .textSelection(.enabled)
     }
 
-    /// Three to a row.
+    /// Three to a row, or two when there are four.
     private var rows: [[PerformanceFigure]] {
-        stride(from: 0, to: figures.count, by: 3).map { Array(figures[$0..<min($0 + 3, figures.count)]) }
+        let width = figures.count == 4 ? 2 : 3
+        return stride(from: 0, to: figures.count, by: width).map {
+            Array(figures[$0..<min($0 + width, figures.count)])
+        }
     }
 
     /// Two columns, filled downwards: utilisation and speeds, then the counts.
@@ -318,11 +340,13 @@ private struct ProcessorFigures: View {
     @ViewBuilder private var specifications: some View {
         if let table {
             Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 5) {
-                GridRow {
-                    Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
-                    ForEach(table.types, id: \.self) { Text($0).foregroundStyle(.secondary) }
+                if !table.types.isEmpty {
+                    GridRow {
+                        Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+                        ForEach(table.types, id: \.self) { Text($0).foregroundStyle(.secondary) }
+                    }
+                    .accessibilityHidden(true)  // each row names the types
                 }
-                .accessibilityHidden(true)  // each row names the types
                 ForEach(table.rows) { row in
                     GridRow {
                         Text(row.label).foregroundStyle(.secondary)
@@ -330,7 +354,10 @@ private struct ProcessorFigures: View {
                     }
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(row.label)
-                    .accessibilityValue(zip(table.types, row.values).map { "\($0) \($1)" }.joined(separator: ", "))
+                    .accessibilityValue(
+                        table.types.isEmpty
+                            ? row.values.joined(separator: ", ")
+                            : zip(table.types, row.values).map { "\($0) \($1)" }.joined(separator: ", "))
                 }
             }
             .font(.callout)
