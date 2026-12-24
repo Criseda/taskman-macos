@@ -1,18 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import Foundation
 
-/// One entry of the Performance page's list, in Windows' order (SPEC 4.3): the processor, the memory, then each disk and
-/// each connected network interface.
+/// One entry of the Performance page's list, in Windows' order (SPEC 4.3): the processor, the memory, then each disk,
+/// each connected network interface and the graphics processor.
 public enum PerformanceResource: Hashable, Sendable, Identifiable {
     case cpu, memory
     /// By `SystemSample.disks`' key, which is new each time a disk is plugged in.
     case disk(UInt64)
     /// By BSD name.
     case network(String)
+    case gpu
 
     public var id: Self { self }
 
-    /// Those the Mac has now. A card reader without a card, and an adapter without a cable, are left out.
+    /// Those the Mac has now. A card reader without a card, an adapter without a cable, and a GPU that does not report its
+    /// use are left out.
     public static func all(in system: SystemSample?) -> [PerformanceResource] {
         guard let system else { return [.cpu, .memory] }
         let disks = system.diskInfo.sorted { $0.value.number < $1.value.number }.map(\.key)
@@ -20,6 +22,7 @@ public enum PerformanceResource: Hashable, Sendable, Identifiable {
             counters.linkSpeed > 0 || system.addresses[name]?.ipv4.isEmpty == false
         }.keys.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
         return [.cpu, .memory] + disks.map(Self.disk) + interfaces.map(Self.network)
+            + (system.gpu == nil ? [] : [.gpu])
     }
 }
 
@@ -35,7 +38,7 @@ public struct PerformanceFigure: Sendable, Equatable, Identifiable {
     }
 }
 
-/// The chip's core types side by side.
+/// What the chip is: its core types side by side, or the GPU's one column, which has no heading.
 public struct CoreTable: Sendable, Equatable {
     public struct Row: Sendable, Equatable, Identifiable {
         public var label: String
@@ -44,7 +47,7 @@ public struct CoreTable: Sendable, Equatable {
         public var id: String { label }
     }
 
-    /// "Performance", "Efficiency".
+    /// "Performance", "Efficiency". Empty for a single column.
     public var types: [String]
     public var rows: [Row]
 }
@@ -75,6 +78,7 @@ public enum PerformanceFigures {
             guard let disk = s?.system.diskInfo[id] else { return "Disk" }
             return "Disk \(disk.number)" + (inList ? "" : disk.volumes.first.map { " (\($0))" } ?? "")
         case .network(let interface): return networkName ?? interface
+        case .gpu: return "GPU"
         }
     }
 
@@ -85,6 +89,7 @@ public enum PerformanceFigures {
         case .memory: s.system.memory.map { gigabytes($0.totalBytes) }
         case .disk(let id): s.system.diskInfo[id]?.model
         case .network(let interface): interface
+        case .gpu: s.system.gpu?.name
         }
     }
 
@@ -105,6 +110,7 @@ public enum PerformanceFigures {
         case .network(let interface):
             let rates = s.systemRates?.interfaces[interface]
             return ["S \(rate(rates?.sentBytesPerSecond))  R \(rate(rates?.receivedBytesPerSecond))"]
+        case .gpu: return [percent(s.system.gpu?.percent)]
         }
     }
 
@@ -158,6 +164,15 @@ public enum PerformanceFigures {
                 .init("IPv4 address", list(addresses?.ipv4)),
                 .init("IPv6 address", list(addresses?.ipv6)),
             ]
+        case .gpu:
+            let gpu = system.gpu
+            var figures: [PerformanceFigure] = [.init("Utilisation", percent(gpu?.percent))]
+            if let graphics = gpu?.graphicsPercent { figures.append(.init("Graphics", percent(graphics))) }
+            if gpu?.speedTimes != nil {
+                figures.append(.init("Speed", s.systemRates?.gpuMegahertz.map(gigahertz) ?? "Idle"))
+            }
+            figures.append(.init("Memory in use", gpu?.memoryBytes.map(ProcessFormat.memory) ?? unknown))
+            return figures
         }
     }
 
@@ -166,6 +181,15 @@ public enum PerformanceFigures {
         guard let rates = s.systemRates else { return [] }
         return (s.system.cpu?.levels ?? []).filter { s.system.speedTimes[$0.kind] != nil }.map { level in
             .init("\(level.kind.rawValue)-core speed", rates.megahertz[level.kind].map(gigahertz) ?? "Idle")
+        }
+    }
+
+    /// What the chip is, beside what it does now. Nil for the other resources.
+    public static func specifications(_ resource: PerformanceResource, _ s: Snapshot) -> CoreTable? {
+        switch resource {
+        case .cpu: cores(s)
+        case .gpu: graphics(s)
+        case .memory, .disk, .network: nil
         }
     }
 
@@ -184,6 +208,17 @@ public enum PerformanceFigures {
         return CoreTable(types: levels.map(\.kind.name), rows: rows)
     }
 
+    /// What the graphics processor is. Its memory is the Mac's.
+    public static func graphics(_ s: Snapshot) -> CoreTable? {
+        guard let gpu = s.system.gpu else { return nil }
+        let rows: [(String, String?)] = [
+            ("Cores", gpu.cores?.formatted()), ("Maximum speed", gpu.speeds.max().map(gigahertz)),
+            ("Shared memory", s.system.memory.map { gigabytes($0.totalBytes) }),
+        ]
+        return CoreTable(
+            types: [], rows: rows.compactMap { label, value in value.map { .init(label: label, values: [$0]) } })
+    }
+
     /// Everything the page says about a resource, for Copy.
     public static func text(
         _ resource: PerformanceResource, _ s: Snapshot, now: Int, networkName: String? = nil
@@ -197,9 +232,9 @@ public enum PerformanceFigures {
         if resource == .memory, let pressure = s.system.memory?.pressure {
             lines.append("Memory pressure\t\(pressure.title)")
         }
-        if resource == .cpu, let table = cores(s) {
+        if let table = specifications(resource, s) {
             lines.append("")
-            lines.append((["Core type"] + table.types).joined(separator: "\t"))
+            if !table.types.isEmpty { lines.append((["Core type"] + table.types).joined(separator: "\t")) }
             lines += table.rows.map { ([$0.label] + $0.values).joined(separator: "\t") }
         }
         return lines.joined(separator: "\n")
@@ -253,7 +288,7 @@ public enum PerformanceFigures {
         return String(format: rounded >= 100 || rounded == rounded.rounded() ? "%.0f" : "%.1f", rounded)
     }
 
-    private static func gigabytes(_ bytes: UInt64) -> String {
+    public static func gigabytes(_ bytes: UInt64) -> String {
         let value = Double(bytes) / 1_073_741_824
         return String(format: value == value.rounded() ? "%.0f GB" : "%.1f GB", value)
     }
