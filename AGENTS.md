@@ -80,6 +80,8 @@ Name branches `ticket-<n>-<short-name>` (for example `ticket-1-scaffold`) and ad
     The maintainer rejected two other builds (2026-12-22): a narrow full-height sidebar, which pushed the sidebar button into the overflow menu, and a separate strip of icons, which showed two sidebars at once during the change. Film such a change (capture the window every 20 ms), do not only compare the two ends.
   - The menu bar (`MainMenu`) and the task buttons in the toolbar are built after the window's first frame. Keep new work off the launch path in the same way (P6).
   - Commands for a page go in the page's header row or the toolbar, as in Apple's apps.
+  - The inspector (SPEC 4.10) is a split view item made when first shown (P6). It reads its process through `Sampler.inspect`,
+    not through the columns' needs.
 - **Other users' processes (decision D1):** they get identity (name, PID, user, path, coalition) but no per-process numbers. The Details page shows "—" (SPEC 4.2).
   Coalition totals appear only on Processes-page rows where SPEC 4.1 allows them. Each tick, check that a single-process row's coalition still has exactly that one process.
 
@@ -132,6 +134,8 @@ file.
   - `NSOutlineView` posts a did-collapse notification for every open row under the one being closed, while it is still
     at work: changing its rows then throws. Follow the user in `expandItem` and `collapseItem` instead, which triangles,
     keys and VoiceOver all go through. It also does not keep its items alive: release them only after updating it;
+  - a table reads the mouse itself while the button is down: it drops the events of a Force click, and tells of a new
+    selection only on release. `TaskOutlineView.mouseDown` follows the press first, and `refresh` waits until it ends;
   - `NSTableView` asks for the frame of a section heading's cell with column -1;
   - AppKit swallows exceptions, and the app may crash later somewhere unrelated: test with
     `-NSApplicationCrashOnExceptions YES`. After a crash, macOS asks at the next launch whether to reopen the windows,

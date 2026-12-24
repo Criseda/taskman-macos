@@ -139,6 +139,14 @@ Added by the maintainer, 2026-12-20, as in Windows' Task Manager, where both can
 - Network: each process's sent plus received bytes per second, in Mbps as Windows writes it. (T)
 - The ticket starts with a spike: if either cannot be read for the user's own processes without privileges and within the private-API rules in AGENTS.md, it reports the numbers and stops for the maintainer's decision. P5 and P3 are measured with each column shown.
 
+### 4.10 Inspector
+A panel at the window's right edge with everything about the selected process, so that the lists can stay short (the maintainer's decision, 2026-12-24). It is closed until asked for.
+- The button at the right end of the toolbar and View → Show Inspector (⌥⌘I) open and close it, on the Processes and Details pages; on the others it is hidden and the button is off. The choice is kept after a relaunch. (M)
+- It shows the process's icon, name and publisher, its command line (as in §4.2; left out when it is only the program's path), its program with Show in Finder, and its status, PID, what started it, user, kind, CPU time, threads and whether it prevents sleep, whichever columns are shown and also while updates are paused. A value macOS does not give is "—". A group stands for its main process, and says so; several rows show only how many are selected. (T for the values, M)
+- What it adds is read for that one process, and only while it is open. (M)
+- A Force click on a row opens it for that process, or shows that process if it is open. After that, the next ordinary click in the list closes it, and so do another Force click on the same row and going to another page; it does not come back after a relaunch. Opened with the button or the menu, and without a Force click since, it stays and follows the selection. (M)
+- A list keeps still while the mouse button is down on it, and then catches up. (M)
+
 ## 5. Performance budgets
 
 Reference machine: the maintainer's MacBook Pro 14-inch (Mac15,6, Nov 2023): Apple M3 Pro, 11-core CPU (5 performance + 6 efficiency), 14-core GPU, 18 GB memory; about 1,000 processes running, release build.
