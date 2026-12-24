@@ -9,6 +9,8 @@ struct ProcessTable: NSViewRepresentable {
     let snapshot: Snapshot?
     let mode: ProcessListMode
     let query: String
+    /// While the user holds Ctrl (`TaskOutlineCoordinator.keeps`).
+    let keepFrom: UInt64?
     let endTasks: EndTasks
     /// A process to select and scroll to (Go to Details, SPEC 4.1); `selected` is called once it is.
     let select: pid_t?
@@ -41,7 +43,7 @@ struct ProcessTable: NSViewRepresentable {
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
-        context.coordinator.update(snapshot: snapshot, mode: mode, query: query)
+        context.coordinator.update(snapshot: snapshot, mode: mode, query: query, keepFrom: keepFrom)
         reveal(in: context.coordinator)
     }
 
@@ -100,7 +102,8 @@ final class ProcessTableCoordinator: TaskOutlineCoordinator<pid_t, ProcessColumn
     private let userName: (uid_t) -> String = { UserNames.shared.known($0) ?? "" }
     private let cores = ProcessInfo.processInfo.activeProcessorCount
 
-    func update(snapshot: Snapshot?, mode: ProcessListMode, query: String) {
+    func update(snapshot new: Snapshot?, mode: ProcessListMode, query: String, keepFrom: UInt64?) {
+        let snapshot = keeps(self.snapshot, from: keepFrom) ? self.snapshot : new
         guard snapshot?.timeNanos != self.snapshot?.timeNanos || mode != self.mode || query != self.query else {
             return
         }

@@ -7,6 +7,8 @@
 - **Run New Task** (⌘N, and in the toolbar) opens an app, file or folder by name or path.
 - **Summary View** on the Performance page (the button below the list, the View menu, or double-click the list): the window shrinks to the small graphs,
   and the same again brings it back.
+- **Hold Ctrl** to keep the list still while you aim at a row, as in Windows. The graphs go on. The title says so meanwhile.
+- **Refresh Now** (⌘R or F5, in the View menu) takes a sample at once, also while updates are paused.
 - End Task in the toolbar is no longer grey right after Go to Details.
 
 ## 0.1.0

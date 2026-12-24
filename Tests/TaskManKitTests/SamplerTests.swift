@@ -105,6 +105,78 @@ struct SamplerTests {
         #expect(await snapshots.next()?.intervalNanos == Self.warmUp)
     }
 
+    @Test("Refresh Now: a snapshot at once, and the next one an interval later", .timeLimit(.minutes(1)))
+    func refresh() async throws {
+        let clock = ManualClock()
+        let sampler = Sampler(interval: .seconds(1), clock: clock)
+        var snapshots = await sampler.snapshots().makeAsyncIterator()
+        try await clock.wakeNext()
+        _ = await snapshots.next()
+        _ = try await clock.untilSleeping()
+        clock.advance(by: .milliseconds(400))
+        await sampler.refresh()
+        let refreshed = await snapshots.next()
+        #expect(refreshed?.intervalNanos == 400_000_000)
+        #expect(refreshed?.processes.contains { $0.rates != nil } == true)
+        // The loop wakes when the tick was due, and finds that it moved.
+        #expect(try await clock.wakeNext() == .milliseconds(600))
+        #expect(try await clock.wakeNext() == .milliseconds(400))
+        #expect(await snapshots.next()?.intervalNanos == 1_000_000_000)
+        #expect(try await clock.untilSleeping() == .seconds(1))
+    }
+
+    @Test(
+        "Refresh Now after a change to a faster speed: the loop's next tick is still on time", .timeLimit(.minutes(1)))
+    func refreshAfterFasterSpeed() async throws {
+        let clock = ManualClock()
+        let sampler = Sampler(interval: .seconds(4), clock: clock)
+        var snapshots = await sampler.snapshots().makeAsyncIterator()
+        try await clock.wakeNext()
+        _ = await snapshots.next()
+        _ = try await clock.untilSleeping()
+        await sampler.setInterval(.milliseconds(500))
+        clock.advance(by: .milliseconds(500))
+        await sampler.refresh()
+        #expect(await snapshots.next()?.intervalNanos == 500_000_000)
+        #expect(try await clock.wakeNext() == .milliseconds(3500))
+        // Not a new baseline, as after a stall.
+        #expect(await snapshots.next()?.intervalNanos == 3_500_000_000)
+        #expect(try await clock.untilSleeping() == .milliseconds(500))
+    }
+
+    @Test("Refresh Now right after a snapshot waits until its rates mean something", .timeLimit(.minutes(1)))
+    func refreshTooSoon() async throws {
+        let clock = ManualClock()
+        let sampler = Sampler(interval: .seconds(1), clock: clock)
+        var snapshots = await sampler.snapshots().makeAsyncIterator()
+        try await clock.wakeNext()
+        _ = await snapshots.next()
+        _ = try await clock.untilSleeping()
+        clock.advance(by: .milliseconds(50))
+        let refresh = Task { await sampler.refresh() }
+        while try await clock.untilSleeping() != .milliseconds(100) { await Task.yield() }
+        await sampler.refresh()  // a second press meanwhile adds nothing
+        try await clock.wakeNext()
+        await refresh.value
+        #expect(await snapshots.next()?.intervalNanos == Self.warmUp)
+    }
+
+    @Test(
+        "Refresh Now does nothing while the first snapshot is on its way, or when nothing samples",
+        .timeLimit(.minutes(1)))
+    func refreshNotNeeded() async throws {
+        let clock = ManualClock()
+        let sampler = Sampler(interval: .seconds(1), clock: clock)
+        await sampler.refresh()
+        #expect(await !sampler.isSampling)
+        var snapshots = await sampler.snapshots().makeAsyncIterator()
+        _ = try await clock.untilSleeping()
+        clock.advance(by: .milliseconds(100))
+        await sampler.refresh()  // the baseline is taken: the first snapshot comes in 50 ms
+        #expect(try await clock.wakeNext() == .milliseconds(50))
+        #expect(await snapshots.next()?.intervalNanos == Self.warmUp)
+    }
+
     @Test("the real clock: the one signposts use, and a sleep never ends early")
     func machClock() async throws {
         let clock = MachClock()

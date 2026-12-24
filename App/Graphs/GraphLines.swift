@@ -21,6 +21,8 @@ struct GraphLines: NSViewRepresentable {
 final class GraphLinesView: NSView {
     var graph: GraphLines? { didSet { draw() } }
     private let plot = CALayer()
+    /// The length of the line for a single sample.
+    private static let lone: CGFloat = 4
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -107,7 +109,12 @@ final class GraphLinesView: NSView {
 
     private func add(_ points: [(time: UInt64, at: CGPoint)], dashed: Bool, area: CGMutablePath, stroke: CGMutablePath)
     {
-        guard let first = points.first, let last = points.last, points.count > 1 else { return }
+        var points = points
+        // A sample on its own, such as Refresh Now while Paused: a short level line, or it would not show at all.
+        if points.count == 1 {
+            points.insert((points[0].time, CGPoint(x: points[0].at.x - Self.lone, y: points[0].at.y)), at: 0)
+        }
+        guard let first = points.first, let last = points.last else { return }
         stroke.move(to: first.at)
         for (before, point) in zip(points, points.dropFirst()) {
             // Dashes start over at fixed moments. Counted from the oldest point, they would all jump along the line

@@ -119,6 +119,16 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
 
     // MARK: Updating
 
+    /// Whether the list keeps the snapshot it shows, because the user holds Ctrl (SPEC 4.0). A search, a sort or an
+    /// opened row still applies, to that snapshot.
+    ///
+    /// - from: nil unless Ctrl is held; then the time of the first snapshot that has everything the page shows, which a
+    ///   page opened meanwhile still waits for.
+    final func keeps(_ shown: Snapshot?, from: UInt64?) -> Bool {
+        guard let from, let shown, !tree.rows.isEmpty else { return false }
+        return shown.timeNanos >= from
+    }
+
     /// Makes the rows again and applies the difference. Cells change in place, without Core Animation's implicit fades.
     final func refresh() {
         guard table != nil else { return }

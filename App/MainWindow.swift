@@ -21,6 +21,8 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
     private let splitViewController: MainSplitViewController
     /// The window's frame before Summary View; nil outside it.
     private var fullFrame: NSRect?
+    /// Shows that Ctrl holds the list, once it has for a moment; nil while it does not.
+    private var holdNotice: Task<Void, Never>?
     private weak var searchField: NSSearchField?
     private weak var searchToolbarItem: NSSearchToolbarItem?
 
@@ -87,6 +89,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
     private func follow() {
         withObservationTracking {
             window?.title = windowModel.page.title
+            showHold(windowModel.freeze.isOn && windowModel.page.isList)
             if let searchField, searchField.stringValue != windowModel.query {
                 searchField.stringValue = windowModel.query
             }
@@ -94,6 +97,22 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
             if window?.level != level { window?.level = level }
         } onChange: { [weak self] in
             Task { @MainActor in self?.follow() }
+        }
+    }
+
+    /// Says under the page's title why the list keeps still (SPEC 4.0): people who press Ctrl by accident see it too. Not
+    /// for the moment that Ctrl+Tab or a Ctrl-click takes.
+    private func showHold(_ held: Bool) {
+        guard held != (holdNotice != nil) else { return }
+        holdNotice?.cancel()
+        holdNotice = nil
+        guard held else {
+            window?.subtitle = ""
+            return
+        }
+        holdNotice = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(400))
+            if !Task.isCancelled { self?.window?.subtitle = "Paused while you hold Ctrl" }
         }
     }
 
