@@ -489,6 +489,37 @@ final class TaskOutlineView: NSOutlineView {
     /// While the coordinator, not the user, opens and closes rows.
     var syncing = false
 
+    /// The row under the last click, and whether it alone was selected before: the click selects it before the trackpad is
+    /// pressed harder, and by then a new sample may have moved it.
+    private var pressed: (item: Any, wasSelected: Bool, location: NSPoint)?
+
+    override func mouseDown(with event: NSEvent) {
+        let row = self.row(at: convert(event.locationInWindow, from: nil))
+        pressed = item(atRow: row).map { ($0, selectedRowIndexes == [row], event.locationInWindow) }
+        super.mouseDown(with: event)
+    }
+
+    /// A Force click, or a tap with three fingers, as System Settings says: opens the inspector for the row, and closes it
+    /// on the row it already shows.
+    override func quickLook(with event: NSEvent) {
+        let location = event.locationInWindow
+        var row = self.row(at: convert(location, from: nil))
+        var wasSelected = selectedRowIndexes == [row]
+        if let pressed, hypot(pressed.location.x - location.x, pressed.location.y - location.y) < 8,
+            NSEvent.pressedMouseButtons & 1 != 0
+        {
+            row = self.row(forItem: pressed.item)
+            wasSelected = pressed.wasSelected
+        }
+        guard let item = item(atRow: row), delegate?.outlineView?(self, shouldSelectItem: item) ?? true else { return }
+        if selectedRowIndexes != [row] { selectRowIndexes([row], byExtendingSelection: false) }
+        let action =
+            wasSelected
+            ? #selector(NSSplitViewController.toggleInspector(_:))
+            : #selector(MainSplitViewController.openInspector(_:))
+        tryToPerform(action, with: self)
+    }
+
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if window?.firstResponder === self, endKeys.keyEquivalent(event) { return true }
         return super.performKeyEquivalent(with: event)

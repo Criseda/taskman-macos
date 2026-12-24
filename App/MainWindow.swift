@@ -245,7 +245,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
         inspectorButton = item
         item.label = "Inspector"
         item.image = NSImage(systemSymbolName: "sidebar.trailing", accessibilityDescription: "Inspector")
-        item.toolTip = "Show or hide the inspector"
+        item.toolTip = "Show or hide the inspector. On a Force Touch trackpad, you can also press a row harder."
         item.isBordered = true
         item.target = splitViewController
         item.action = #selector(NSSplitViewController.toggleInspector(_:))

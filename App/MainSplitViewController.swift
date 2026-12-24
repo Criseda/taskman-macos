@@ -96,6 +96,10 @@ final class MainSplitViewController: NSSplitViewController {
         showInspector(animated: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
     }
 
+    @objc func openInspector(_ sender: Any?) {
+        if !windowModel.showsInspector { toggleInspector(sender) }
+    }
+
     func windowShown() {
         isWindowShown = true
         showInspector(animated: false)
