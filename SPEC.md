@@ -20,7 +20,7 @@ Licence: GPL-3.0-only. Repo: `Criseda/taskman-macos`. Bundle ID: `io.github.cris
 - Ending root-owned processes (needs a privileged helper, which in turn needs a Developer ID).
 - Per-process CPU, memory, threads and disk for processes of other users (root and system accounts): macOS only gives these to a privileged helper.
 - Per-process temperatures, power and frequency, energy impact. (Per-process GPU and network moved into v1 as §4.9, the maintainer's decision, 2026-12-20.)
-- Enabling or disabling other apps' login items (Apple only allows this through System Settings).
+- Turning on what is off in System Settings: macOS lets no other app do it. (Turning startup items on and off by launchd's own record moved into v1 as §4.4, the maintainer's decision, 2026-12-24.)
 - Intel Macs, or macOS versions before 26.
 - Mac App Store distribution (its sandbox forbids ending other processes).
 - Telemetry or analytics of any kind.
@@ -43,7 +43,7 @@ Each criterion must be covered by an automated test (T) or a scripted manual che
 ### 4.0 Window and keys: familiar to Windows Task Manager users
 The window follows Windows 11's Task Manager, whose sidebar, toolbar search and command bar map onto a Mac window's sidebar and toolbar. A Windows habit should do the same thing here; the Mac way works too.
 - Pages in a sidebar, in Windows 11's order: Processes, Performance, Startup apps, Details. The toolbar's sidebar button (also View → Collapse Sidebar, ⌃⌘S) narrows the sidebar until only its icons are left, and widens it again, as in Windows 11, and so does dragging its edge shut; the choice is kept (the maintainer's decision, 2026-12-22). It is one sidebar: the icons keep their places and colours while the names fade. It starts below the title bar, and the sidebar button always stays beside the window's buttons. A window under 720 points wide shows the icons by itself, and one under 640 no sidebar; there the button brings the icons back. Settings is at the bottom of the sidebar, as in Windows, and is a page of the window; ⌘, shows it too, and there is no separate Settings window (the maintainer's decision, 2026-12-22). The window can be as small as 600×420. (T for when, M for the look) TaskMan opens on Processes. (M)
-- Ctrl+Tab and Ctrl+Shift+Tab go to the next and previous page; ⌘1 to ⌘4 go to a page (⌘1 to ⌘3 while Startup apps is not built, §8). (M)
+- Ctrl+Tab and Ctrl+Shift+Tab go to the next and previous page; ⌘1 to ⌘4 go to a page. (M)
 - One search field in the toolbar filters the page's list as you type; ⌘F focuses it and Escape clears it. (M)
 - In lists, typing a name selects the first row that starts with it, ←/→ collapse and expand a group, and the right mouse button opens the row's menu. (M)
 - Every list, header and control can be read and used with VoiceOver: each cell's text, each header with its total, and the Processes page's groups as an outline with levels. (M)
@@ -92,13 +92,17 @@ Laid out as in Windows: a list of CPU, Memory, each disk and each connected netw
 - All graphs keep 60 s of history in fixed-size ring buffers and move on by one step with each sample, as Windows' and Activity Monitor's do: smooth scrolling was built and rejected (the maintainer's decision, 2026-12-22). The large graph has a labelled line every 10 % and every 10 seconds; each core's graph has the same lines without labels, every 20 % when it is small. (T for buffers, M for the graphs)
 
 ### 4.4 Startup apps page
-- Read-only list of plists in `~/Library/LaunchAgents`, `/Library/LaunchAgents` and `/Library/LaunchDaemons`, with columns as close to Windows' as macOS allows (T):
-  - Name: the app's name when the program is inside an app bundle, otherwise the plist's label;
-  - Publisher: the developer named in the program's code signature, "Apple" for Apple's, empty when unsigned;
-  - Status: "At login" (RunAtLoad), "Kept running" (KeepAlive) or "On demand";
-  - Scope (User/System) and Program.
-- "Open in System Settings" button opens Login Items. (M)
-- "Reveal in Finder" for each plist. (M)
+(Redesigned from a read-only table, the maintainer's decision, 2026-12-24.)
+- A list as in System Settings, not a table: one row per app, for the plists in `~/Library/LaunchAgents`, `/Library/LaunchAgents` and `/Library/LaunchDaemons`. No sideways scrolling at any window size. (M)
+- A row shows the app's icon and name (the plist's label when it belongs to no app), its publisher (the developer named in the program's code signature, "Apple" for Apple's, nothing when unsigned) and when it runs: "At login" (RunAtLoad), "Kept running" (KeepAlive) or "On demand". (T)
+- **State:** On, Off, Not loaded (launchd does not have it, though it is not turned off there: usually it is off in System Settings), or Other session (an agent for the login window, for example). (T)
+- **Switch:** turns the app's items on or off. (T for the commands, M for the switch)
+  - Off applies from the next login or restart and stops nothing now, as in Windows. On takes effect now: what runs at login starts.
+  - Items of the whole Mac (`/Library/LaunchDaemons`) have a lock and need an administrator's password, which macOS asks for: TaskMan never sees it.
+  - A row that is not loaded has a button to System Settings instead.
+- **Impact:** the CPU time and disk use of what is running, since it started, labelled as that. Not Windows' High, Medium and Low, which macOS has no record for. (T for the format, M for the values)
+- A click on a row shows each item with its own switch, whom it runs for, its program, and buttons that show the program and the plist in Finder. (M)
+- "Open System Settings" button opens Login Items. (M)
 
 ### 4.5 Ending tasks
 - "End task" (SIGTERM, or `NSRunningApplication.terminate()` for apps) and "Force end" (SIGKILL, or `forceTerminate()`), from the toolbar, the row's menu and the keys. ⌫ and ⌦ (fn-⌫, Windows' Delete) are End task; ⌘⌫ is Force end (the maintainer's decision, 2026-12-21). (M)

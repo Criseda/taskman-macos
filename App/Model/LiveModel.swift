@@ -241,8 +241,8 @@ enum Page: String, CaseIterable, Identifiable {
     case processes, performance, startupApps, details, settings
 
     /// The pages in the list, the View menu and Ctrl+Tab. Settings is not among them: it has a place and a key of its
-    /// own. Startup apps is left out until ticket 9 builds it (SPEC §8).
-    static let built: [Page] = [.processes, .performance, .details]
+    /// own.
+    static let built: [Page] = [.processes, .performance, .startupApps, .details]
 
     var id: Self { self }
 

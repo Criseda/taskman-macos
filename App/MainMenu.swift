@@ -187,6 +187,7 @@ final class MainMenu: NSObject, NSMenuItemValidation {
     @objc private func refresh(_ sender: Any?) {
         if let event = NSApp.currentEvent, event.type == .keyDown, event.isARepeat { return }
         model.refresh()
+        if window.page == .startupApps { window.startup.load() }
     }
 
     @objc private func changeGraph(_ sender: NSMenuItem) {

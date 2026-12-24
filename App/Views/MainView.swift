@@ -88,10 +88,7 @@ struct PageView: View {
         case .performance:
             PerformancePage(model: model, window: window)
         case .startupApps:
-            ContentUnavailableView(
-                window.page.title, systemImage: window.page.symbol, description: Text("Not built yet.")
-            )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            StartupPage(window: window)
         case .settings:
             SettingsPage(background: background, login: login)
         }

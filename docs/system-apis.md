@@ -64,5 +64,14 @@ Measured on the reference machine (SPEC.md §5). `docs/spikes.md` has the first 
   A process that posts a key event (`taskman-bench post-hotkey`) must stay alive for a moment: events of one that exits at once never arrive.
 - **Space-saving malloc:** `Info.plist` sets `MallocSpaceEfficient=1` through `LSEnvironment`. Three alternating launches a side (2026-12-22, macOS 27.3): 31.2–31.6 MiB against 42.5 MiB with the window closed, 1.79–1.90 % CPU against 1.62–1.70 %, launch and hotkey times within their spread.
   Apple does not document the variable, and only launches through Launch Services get it: an executable started directly from a shell uses more memory.
-- **Startup list:** read plists from the three launchd folders with `PropertyListSerialization`. Don't shell out to `launchctl` or `sfltool` (slow, and some need admin).
+- **Startup list:** read plists from the three launchd folders with `PropertyListSerialization`. Don't shell out to read: `launchctl` and `sfltool` have no fixed output format, and `sfltool` needs admin.
+  - On or off: `/var/db/com.apple.xpc.launchd/disabled.<uid>.plist` (agents) and `disabled.plist` (daemons), by label, true for off. Anyone may read them. A label that is missing goes by the plist's own `Disabled`.
+  - Loaded, and the pid: `SMCopyAllJobDictionaries`, about 16 ms for both domains, no admin. Deprecated since 10.10 without a replacement. An item that is not off but not loaded is usually off in System Settings: that list (`/var/db/com.apple.backgroundtaskmanagement`) needs admin.
+    The reverse happens too: watchman was off in System Settings and loaded all the same, by its own app (2026-12-24). So loaded does not prove that it starts at the next login, and the page says so.
+  - Use: each launchd job has a coalition of its own, so `CoalitionReader` gives its CPU and disk, those of root's jobs and of processes that have ended included.
+- **Startup switch:** `launchctl enable` and `disable` are the only way to change other apps' items, and the only use of `launchctl` allowed (the maintainer's decision, 2026-12-24). `gui/<uid>/<label>` needs no admin, `system/<label>` does.
+  Checked with a throwaway agent (macOS 27.3): `disable` leaves a running job alone and makes the next `bootstrap` fail with error 5; `enable` and `bootstrap` start it. When `bootstrap` fails and `print` finds no job, the switch undoes the `enable`.
+  For root, `osascript` runs one shell command with administrator privileges: quote every label and path (`StartupSwitch.quoted`), as anything may be in a plist.
+- **Startup plists:** a plist without a label or a program starts nothing (Google's updater leaves empty ones) and is left out. `ProgramArguments` can hold secrets: only the first, the program, is kept.
+- **Publisher:** from the code signature, with Security, and only if it meets `anchor apple generic`: anyone can make a certificate that names Microsoft. Skipping the check of the program's own bytes keeps it to 5–70 ms a program, 370 ms for the slowest (2026-12-23, macOS 27.3), so it runs in the background.
 - **Homebrew detection:** check whether `/opt/homebrew/Caskroom/taskman` exists.
