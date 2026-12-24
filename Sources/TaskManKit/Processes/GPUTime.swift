@@ -10,9 +10,10 @@ import IOKit
 /// utilisation macOS shows (docs/system-apis.md).
 /// Not thread-safe: `ProcessSampler` owns it.
 final class GPUTime {
-    private struct Client {
+    struct Client {
         var pid: pid_t
-        var queues: [UInt64]
+        /// Nil when the GPU does not report them.
+        var queues: [UInt64]?
     }
 
     private let accelerators: [io_registry_entry_t]
@@ -20,8 +21,14 @@ final class GPUTime {
     /// GPU time by pid, in nanoseconds: of the queues that ended since the reader was made, too.
     private var nanos: [pid_t: UInt64] = [:]
 
-    /// Nil on a Mac without a GPU that reports these, such as some virtual machines.
-    init?() {
+    /// Whether the GPU has reported the use of any program.
+    private var hasReported = false
+
+    /// For tests, which give `update` its clients.
+    init(accelerators: [io_registry_entry_t]) { self.accelerators = accelerators }
+
+    /// Nil on a Mac without a GPU.
+    convenience init?() {
         var found: io_iterator_t = 0
         guard
             IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOAccelerator"), &found)
@@ -31,37 +38,59 @@ final class GPUTime {
         var accelerators: [io_registry_entry_t] = []
         while case let one = IOIteratorNext(found), one != 0 { accelerators.append(one) }
         guard !accelerators.isEmpty else { return nil }
-        self.accelerators = accelerators
+        self.init(accelerators: accelerators)
     }
 
     deinit { accelerators.forEach { IOObjectRelease($0) } }
 
     /// The time each process has used so far. Only the difference between two calls means anything. A process that is not
-    /// in it has not used the GPU.
+    /// in it has not used the GPU. Nil while the GPU has not reported anyone's use, as in some virtual machines.
     /// - alive: the pids of all processes; the others are forgotten.
-    func read(alive: Set<pid_t>) -> [pid_t: UInt64] {
-        var now: [UInt64: Client] = [:]
-        now.reserveCapacity(clients.count)
+    func read(alive: Set<pid_t>) -> [pid_t: UInt64]? {
+        update(with: readClients(), alive: alive)
+    }
+
+    /// - now: nil when they could not all be read. The clients stay as they were then: one that is forgotten would count
+    ///   as new the next time, with all the time it ever used.
+    func update(with now: [UInt64: Client]?, alive: Set<pid_t>) -> [pid_t: UInt64]? {
+        if let now {
+            for (id, client) in now {
+                guard let queues = client.queues else { continue }
+                hasReported = true
+                nanos[client.pid, default: 0] += Self.gain(from: clients[id]?.queues ?? [], to: queues)
+            }
+            clients = now
+        }
+        nanos = nanos.filter { alive.contains($0.key) }
+        return hasReported ? nanos : nil
+    }
+
+    private func readClients() -> [UInt64: Client]? {
+        var all: [UInt64: Client] = [:]
+        all.reserveCapacity(clients.count)
         for accelerator in accelerators {
             var children: io_iterator_t = 0
             guard IORegistryEntryGetChildIterator(accelerator, kIOServicePlane, &children) == KERN_SUCCESS else {
-                continue
+                return nil
             }
             defer { IOObjectRelease(children) }
-            while case let entry = IOIteratorNext(children), entry != 0 {
-                defer { IOObjectRelease(entry) }
-                var id: UInt64 = 0
-                guard IORegistryEntryGetRegistryEntryID(entry, &id) == KERN_SUCCESS else { continue }
-                // An entry's program never changes: asking for it again would double the cost of a pass.
-                guard let pid = clients[id]?.pid ?? Self.pid(of: entry) else { continue }
-                let queues = Self.queues(of: entry)
-                nanos[pid, default: 0] += Self.gain(from: clients[id]?.queues ?? [], to: queues)
-                now[id] = Client(pid: pid, queues: queues)
-            }
+            // The iterator also ends when a program starts or stops using the GPU meanwhile, and is then no longer valid.
+            var attempts = 0
+            repeat {
+                guard attempts < 4 else { return nil }
+                if attempts > 0 { IOIteratorReset(children) }
+                attempts += 1
+                while case let entry = IOIteratorNext(children), entry != 0 {
+                    defer { IOObjectRelease(entry) }
+                    var id: UInt64 = 0
+                    guard IORegistryEntryGetRegistryEntryID(entry, &id) == KERN_SUCCESS else { continue }
+                    // An entry's program never changes: asking for it again would double the cost of a pass.
+                    guard let pid = clients[id]?.pid ?? Self.pid(of: entry) else { continue }
+                    all[id] = Client(pid: pid, queues: Self.queues(of: entry))
+                }
+            } while IOIteratorIsValid(children) == 0
         }
-        clients = now
-        nanos = nanos.filter { alive.contains($0.key) }
-        return nanos
+        return all
     }
 
     /// The time added between two readings of one client. Its queues have no identity, and one that ends takes its time
@@ -84,8 +113,8 @@ final class GPUTime {
         (property("IOUserClientCreator", of: entry) as? String).flatMap(pid(fromCreator:))
     }
 
-    private static func queues(of entry: io_registry_entry_t) -> [UInt64] {
-        guard let usage = property("AppUsage", of: entry) as? NSArray else { return [] }
+    private static func queues(of entry: io_registry_entry_t) -> [UInt64]? {
+        guard let usage = property("AppUsage", of: entry) as? NSArray else { return nil }
         return usage.compactMap { (($0 as? NSDictionary)?["accumulatedGPUTime"] as? NSNumber)?.uint64Value }
     }
 

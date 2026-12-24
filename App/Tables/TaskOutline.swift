@@ -413,6 +413,8 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
                 ActionMenuItem(title, state: column.isHidden ? .off : .on) { [weak self] in
                     column.isHidden.toggle()
                     self?.reportColumns()
+                    // A column shown while updates are paused gets its total, too.
+                    self?.refresh()
                 })
         }
     }

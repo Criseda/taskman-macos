@@ -20,6 +20,27 @@ struct GPUAndNetworkTests {
         #expect(GPUTime.gain(from: [50], to: [3]) == 3, "another queue in its place")
     }
 
+    @Test("a pass that was cut short forgets no client, and counts nothing twice")
+    func cutShort() {
+        let reader = GPUTime(accelerators: [])
+        #expect(reader.update(with: nil, alive: [1, 2]) == nil, "nothing read yet")
+        #expect(
+            reader.update(with: [7: .init(pid: 1, queues: [100]), 8: .init(pid: 2, queues: [50])], alive: [1, 2])
+                == [1: 100, 2: 50])
+        #expect(reader.update(with: nil, alive: [1, 2]) == [1: 100, 2: 50])
+        #expect(
+            reader.update(with: [7: .init(pid: 1, queues: [130]), 8: .init(pid: 2, queues: [50])], alive: [1, 2])
+                == [1: 130, 2: 50])
+        #expect(reader.update(with: [7: .init(pid: 1, queues: [130])], alive: [1]) == [1: 130])
+    }
+
+    @Test("a GPU that reports nobody's use gives no values, not zeros")
+    func notReported() {
+        let reader = GPUTime(accelerators: [])
+        #expect(reader.update(with: [7: .init(pid: 1, queues: nil)], alive: [1]) == nil)
+        #expect(reader.update(with: [7: .init(pid: 1, queues: [])], alive: [1]) == [1: 0], "reported, and not used yet")
+    }
+
     @Test("the pid in a GPU client's creator")
     func creator() {
         #expect(GPUTime.pid(fromCreator: "pid 423, WindowServer") == 423)
