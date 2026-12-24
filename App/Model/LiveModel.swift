@@ -256,6 +256,9 @@ enum Page: String, CaseIterable, Identifiable {
         }
     }
 
+    /// Whether it is a list of processes, which holding Ctrl keeps still.
+    var isList: Bool { self == .processes || self == .details }
+
     var symbol: String {
         switch self {
         case .processes: "square.grid.2x2"

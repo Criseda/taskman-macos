@@ -112,6 +112,8 @@ final class MainMenu: NSObject, NSMenuItemValidation {
         f5.isHidden = true
         f5.allowsKeyEquivalentWhenHidden = true
         menu.addItem(f5)
+        // Grey: it only says that the key exists.
+        menu.addItem(NSMenuItem(title: "Hold Ctrl to Pause the List", action: nil, keyEquivalent: ""))
         menu.addItem(.separator())
         let graphs = NSMenu(title: "Change Graph To")
         for (title, cores) in [("Overall Utilisation", false), ("Logical Processors", true)] {
