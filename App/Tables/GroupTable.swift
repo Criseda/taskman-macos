@@ -19,6 +19,7 @@ struct GroupTable: NSViewRepresentable {
     let goToDetails: (pid_t) -> Void
     /// Called with what the shown columns need the sampler to read.
     let columnsShown: (ProcessDetails) -> Void
+    let selectionChanged: (ListSelection) -> Void
 
     func makeCoordinator() -> GroupTableCoordinator { GroupTableCoordinator() }
 
@@ -27,7 +28,8 @@ struct GroupTable: NSViewRepresentable {
     func makeNSView(context: Context) -> NSScrollView {
         let coordinator = context.coordinator
         let scroll = coordinator.makeTable(
-            autosaveName: "groups", minColumnWidth: 50, endTasks: endTasks, columnsShown: columnsShown
+            autosaveName: "groups", minColumnWidth: 50, endTasks: endTasks, columnsShown: columnsShown,
+            selectionChanged: selectionChanged
         ) { table in
             table.layout = .sections
             // Tinted cells meet with a hairline between columns, as in Windows; no stripes under the tint.
@@ -212,6 +214,14 @@ final class GroupTableCoordinator: TaskOutlineCoordinator<GroupRowID, GroupColum
         }
         values.submenu = submenu
         menu.addItem(values)
+    }
+
+    override func listSelection() -> ListSelection {
+        let ids = selectedIDs()
+        guard ids.count == 1, case .group(let leader) = ids[0], let group = listing?.groups[leader],
+            group.members.count > 1
+        else { return ListSelection(pids: ids.compactMap(detailsPID(of:))) }
+        return ListSelection(pids: [leader], group: GroupFormat.name(group.name, count: group.members.count))
     }
 
     override var endTrigger: EndTrigger { .processesPage }

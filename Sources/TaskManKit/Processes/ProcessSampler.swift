@@ -114,6 +114,25 @@ public final class ProcessSampler {
         return out
     }
 
+    /// `process` with everything that only some columns show (`ProcessDetails`), read now, for the inspector. Nil when it has
+    /// exited.
+    func inspect(_ process: ProcessSample, isApp: Bool) -> ProcessSample? {
+        let pid = process.pid
+        guard let state = Self.state(pid) else { return nil }
+        var sample = process
+        if let usage = process.usage {
+            // A different start time means a reused pid.
+            guard let now = readUsage(pid, threadCounts: true), now.startTime == usage.startTime else { return nil }
+            sample.usage?.threadCount = now.threadCount
+            sample.commandLine = CommandLines.read(pid)
+        }
+        let isHung = state == .running && isApp && responsiveness.isNotResponding(pid)
+        sample.state = isHung ? .notResponding : state
+        sample.isTranslated = Self.isTranslated(pid)
+        sample.preventsSleep = SleepPrevention.pids().contains(pid)
+        return sample
+    }
+
     /// Fills `pidBuffer` with the current pids. Sized with headroom so one call is usually enough.
     private func listPids() {
         while true {

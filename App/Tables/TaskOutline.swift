@@ -39,12 +39,18 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
     private var items: [ID: RowItem<ID>] = [:]
     /// The selection, by row id, so it follows its rows as they move.
     var selected = Set<ID>() {
-        didSet { if selected != oldValue { endTasks?.canEndMayHaveChanged() } }
+        didSet {
+            guard selected != oldValue else { return }
+            endTasks?.canEndMayHaveChanged()
+            reportSelection()
+        }
     }
     private var applyingSelection = false
     private var dataShown = false
     /// Called with what the shown columns need, at first and when the user shows or hides one.
     private var columnsShown: (ProcessDetails) -> Void = { _ in }
+    /// The inspector follows the selection. Called a moment later: the selection can change while SwiftUI updates.
+    private var selectionChanged: (ListSelection) -> Void = { _ in }
 
     // MARK: The page's part
 
@@ -61,6 +67,7 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
     func heading(of id: ID) -> String? { nil }
     /// The total in a column's header, and the widest it can be.
     func total(of column: Column) -> (now: String?, widest: String?) { (nil, nil) }
+    func listSelection() -> ListSelection { fatalError("the page's part") }
     var endTrigger: EndTrigger { fatalError("the page's part") }
     func endRequests() -> [EndRequest] { fatalError("the page's part") }
 
@@ -69,7 +76,8 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
     /// - autosaveName: keeps the user's column widths, order and sort.
     func makeTable(
         autosaveName: String, minColumnWidth: CGFloat, endTasks: EndTasks,
-        columnsShown: @escaping (ProcessDetails) -> Void, style: (TaskOutlineView) -> Void
+        columnsShown: @escaping (ProcessDetails) -> Void, selectionChanged: @escaping (ListSelection) -> Void,
+        style: (TaskOutlineView) -> Void
     ) -> NSScrollView {
         let table = TaskOutlineView()
         for column in Column.allCases {
@@ -117,6 +125,8 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
         adoptSort()
         self.columnsShown = columnsShown
         reportColumns()
+        self.selectionChanged = selectionChanged
+        reportSelection()
 
         let scroll = NSScrollView()
         scroll.documentView = table
@@ -370,6 +380,14 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
                     column.isHidden.toggle()
                     self?.reportColumns()
                 })
+        }
+    }
+
+    private func reportSelection() {
+        DispatchQueue.main.async { [weak self] in
+            // A page that is gone has nothing selected.
+            guard let self, self.table?.window != nil || self.selected.isEmpty else { return }
+            self.selectionChanged(self.selected.isEmpty ? ListSelection() : self.listSelection())
         }
     }
 

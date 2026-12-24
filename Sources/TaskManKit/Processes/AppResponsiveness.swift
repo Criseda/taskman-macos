@@ -13,12 +13,13 @@ final class AppResponsiveness {
 
     /// About 7 µs an app.
     func notResponding(among apps: Set<pid_t>) -> Set<pid_t> {
-        guard let functions, !apps.isEmpty else { return [] }
         serials = serials.filter { apps.contains($0.key) }
-        return apps.filter { pid in
-            guard let serial = serials[pid] ?? functions.serial(of: pid) else { return false }
-            serials[pid] = serial
-            return functions.isUnresponsive(serial)
-        }
+        return apps.filter(isNotResponding)
+    }
+
+    func isNotResponding(_ app: pid_t) -> Bool {
+        guard let functions, let serial = serials[app] ?? functions.serial(of: app) else { return false }
+        serials[app] = serial
+        return functions.isUnresponsive(serial)
     }
 }

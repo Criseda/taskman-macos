@@ -58,6 +58,11 @@ public actor Sampler {
         self.needs = needs
     }
 
+    /// What only some columns show, of one process, read now and also while no snapshots are taken: the inspector's.
+    public func inspect(_ process: ProcessSample) -> ProcessSample? {
+        processSampler.inspect(process, isApp: apps.contains(process.pid))
+    }
+
     /// Sets the apps with a Dock icon, which the sampler cannot tell from other processes.
     public func setApps(_ apps: Set<pid_t>) {
         self.apps = apps

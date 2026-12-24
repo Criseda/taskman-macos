@@ -91,4 +91,30 @@ struct ProcessDetailsTests {
     func responsiveness() {
         #expect(AppResponsiveness().notResponding(among: [getpid(), 1]).isEmpty)
     }
+
+    @Test("the inspector reads everything about one process, whatever the columns read", .tags(.liveSystem))
+    func inspect() throws {
+        let sampler = ProcessSampler()
+        let own = try #require(sampler.sample(details: []).first { $0.pid == getpid() })
+        #expect(own.commandLine == nil)
+        let read = try #require(sampler.inspect(own, isApp: false))
+        #expect(read.state == .running)
+        #expect(read.commandLine?.isEmpty == false)
+        #expect((read.usage?.threadCount ?? 0) > 0)
+        #expect(read.isTranslated != nil)
+        #expect(read.preventsSleep != nil)
+    }
+
+    @Test("the inspector says nothing about a process that has exited", .tags(.liveSystem))
+    func inspectExited() throws {
+        let child = Process()
+        child.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        child.arguments = ["30"]
+        try child.run()
+        let sampler = ProcessSampler()
+        let sample = sampler.sample(details: []).first { $0.pid == child.processIdentifier }
+        child.terminate()
+        child.waitUntilExit()
+        #expect(sampler.inspect(try #require(sample), isApp: false) == nil)
+    }
 }

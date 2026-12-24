@@ -21,8 +21,16 @@ final class MainSplitViewController: NSSplitViewController {
     private var slide: (link: CADisplayLink, from: CGFloat, start: CFTimeInterval)?
     /// Summary View (SPEC 4.3) has no sidebar, whatever the window's width; without it the sidebar is as it was.
     var isSummary = false {
-        didSet { if isSummary != oldValue { apply(animated: false) } }
+        didSet {
+            guard isSummary != oldValue else { return }
+            apply(animated: false)
+            showInspector(animated: false)
+        }
     }
+    /// Made when first shown: it costs the launch nothing (budget P6).
+    private var inspectorItem: NSSplitViewItem?
+    private let inspector: () -> NSViewController
+    private var isWindowShown = false
 
     private static let iconsKey = "sidebar.iconsOnly"
     private static let widthKey = "sidebar.width"
@@ -31,8 +39,13 @@ final class MainSplitViewController: NSSplitViewController {
     private static let labelsWidths: ClosedRange<CGFloat> = 160...260
 
     /// - width: the window's, so the first frame already shows the right sidebar.
-    init(windowModel: WindowModel, page: some View, width: CGFloat) {
+    init(windowModel: WindowModel, page: some View, inspector: some View, width: CGFloat) {
         self.windowModel = windowModel
+        self.inspector = {
+            let controller = NSHostingController(rootView: inspector)
+            controller.sizingOptions = []
+            return controller
+        }
         sidebar = SidebarLayout(width: width, prefersIcons: UserDefaults.standard.bool(forKey: Self.iconsKey))
         let saved = UserDefaults.standard.double(forKey: Self.widthKey)
         labelsWidth = min(max(saved, Self.labelsWidths.lowerBound), Self.labelsWidths.upperBound)
@@ -66,6 +79,61 @@ final class MainSplitViewController: NSSplitViewController {
         apply(animated: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
     }
 
+    // MARK: Inspector
+
+    /// Beside the lists, whose selection it describes.
+    var canShowInspector: Bool { windowModel.page.isList && !isSummary }
+    private var showsInspector: Bool { windowModel.showsInspector && canShowInspector }
+
+    /// Without an inspector item yet, AppKit says no, which turns off the toolbar's button and the menu's command.
+    override func responds(to selector: Selector!) -> Bool {
+        selector == #selector(toggleInspector(_:)) || super.responds(to: selector)
+    }
+
+    override func toggleInspector(_ sender: Any?) {
+        guard canShowInspector else { return }
+        windowModel.showsInspector.toggle()
+        showInspector(animated: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+    }
+
+    func windowShown() {
+        isWindowShown = true
+        showInspector(animated: false)
+    }
+
+    func pageChanged() { showInspector(animated: false) }
+
+    private func showInspector(animated: Bool) {
+        let shows = showsInspector
+        guard isWindowShown, shows != (inspectorItem.map { !$0.isCollapsed } ?? false) else { return }
+        let item: NSSplitViewItem
+        if let inspectorItem {
+            item = inspectorItem
+        } else {
+            item = NSSplitViewItem(inspectorWithViewController: inspector())
+            item.minimumThickness = 240
+            item.maximumThickness = 400
+            // Only the button and the menu hide it, so that they always say what it is.
+            item.canCollapse = false
+            item.isCollapsed = true
+            addSplitViewItem(item)
+            splitView.layoutSubtreeIfNeeded()
+            inspectorItem = item
+        }
+        if shows { windowModel.isInspectorOpen = true }
+        guard animated else {
+            item.isCollapsed = !shows
+            windowModel.isInspectorOpen = shows
+            return
+        }
+        NSAnimationContext.runAnimationGroup { _ in
+            item.animator().isCollapsed = !shows
+        } completionHandler: { [weak self] in
+            // It may have been opened again meanwhile.
+            MainActor.assumeIsolated { self.map { $0.windowModel.isInspectorOpen = $0.showsInspector } }
+        }
+    }
+
     /// The window was resized.
     func resized(to width: CGFloat) {
         guard !isSummary else { return }
@@ -75,6 +143,10 @@ final class MainSplitViewController: NSSplitViewController {
     }
 
     override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+        if item.action == #selector(toggleInspector(_:)) {
+            (item as? NSMenuItem)?.title = showsInspector ? "Hide Inspector" : "Show Inspector"
+            return canShowInspector
+        }
         guard item.action == #selector(toggleSidebar(_:)) else { return super.validateUserInterfaceItem(item) }
         (item as? NSMenuItem)?.title = sidebar.mode == .labels ? "Collapse Sidebar" : "Expand Sidebar"
         return !isSummary
@@ -84,7 +156,7 @@ final class MainSplitViewController: NSSplitViewController {
     override func splitView(
         _ splitView: NSSplitView, constrainSplitPosition proposed: CGFloat, ofSubviewAt index: Int
     ) -> CGFloat {
-        guard !applying else { return proposed }
+        guard index == 0, !applying else { return proposed }
         if widthBeforeDrag == nil {
             widthBeforeDrag = labelsWidth
             // Runs once the mouse is up: dragging keeps the run loop in another mode.

@@ -20,6 +20,14 @@ final class WindowModel {
     let startup = StartupList()
     /// A process for the Details page to select and scroll to (Go to Details, SPEC 4.1).
     var detailsSelection: pid_t?
+    /// The rows selected in the list, for the inspector.
+    var selection = ListSelection()
+    /// The inspector is on screen, also while it slides away. Without this it would go on reading its process when closed.
+    var isInspectorOpen = false
+    /// View → Show Inspector, kept after a relaunch. It shows beside the lists only.
+    var showsInspector: Bool {
+        didSet { UserDefaults.standard.set(showsInspector, forKey: Self.showsInspectorKey) }
+    }
     /// The sidebar shows icons without names (`MainSplitViewController`).
     var sidebarShowsIcons = false
     /// The Performance page's selected graph.
@@ -40,10 +48,12 @@ final class WindowModel {
         didSet { UserDefaults.standard.set(alwaysOnTop, forKey: Self.alwaysOnTopKey) }
     }
 
+    private static let showsInspectorKey = "inspector.shown"
     private static let alwaysOnTopKey = "alwaysOnTop"
     private static let showsCoresKey = "performance.logicalProcessors"
 
     init() {
+        showsInspector = UserDefaults.standard.bool(forKey: Self.showsInspectorKey)
         showsCores = UserDefaults.standard.bool(forKey: Self.showsCoresKey)
         alwaysOnTop = UserDefaults.standard.bool(forKey: Self.alwaysOnTopKey)
     }
@@ -64,4 +74,11 @@ final class WindowModel {
         detailsSelection = pid
         page = .details
     }
+}
+
+/// What is selected in a list: its processes, and for a group on the Processes page its name, as its main process stands
+/// for it.
+struct ListSelection: Equatable {
+    var pids: [pid_t] = []
+    var group: String?
 }

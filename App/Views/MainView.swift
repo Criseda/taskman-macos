@@ -121,7 +121,7 @@ struct ProcessesPage: View {
             keepFrom: window.freeze.isOn ? model.completeSince : nil,
             endTasks: endTasks,
             goToDetails: { window.goToDetails($0) },
-            columnsShown: { model.show(.processes, details: $0) })
+            columnsShown: { model.show(.processes, details: $0) }, selectionChanged: { window.selection = $0 })
     }
 }
 
@@ -138,6 +138,6 @@ struct DetailsPage: View {
             keepFrom: window.freeze.isOn ? model.completeSince : nil, endTasks: endTasks,
             select: window.detailsSelection,
             selected: { window.detailsSelection = nil }, hiddenBySearch: { window.query = "" },
-            columnsShown: { model.show(.details, details: $0) })
+            columnsShown: { model.show(.details, details: $0) }, selectionChanged: { window.selection = $0 })
     }
 }
