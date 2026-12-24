@@ -25,6 +25,7 @@
 - **Refresh Now** (⌘R or F5, in the View menu) takes a sample at once, also while updates are paused.
 - A click held for a moment no longer loses its selection to the next update: the list keeps still while the button is down.
 - The totals on Processes are above the column names, as in Windows, so every column can be made much narrower.
+- The sort arrow is to the left of the names above numbers, on Processes and Details, so sorting no longer moves the name.
 - The header's right-click menu on Processes names the columns without their totals.
 - End Task in the toolbar is no longer grey right after Go to Details.
 

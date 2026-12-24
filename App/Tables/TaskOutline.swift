@@ -87,6 +87,7 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
         let table = TaskOutlineView()
         for column in Column.allCases {
             let tableColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(column.rawValue))
+            if column.isNumeric { tableColumn.headerCell = LeadingArrowHeaderCell() }
             tableColumn.title = column.title
             tableColumn.headerCell.alignment = column.isNumeric ? .right : .left
             tableColumn.width = column.width

@@ -13,14 +13,21 @@ import AppKit
 @MainActor enum HeaderTitle {
     /// Sets every column's title; `title` gives a column's title, its total, and the widest total it can show.
     static func apply(to table: NSTableView, title: (String) -> (String, String?, String?)?) {
-        let sorted = table.sortDescriptors.first?.key
+        let sort = table.sortDescriptors.first
         var totals: [NSUserInterfaceItemIdentifier: String] = [:]
         for tableColumn in table.tableColumns {
             let key = tableColumn.identifier.rawValue
             guard let (name, total, widest) = title(key) else { continue }
             totals[tableColumn.identifier] = total
             let cell = tableColumn.headerCell
-            cell.attributedStringValue = make(name, sorted: key == sorted, alignment: cell.alignment)
+            let title = make(name, sorted: key == sort?.key, alignment: cell.alignment)
+            if let sort, key == sort.key, cell is LeadingArrowHeaderCell {
+                // The whole line is aligned as its first character is.
+                let line = title.attribute(.paragraphStyle, at: 0, effectiveRange: nil)!
+                title.insert(arrow(ascending: sort.ascending), at: 0)
+                title.addAttribute(.paragraphStyle, value: line, range: NSRange(location: 0, length: title.length))
+            }
+            cell.attributedStringValue = title
             cell.setAccessibilityLabel(total.map { "\(name), \($0)" } ?? name)
             // Wide enough for the title in bold with the sort arrow, and for the widest total, so neither is cut short.
             let bold = make(name, sorted: true, alignment: cell.alignment).size().width + sortArrowRoom
@@ -34,17 +41,46 @@ import AppKit
     /// The sort arrow and the cell's margins beside a title.
     private static let sortArrowRoom: CGFloat = 32
 
-    private static func make(_ title: String, sorted: Bool, alignment: NSTextAlignment) -> NSAttributedString {
+    /// The sort arrow as AppKit draws it, and the space before the title.
+    private static func arrow(ascending: Bool) -> NSAttributedString {
+        let look = NSImage.SymbolConfiguration(pointSize: 9, weight: .medium)
+            .applying(.init(paletteColors: [.secondaryLabelColor]))
+        let attachment = NSTextAttachment()
+        attachment.image = NSImage(
+            systemSymbolName: ascending ? "chevron.up" : "chevron.down", accessibilityDescription: nil)?
+            .withSymbolConfiguration(look)
+        if let size = attachment.image?.size {
+            // In the middle of the capitals' height.
+            let middle = NSFont.systemFont(ofSize: NSFont.systemFontSize).capHeight / 2
+            attachment.bounds = NSRect(x: 0, y: middle - size.height / 2, width: size.width, height: size.height)
+        }
+        let text = NSMutableAttributedString(attachment: attachment)
+        text.append(NSAttributedString(string: "  "))
+        return text
+    }
+
+    private static func make(_ title: String, sorted: Bool, alignment: NSTextAlignment) -> NSMutableAttributedString {
         // Styled text overrides the cell's alignment, so it carries the column's own.
         let style = NSMutableParagraphStyle()
         style.alignment = alignment
         style.lineBreakMode = .byTruncatingTail
-        return NSAttributedString(
+        return NSMutableAttributedString(
             string: title,
             attributes: [
                 .font: NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: sorted ? .semibold : .regular),
                 .foregroundColor: sorted ? NSColor.labelColor : NSColor.secondaryLabelColor, .paragraphStyle: style,
             ])
+    }
+}
+
+/// AppKit's header cell for a right-aligned title, whose sort arrow is part of the title, to its left (`HeaderTitle`).
+/// AppKit puts its own at the right edge, where it pushed the title off its numbers with every sort (the maintainer,
+/// 2026-12-24). It must not override `draw` nor hold a value (`TotalsHeaderView` says why).
+final class LeadingArrowHeaderCell: NSTableHeaderCell {
+    /// AppKit ends the title where its arrow starts. At the edge and with no width, it shows none and leaves the title
+    /// in place, but for 1 pt.
+    override func sortIndicatorRect(forBounds bounds: NSRect) -> NSRect {
+        NSRect(x: bounds.maxX, y: bounds.minY, width: 0, height: 0)
     }
 }
 
