@@ -340,6 +340,10 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
         return (table.item(atRow: row) as? RowItem<ID>)?.id
     }
 
+    final func isShown(_ column: Column) -> Bool {
+        table?.tableColumn(withIdentifier: NSUserInterfaceItemIdentifier(column.rawValue))?.isHidden == false
+    }
+
     /// The selected rows, in the order shown.
     final func selectedIDs() -> [ID] { table?.selectedRowIndexes.compactMap(id(atRow:)) ?? [] }
 
@@ -402,8 +406,10 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
 
     private func addHeaderCommands(to menu: NSMenu) {
         for column in table?.tableColumns ?? [] where column.identifier.rawValue != Column.name.rawValue {
+            // The table column's own title has the total in it.
+            let title = Column(rawValue: column.identifier.rawValue)?.title ?? column.title
             menu.addItem(
-                ActionMenuItem(column.title, state: column.isHidden ? .off : .on) { [weak self] in
+                ActionMenuItem(title, state: column.isHidden ? .off : .on) { [weak self] in
                     column.isHidden.toggle()
                     self?.reportColumns()
                 })

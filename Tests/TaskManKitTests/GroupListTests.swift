@@ -187,7 +187,8 @@ struct GroupListTests {
         let v = GroupValues(
             cpuPercent: 123, footprintBytes: 250 << 20, diskBytesPerSecond: 1_000_000, processCount: 4,
             available: true)
-        #expect(GroupColumn.allCases.map { format.text($0, of: v) } == ["", "12.3%", "250.0 MB", "1.0 MB/s", ""])
+        #expect(
+            GroupColumn.allCases.map { format.text($0, of: v) } == ["", "12.3%", "250.0 MB", "1.0 MB/s", "", "", ""])
         // The process count is in the name, as in Windows, and only for a group of more than one.
         #expect(GroupFormat.name("Safari", count: 14) == "Safari (14)")
         #expect(GroupFormat.name("logd", count: 1) == "logd")

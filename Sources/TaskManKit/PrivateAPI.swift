@@ -20,10 +20,11 @@ public enum PrivateAPI {
             (coalitionUsageSymbol, "coalition totals on Apps-tab rows"),
         ] + IOReport.symbols.map { ($0, "clock speed on the Performance page") }
         + AppEvents.symbols.map { ($0, "Not responding in the Status column") }
+        + NetworkStatistics.symbols.map { ($0, "the Network columns") }
 
     /// True when `name` can be found in the loaded system libraries.
     public static func resolves(_ name: String) -> Bool {
-        _ = (IOReport.library, AppEvents.library)
+        _ = (IOReport.library, AppEvents.library, NetworkStatistics.library)
         return dlsym(rtldDefault, name) != nil
     }
 
@@ -170,6 +171,73 @@ public enum PrivateAPI {
                 let isUnresponsive: IsUnresponsive = symbol(symbols[2])
             else { return nil }
             return Functions(connection: connection, serialForPID: serialForPID, isUnresponsive: isUnresponsive)
+        }
+    }
+
+    // MARK: Network use
+
+    /// The framework behind `nettop` and Activity Monitor's Network tab. Without privileges it tells of the current user's
+    /// connections. Loaded only when a Network column is first shown.
+    enum NetworkStatistics {
+        nonisolated(unsafe) fileprivate static let library = dlopen(
+            "/System/Library/PrivateFrameworks/NetworkStatistics.framework/NetworkStatistics", RTLD_LAZY)
+        fileprivate static let symbols = [
+            "NStatManagerCreate", "NStatManagerDestroy", "NStatManagerAddAllTCP", "NStatManagerAddAllUDP",
+            "NStatManagerQueryAllSources", "NStatSourceSetCountsBlock", "NStatSourceSetDescriptionBlock",
+            "NStatSourceQueryDescription",
+        ]
+
+        typealias Manager = UnsafeMutableRawPointer
+        typealias Source = UnsafeMutableRawPointer
+        /// The block is called on the queue with each connection, and a value TaskMan does not use.
+        typealias Create =
+            @convention(c) (
+                CFAllocator?, DispatchQueue, @escaping @convention(block) (Source?, UnsafeMutableRawPointer?) -> Void
+            ) -> Manager?
+        typealias WithManager = @convention(c) (Manager) -> Void
+        typealias Query = @convention(c) (Manager, @escaping @convention(block) () -> Void) -> Void
+        /// Counts and descriptions have most keys in common.
+        typealias SetFactsBlock =
+            @convention(c) (Source, @escaping @convention(block) (CFDictionary?) -> Void) -> Void
+        typealias WithSource = @convention(c) (Source) -> Void
+
+        // Keys of both. The framework exports constants with these values.
+        nonisolated(unsafe) static let pidKey = "processID" as CFString
+        nonisolated(unsafe) static let receivedKey = "rxBytes" as CFString
+        nonisolated(unsafe) static let sentKey = "txBytes" as CFString
+        nonisolated(unsafe) static let loopbackKey = "ifLoopback" as CFString
+
+        /// False when the kernel tells only programs with Apple's own entitlement: a setting, off on macOS 27.3.
+        static var isAllowed: Bool {
+            var check: Int32 = 0
+            var size = MemoryLayout<Int32>.size
+            return sysctlbyname("net.statistics_privcheck", &check, &size, nil, 0) != 0 || check == 0
+        }
+
+        struct Functions: Sendable {
+            let create: Create
+            let destroy: WithManager
+            let addAllTCP: WithManager
+            let addAllUDP: WithManager
+            let queryAll: Query
+            let setCountsBlock: SetFactsBlock
+            let setDescriptionBlock: SetFactsBlock
+            let queryDescription: WithSource
+        }
+
+        /// Nil if macOS no longer has any one of them.
+        static func functions() -> Functions? {
+            guard library != nil, let create: Create = symbol(symbols[0]),
+                let destroy: WithManager = symbol(symbols[1]), let addAllTCP: WithManager = symbol(symbols[2]),
+                let addAllUDP: WithManager = symbol(symbols[3]), let queryAll: Query = symbol(symbols[4]),
+                let setCountsBlock: SetFactsBlock = symbol(symbols[5]),
+                let setDescriptionBlock: SetFactsBlock = symbol(symbols[6]),
+                let queryDescription: WithSource = symbol(symbols[7])
+            else { return nil }
+            return Functions(
+                create: create, destroy: destroy, addAllTCP: addAllTCP, addAllUDP: addAllUDP, queryAll: queryAll,
+                setCountsBlock: setCountsBlock, setDescriptionBlock: setDescriptionBlock,
+                queryDescription: queryDescription)
         }
     }
 

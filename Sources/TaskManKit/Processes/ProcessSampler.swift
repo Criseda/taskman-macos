@@ -46,8 +46,16 @@ public final class ProcessSampler {
     private let currentUID = getuid()
     private var pass: UInt32 = 0
     private let responsiveness = AppResponsiveness()
+    /// Made when a column first shows them.
+    private var gpuTime: GPUTime?
+    private var connectionBytes: ConnectionBytes?
 
     public init() {}
+
+    /// Between streams of snapshots nothing may run, and following connections costs time for each one.
+    func stopFollowingConnections() {
+        connectionBytes = nil
+    }
 
     /// Drops what is known about every pid. Call after a gap in sampling: pids freed during the gap may
     /// have been reused by processes that happen to share uid, parent and name with the old ones.
@@ -62,6 +70,13 @@ public final class ProcessSampler {
         let threadCounts = details.contains(.threadCounts)
         let awake = details.contains(.sleepPrevention) ? SleepPrevention.pids() : nil
         let hung = details.contains(.state) ? responsiveness.notResponding(among: apps) : []
+        if !details.contains(.network) {
+            connectionBytes = nil
+        } else if connectionBytes == nil {
+            connectionBytes = ConnectionBytes()
+        }
+        // Answered while the processes are read.
+        connectionBytes?.ask()
         listPids()
         pass &+= 1
         var out: [ProcessSample] = []
@@ -111,7 +126,29 @@ public final class ProcessSampler {
             out.append(sample)
         }
         if cache.count > seen.count { cache = cache.filter { seen.contains($0.key) } }
+        if details.contains(.gpu) { addGPU(to: &out, alive: seen) } else { gpuTime = nil }
+        if details.contains(.network) { addNetwork(to: &out, alive: seen) }
         return out
+    }
+
+    private func addGPU(to samples: inout [ProcessSample], alive: Set<pid_t>) {
+        if gpuTime == nil { gpuTime = GPUTime() }
+        let nanos = gpuTime?.read(alive: alive)
+        for i in samples.indices {
+            if let nanos { samples[i].gpuNanos = nanos[samples[i].pid] ?? 0 } else { samples[i].gpu = .unavailable }
+        }
+    }
+
+    /// macOS tells only of the current user's connections.
+    private func addNetwork(to samples: inout [ProcessSample], alive: Set<pid_t>) {
+        let bytes = connectionBytes?.read(alive: alive)
+        for i in samples.indices {
+            if let bytes, samples[i].uid == currentUID {
+                samples[i].networkBytes = bytes[samples[i].pid] ?? 0
+            } else {
+                samples[i].network = .unavailable
+            }
+        }
     }
 
     /// `process` with everything that only some columns show (`ProcessDetails`), read now, for the inspector. Nil when it has

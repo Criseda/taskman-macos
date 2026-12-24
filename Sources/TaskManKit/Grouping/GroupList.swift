@@ -4,7 +4,7 @@ import Foundation
 
 /// The Processes page's columns (SPEC 4.1). A group's process count is in its name, as in Windows.
 public enum GroupColumn: String, CaseIterable, Sendable {
-    case name, cpu, memory, disk, preventsSleep
+    case name, cpu, memory, disk, network, gpu, preventsSleep
 
     public var title: String {
         switch self {
@@ -12,6 +12,8 @@ public enum GroupColumn: String, CaseIterable, Sendable {
         case .cpu: "CPU"
         case .memory: "Memory"
         case .disk: "Disk"
+        case .network: "Network"
+        case .gpu: "GPU"
         case .preventsSleep: ProcessColumn.preventsSleep.title
         }
     }
@@ -23,13 +25,20 @@ public enum GroupColumn: String, CaseIterable, Sendable {
     public var sortsLargestFirst: Bool { self != .name }
 
     /// Shown only once chosen in the header's menu.
-    public var startsHidden: Bool { self == .preventsSleep }
+    public var startsHidden: Bool { !details.isEmpty }
 
     /// What the sampler has to read for it, beyond what every list shows.
-    public var details: ProcessDetails { self == .preventsSleep ? .sleepPrevention : [] }
+    public var details: ProcessDetails {
+        switch self {
+        case .name, .cpu, .memory, .disk: []
+        case .network: .network
+        case .gpu: .gpu
+        case .preventsSleep: .sleepPrevention
+        }
+    }
 
     /// The columns tinted by load, with the machine's total in their header (SPEC 4.0).
-    public var hasHeat: Bool { self == .cpu || self == .memory || self == .disk }
+    public var hasHeat: Bool { self != .name && self != .preventsSleep }
 }
 
 /// A column and a direction.
@@ -57,18 +66,24 @@ public struct GroupValues: Sendable, Equatable {
     public var processCount: Int
     /// Whether it, or any process of the group, keeps the Mac or its display awake; nil when that was not read.
     public var preventsSleep: Bool?
-    /// False when macOS gives none of these numbers without the admin helper: the row shows "—".
+    /// Bytes sent and received per second.
+    public var network: OptionalLoad
+    /// Percent of the GPU's time.
+    public var gpu: OptionalLoad
+    /// False when macOS gives no CPU, memory and disk without the admin helper: the row shows "—".
     public var available: Bool
 
     public init(
         cpuPercent: Double?, footprintBytes: UInt64?, diskBytesPerSecond: Double?, processCount: Int,
-        preventsSleep: Bool? = nil, available: Bool
+        preventsSleep: Bool? = nil, network: OptionalLoad = .notRead, gpu: OptionalLoad = .notRead, available: Bool
     ) {
         self.cpuPercent = cpuPercent
         self.footprintBytes = footprintBytes
         self.diskBytesPerSecond = diskBytesPerSecond
         self.processCount = processCount
         self.preventsSleep = preventsSleep
+        self.network = network
+        self.gpu = gpu
         self.available = available
     }
 
@@ -78,7 +93,8 @@ public struct GroupValues: Sendable, Equatable {
         self.init(
             cpuPercent: p.usage == nil ? nil : rates?.cpuPercent, footprintBytes: p.usage?.footprintBytes,
             diskBytesPerSecond: rates.map { $0.diskReadBytesPerSecond + $0.diskWriteBytesPerSecond },
-            processCount: 1, preventsSleep: p.preventsSleep, available: p.usage != nil)
+            processCount: 1, preventsSleep: p.preventsSleep, network: p.network, gpu: p.gpu,
+            available: p.usage != nil)
     }
 
     /// The sort key of a numeric column. Missing numbers are -1, below every real one.
@@ -88,6 +104,8 @@ public struct GroupValues: Sendable, Equatable {
         case .cpu: available ? cpuPercent ?? 0 : -1
         case .memory: footprintBytes.map(Double.init) ?? -1
         case .disk: available ? diskBytesPerSecond ?? 0 : -1
+        case .network: network.number
+        case .gpu: gpu.number
         case .preventsSleep: preventsSleep == true ? 1 : 0
         }
     }
@@ -251,8 +269,13 @@ public struct GroupListing: Sendable {
         for group in groups {
             // Nil when it was not read.
             var awake: Bool?
+            var network = OptionalLoad.notRead
+            var gpu = OptionalLoad.notRead
             for pid in group.members {
-                if let one = byPID[pid]?.preventsSleep { awake = one || awake == true }
+                guard let p = byPID[pid] else { continue }
+                if let one = p.preventsSleep { awake = one || awake == true }
+                network = network + p.network
+                gpu = gpu + p.gpu
             }
             if let id = group.coalitionID, let totals = snapshot.coalitions[id], owner[id] == .some(group.leader) {
                 var cpu = totals.rates?.cpuPercent
@@ -268,7 +291,8 @@ public struct GroupListing: Sendable {
                 }
                 values[group.leader] = GroupValues(
                     cpuPercent: cpu, footprintBytes: memory, diskBytesPerSecond: disk,
-                    processCount: group.members.count, preventsSleep: awake, available: true)
+                    processCount: group.members.count, preventsSleep: awake, network: network, gpu: gpu, available: true
+                )
                 continue
             }
             var cpu: Double?
@@ -284,7 +308,7 @@ public struct GroupListing: Sendable {
             }
             values[group.leader] = GroupValues(
                 cpuPercent: cpu, footprintBytes: memory, diskBytesPerSecond: disk, processCount: group.members.count,
-                preventsSleep: awake, available: memory != nil)
+                preventsSleep: awake, network: network, gpu: gpu, available: memory != nil)
         }
         return values
     }
@@ -344,13 +368,15 @@ public final class GroupStability {
         byGroup = byGroup.filter { open.contains($0.key) }
     }
 
-    /// 10 % of the value, and at least half a point of CPU as shown, 1 MB or 4 KB/s.
+    /// 10 % of the value, and at least half a point of CPU as shown, 1 MB, 4 KB/s or 0.1 Mbps.
     static func step(_ column: GroupColumn, at value: Double, cores: Double = 1) -> Double {
         let floor: Double =
             switch column {
             case .cpu: 0.5 * cores
             case .memory: 1_000_000
             case .disk: 4_000
+            case .network: 12_500
+            case .gpu: 0.5
             case .name, .preventsSleep: 0
             }
         return StableOrder<pid_t>.step(floor: floor, at: value)
@@ -371,6 +397,8 @@ public enum Heat {
     /// Below this much disk traffic in all, a process's share counts against this instead of the total: a share of almost nothing would
     /// tint an idle Mac's busiest process as if the disk were busy.
     public static let diskFloorBytesPerSecond = 10_000_000.0
+    /// Likewise for network traffic: 10 Mbps.
+    public static let networkFloorBytesPerSecond = 1_250_000.0
 }
 
 /// The Processes page's text and shares, in Windows' units: CPU as a share of the whole machine (SPEC 4.1).
@@ -380,18 +408,30 @@ public struct GroupFormat: Sendable {
     public var totalMemoryBytes: UInt64?
     /// All disk traffic, read plus write, from the system's totals.
     public var totalDiskBytesPerSecond: Double?
+    /// All traffic of the physical networks, sent plus received.
+    public var totalNetworkBytesPerSecond: Double?
     /// Memory and Disk as percentages of the machine's total, instead of values (right-click → Resource Values).
     public var memoryAsPercent = false
     public var diskAsPercent = false
 
-    public init(cores: Int, totalMemoryBytes: UInt64?, totalDiskBytesPerSecond: Double?) {
+    public init(
+        cores: Int, totalMemoryBytes: UInt64?, totalDiskBytesPerSecond: Double?,
+        totalNetworkBytesPerSecond: Double? = nil
+    ) {
         self.cores = max(1, cores)
         self.totalMemoryBytes = totalMemoryBytes
         self.totalDiskBytesPerSecond = totalDiskBytesPerSecond
+        self.totalNetworkBytesPerSecond = totalNetworkBytesPerSecond
     }
 
     /// The share of the machine's total, 0–1, behind the cell's tint; nil for columns without a heat map.
     public func share(_ column: GroupColumn, of v: GroupValues) -> Double? {
+        switch column {
+        case .network:
+            return v.network.value.map { $0 / max(totalNetworkBytesPerSecond ?? 0, Heat.networkFloorBytesPerSecond) }
+        case .gpu: return v.gpu.value.map { $0 / 100 }
+        default: break
+        }
         guard v.available else { return nil }
         switch column {
         case .cpu: return v.cpuPercent.map { $0 / (100 * Double(cores)) }
@@ -401,17 +441,22 @@ public struct GroupFormat: Sendable {
         case .disk:
             guard let rate = v.diskBytesPerSecond else { return nil }
             return rate / max(totalDiskBytesPerSecond ?? 0, Heat.diskFloorBytesPerSecond)
-        case .name, .preventsSleep: return nil
+        case .name, .network, .gpu, .preventsSleep: return nil
         }
     }
 
     /// The cell text. "—" for numbers macOS gives only to the admin helper; blank before the first interval.
     public func text(_ column: GroupColumn, of v: GroupValues) -> String {
-        // Known for processes of every user.
-        if column == .preventsSleep { return ProcessFormat.preventsSleep(v.preventsSleep) }
+        // Each known for other processes than the rest.
+        switch column {
+        case .preventsSleep: return ProcessFormat.preventsSleep(v.preventsSleep)
+        case .network: return ProcessFormat.load(v.network, ProcessFormat.networkRate)
+        case .gpu: return ProcessFormat.load(v.gpu) { Self.percent(min(100, $0)) }
+        default: break
+        }
         guard v.available else { return ProcessFormat.unavailable }
         switch column {
-        case .name, .preventsSleep: return ""
+        case .name, .network, .gpu, .preventsSleep: return ""
         case .cpu: return v.cpuPercent.map { Self.percent($0 / Double(cores)) } ?? ""
         case .memory:
             guard let bytes = v.footprintBytes else { return "" }
@@ -442,14 +487,22 @@ public struct GroupFormat: Sendable {
         String(format: "%.1f MB/s", bytesPerSecond / 1e6)
     }
 
-    /// The machine's total above a column's name (SPEC 4.0): CPU busy %, memory used %, disk MB/s.
-    public static func headerTotal(_ column: GroupColumn, system: SystemSample, rates: SystemRates?) -> String? {
+    /// The machine's total above a column's name (SPEC 4.0): CPU busy %, memory used %, disk MB/s,
+    /// network Mbps, GPU busy %.
+    public static func headerTotal(
+        _ column: GroupColumn, system: SystemSample, rates: SystemRates?, gpuPercent: Double? = nil
+    ) -> String? {
         switch column {
         case .cpu: return rates?.totalCPUPercent.map { String(format: "%.0f%%", $0) }
         case .memory:
             guard let m = system.memory, m.totalBytes > 0 else { return nil }
             return String(format: "%.0f%%", Double(m.usedBytes) / Double(m.totalBytes) * 100)
         case .disk: return rates.map { megabytes($0.diskReadBytesPerSecond + $0.diskWriteBytesPerSecond) }
+        case .network:
+            return rates.map {
+                ProcessFormat.networkRate($0.networkReceivedBytesPerSecond + $0.networkSentBytesPerSecond)
+            }
+        case .gpu: return gpuPercent.map { String(format: "%.0f%%", $0) }
         case .name, .preventsSleep: return nil
         }
     }

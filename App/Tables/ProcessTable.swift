@@ -74,6 +74,8 @@ extension ProcessColumn: TaskColumn {
         case .threads: 60
         case .diskRead, .diskWrite: 90
         case .status: 100
+        case .network: 90
+        case .gpu: 60
         case .cpuTime: 80
         case .commandLine: 320
         case .kind: 95
@@ -153,6 +155,7 @@ final class ProcessTableCoordinator: TaskOutlineCoordinator<pid_t, ProcessColumn
                 guard !redrawAll, let now = byPID[pid], let then = previous[pid] else { return true }
                 return then.usage != now.usage || then.rates != now.rates || then.name != now.name
                     || then.state != now.state || then.preventsSleep != now.preventsSleep
+                    || then.gpu != now.gpu || then.network != now.network
                     || then.commandLine != now.commandLine || then.isTranslated != now.isTranslated
             })
     }

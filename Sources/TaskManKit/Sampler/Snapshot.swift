@@ -32,6 +32,8 @@ public struct Snapshot: Sendable {
     public let system: SystemSample
     /// Nil for the first snapshot.
     public let systemRates: SystemRates?
+    /// Percent of the GPU's time that all processes used together; nil when it was not read.
+    public let gpuPercent: Double?
 
     /// Builds a snapshot, computing rates against `previous`.
     init(
@@ -59,8 +61,11 @@ public struct Snapshot: Sendable {
                     cpu: (now.cpuTimeNanos, then.cpuTimeNanos), read: (now.diskBytesRead, then.diskBytesRead),
                     written: (now.diskBytesWritten, then.diskBytesWritten), intervalNanos: interval)
             }
+            Self.addOptionalLoads(to: &processes, previous: previous.processes, intervalNanos: interval)
         }
         self.processes = processes
+        let gpu = processes.lazy.compactMap(\.gpu.value)
+        self.gpuPercent = gpu.isEmpty ? nil : min(100, gpu.reduce(0, +))
 
         var counts: [UInt64: Int] = [:]
         for p in processes { if let id = p.coalitionID { counts[id, default: 0] += 1 } }
@@ -83,6 +88,28 @@ public struct Snapshot: Sendable {
     public func singleProcessCoalitionTotals(of process: ProcessSample) -> CoalitionTotals? {
         guard let id = process.coalitionID, let totals = coalitions[id], totals.processCount == 1 else { return nil }
         return totals
+    }
+
+    /// GPU and network, for the processes both snapshots read them of.
+    private static func addOptionalLoads(
+        to processes: inout [ProcessSample], previous: [ProcessSample], intervalNanos: UInt64
+    ) {
+        guard processes.contains(where: { $0.gpuNanos != nil || $0.networkBytes != nil }) else { return }
+        var before: [pid_t: ProcessSample] = [:]
+        before.reserveCapacity(previous.count)
+        for p in previous where p.gpuNanos != nil || p.networkBytes != nil { before[p.pid] = p }
+        for i in processes.indices {
+            let now = processes[i]
+            guard let then = before[now.pid], then.usage?.startTime == now.usage?.startTime else { continue }
+            // Lower than before: another process, given the same pid.
+            if let a = then.gpuNanos, let b = now.gpuNanos, b >= a {
+                // A long piece of work is counted when it ends, and may have begun before this interval.
+                processes[i].gpu = .value(min(100, Double(b - a) / Double(intervalNanos) * 100))
+            }
+            if let a = then.networkBytes, let b = now.networkBytes, b >= a {
+                processes[i].network = .value(Double(b - a) / (Double(intervalNanos) / 1e9))
+            }
+        }
     }
 
     /// Nil if a counter went backwards, which only happens if the reading is not of the same thing.

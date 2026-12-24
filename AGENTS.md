@@ -83,6 +83,7 @@ Name branches `ticket-<n>-<short-name>` (for example `ticket-1-scaffold`) and ad
   - The inspector (SPEC 4.10) is a split view item made when first shown (P6). It reads its process through `Sampler.inspect`,
     not through the columns' needs.
 - **Other users' processes (decision D1):** they get identity (name, PID, user, path, coalition) but no per-process numbers. The Details page shows "—" (SPEC 4.2).
+  GPU is the exception (SPEC 4.9): macOS gives it for every process.
   Coalition totals appear only on Processes-page rows where SPEC 4.1 allows them. Each tick, check that a single-process row's coalition still has exactly that one process.
 
 ## macOS traps
@@ -151,12 +152,11 @@ file.
 
 | # | Ticket | Area | Done when |
 |---|---|---|---|
-| 16 | GPU and Network columns | `Processes/` + UI | SPEC 4.9, after a spike on reading them without privileges; P5 and P3 measured with each column shown |
 | 11 | Updates | new `App/Updates/` | SPEC 4.8 |
 | 14 | README + comparison table | docs | SPEC sections 7 and 8 |
 | 13 | The appcast (the zip, workflow and cask are done) | `scripts/release.sh` | SPEC 4.8, 8 |
 
-Tickets 1–10, 12, 15 and 17 are done: `gh pr list --state merged` has the details.
+Tickets 1–10, 12 and 15–18 are done: `gh pr list --state merged` has the details.
 
 - For the Performance page, the maintainer also approved (2026-12-22, no version set): a GPU graph (SPEC §9), memory type and composition bar, load by core type, the top apps for a resource, reading a past value by pointing at the graph, and a notice when the Mac slows down against heat.
 - TaskMan stays ad-hoc signed: no Developer ID for now (the maintainer's decision, 2026-12-21).

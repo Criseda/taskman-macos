@@ -135,8 +135,9 @@ Laid out as in Windows: a list of CPU, Memory, each disk and each connected netw
 ### 4.9 GPU and Network columns
 Added by the maintainer, 2026-12-20, as in Windows' Task Manager, where both can be added from the header's menu.
 - GPU and Network columns on the Processes and Details pages, hidden until chosen in the header's menu; the sampler reads their data only while one is shown. A group row shows the sum of its members. (M)
-- GPU: each process's share of the GPU's time over the last interval, from data macOS gives without privileges. (T)
-- Network: each process's sent plus received bytes per second, in Mbps as Windows writes it. (T)
+- GPU: each process's share of the GPU's time over the last interval, from data macOS gives without privileges. It is shown for processes of every user, an exception to decision D1 (the maintainer's decision, 2026-12-24): WindowServer, which draws the screen, is often the largest. (T)
+- Network: each process's sent plus received bytes per second, in Mbps as Windows writes it, for the user's own processes; "—" for those of other users. Traffic between programs on the same Mac is left out, as on the Performance page. (T)
+- On the Processes page both have the heat map's tint and the machine's total in their header (§4.0): the GPU time of all processes, and the traffic of all physical networks, other users' included. (T for the shares, M for the look)
 - The ticket starts with a spike: if either cannot be read for the user's own processes without privileges and within the private-API rules in AGENTS.md, it reports the numbers and stops for the maintainer's decision. P5 and P3 are measured with each column shown.
 
 ### 4.10 Inspector

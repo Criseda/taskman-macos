@@ -5,7 +5,7 @@ import Foundation
 /// The Details page's columns (SPEC 4.2).
 public enum ProcessColumn: String, CaseIterable, Sendable {
     case name, pid, status, user, cpu, memory, threads, diskRead, diskWrite
-    case cpuTime, commandLine, kind, publisher, preventsSleep
+    case network, gpu, cpuTime, commandLine, kind, publisher, preventsSleep
 
     public var title: String {
         switch self {
@@ -18,6 +18,8 @@ public enum ProcessColumn: String, CaseIterable, Sendable {
         case .threads: "Threads"
         case .diskRead: "Disk read"
         case .diskWrite: "Disk write"
+        case .network: "Network"
+        case .gpu: "GPU %"
         case .cpuTime: "CPU time"
         case .commandLine: "Command line"
         case .kind: "Kind"
@@ -29,7 +31,7 @@ public enum ProcessColumn: String, CaseIterable, Sendable {
     /// Numbers are right-aligned.
     public var isNumeric: Bool {
         switch self {
-        case .pid, .cpu, .memory, .threads, .diskRead, .diskWrite, .cpuTime: true
+        case .pid, .cpu, .memory, .threads, .diskRead, .diskWrite, .network, .gpu, .cpuTime: true
         case .name, .status, .user, .commandLine, .kind, .publisher, .preventsSleep: false
         }
     }
@@ -39,7 +41,7 @@ public enum ProcessColumn: String, CaseIterable, Sendable {
 
     /// Shown only once chosen in the header's menu. The others fit the default window without scrolling sideways.
     public var startsHidden: Bool {
-        [.user, .threads, .cpuTime, .commandLine, .kind, .publisher, .preventsSleep].contains(self)
+        [.user, .threads, .network, .gpu, .cpuTime, .commandLine, .kind, .publisher, .preventsSleep].contains(self)
     }
 
     /// What the sampler has to read for it, beyond what every list shows.
@@ -50,13 +52,15 @@ public enum ProcessColumn: String, CaseIterable, Sendable {
         case .commandLine: .commandLine
         case .kind: .translation
         case .preventsSleep: .sleepPrevention
+        case .network: .network
+        case .gpu: .gpu
         case .name, .pid, .user, .cpu, .memory, .diskRead, .diskWrite, .cpuTime, .publisher: []
         }
     }
 
     /// Columns macOS gives only for the current user's processes: "—" for other users' (SPEC 4.2, decision D1).
     public var needsOwnProcess: Bool {
-        [.cpu, .memory, .threads, .diskRead, .diskWrite, .cpuTime, .commandLine].contains(self)
+        [.cpu, .memory, .threads, .diskRead, .diskWrite, .network, .cpuTime, .commandLine].contains(self)
     }
 }
 
@@ -179,7 +183,8 @@ public struct ProcessListing: Sendable, Equatable {
         case .kind: return keyed { ProcessFormat.kind($0.isTranslated) }
         case .publisher: return keyed { publisher($0).lowercased() }
         case .preventsSleep: return keyed { $0.preventsSleep == true ? 1 : 0 }
-        case .cpu, .memory, .threads, .diskRead, .diskWrite, .cpuTime: return keyed(Self.number(sort.column)!)
+        case .cpu, .memory, .threads, .diskRead, .diskWrite, .network, .gpu, .cpuTime:
+            return keyed(Self.number(sort.column)!)
         }
     }
 
@@ -192,6 +197,8 @@ public struct ProcessListing: Sendable, Equatable {
         case .threads: { $0.usage?.threadCount.map(Double.init) ?? -1 }
         case .diskRead: { $0.usage == nil ? -1 : $0.rates?.diskReadBytesPerSecond ?? 0 }
         case .diskWrite: { $0.usage == nil ? -1 : $0.rates?.diskWriteBytesPerSecond ?? 0 }
+        case .network: { $0.network.number }
+        case .gpu: { $0.gpu.number }
         case .cpuTime: { $0.usage.map { Double($0.cpuTimeNanos) } ?? -1 }
         }
     }
@@ -213,7 +220,7 @@ public final class SortStability {
     }
 
     /// How far a number may move before its row does: 10 % of it, and at least a floor per column (half a point
-    /// of CPU as shown, 1 MB, one thread, 4 KB/s). CPU is shown as a share of the machine but sorted per core,
+    /// of CPU as shown, 1 MB, one thread, 4 KB/s, 0.1 Mbps). CPU is shown as a share of the machine but sorted per core,
     /// so its floor is 0.5 × `cores` per-core points: a smaller step moved rows for changes the shown number,
     /// with its one decimal, did not show.
     static func step(_ column: ProcessColumn, at value: Double, cores: Double = 1) -> Double {
@@ -223,6 +230,8 @@ public final class SortStability {
             case .memory: 1_000_000
             case .threads: 1
             case .diskRead, .diskWrite: 4_000
+            case .network: 12_500
+            case .gpu: 0.5
             case .cpuTime: 1e9
             case .name, .pid, .status, .user, .commandLine, .kind, .publisher, .preventsSleep: 0
             }
@@ -305,12 +314,23 @@ public enum ProcessFormat {
         case .threads: return p.usage!.threadCount.map(String.init) ?? ""
         case .diskRead: return p.rates.map { rate($0.diskReadBytesPerSecond) } ?? ""
         case .diskWrite: return p.rates.map { rate($0.diskWriteBytesPerSecond) } ?? ""
+        case .network: return load(p.network, networkRate)
+        case .gpu: return load(p.gpu) { String(format: "%.1f", $0) }
         case .cpuTime: return cpuTime(p.usage!.cpuTimeNanos)
         case .commandLine: return line(p.commandLine ?? "")
         case .kind: return kind(p.isTranslated)
         case .publisher: return publisher(p)
         case .preventsSleep: return preventsSleep(p.preventsSleep)
         }
+    }
+
+    static func load(_ load: OptionalLoad, _ text: (Double) -> String) -> String {
+        load == .unavailable ? unavailable : load.value.map(text) ?? ""
+    }
+
+    /// In megabits, as Windows writes a process's: "0.1 Mbps".
+    static func networkRate(_ bytesPerSecond: Double) -> String {
+        String(format: "%.1f Mbps", bytesPerSecond * 8 / 1e6)
     }
 
     /// Blank until it is read.
