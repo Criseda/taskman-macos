@@ -4,7 +4,7 @@ import Foundation
 
 /// The Processes page's columns (SPEC 4.1). A group's process count is in its name, as in Windows.
 public enum GroupColumn: String, CaseIterable, Sendable {
-    case name, cpu, memory, disk
+    case name, cpu, memory, disk, preventsSleep
 
     public var title: String {
         switch self {
@@ -12,11 +12,21 @@ public enum GroupColumn: String, CaseIterable, Sendable {
         case .cpu: "CPU"
         case .memory: "Memory"
         case .disk: "Disk"
+        case .preventsSleep: ProcessColumn.preventsSleep.title
         }
     }
 
-    /// Numbers are right-aligned and sort largest first by default.
+    /// Numbers are right-aligned, and Preventing sleep, which would touch the numbers beside it.
     public var isNumeric: Bool { self != .name }
+
+    /// The first click on its header sorts largest first, and Yes before no.
+    public var sortsLargestFirst: Bool { self != .name }
+
+    /// Shown only once chosen in the header's menu.
+    public var startsHidden: Bool { self == .preventsSleep }
+
+    /// What the sampler has to read for it, beyond what every list shows.
+    public var details: ProcessDetails { self == .preventsSleep ? .sleepPrevention : [] }
 
     /// The columns tinted by load, with the machine's total in their header (SPEC 4.0).
     public var hasHeat: Bool { self == .cpu || self == .memory || self == .disk }
@@ -45,16 +55,20 @@ public struct GroupValues: Sendable, Equatable {
     /// Read plus write.
     public var diskBytesPerSecond: Double?
     public var processCount: Int
+    /// Whether it, or any process of the group, keeps the Mac or its display awake; nil when that was not read.
+    public var preventsSleep: Bool?
     /// False when macOS gives none of these numbers without the admin helper: the row shows "—".
     public var available: Bool
 
     public init(
-        cpuPercent: Double?, footprintBytes: UInt64?, diskBytesPerSecond: Double?, processCount: Int, available: Bool
+        cpuPercent: Double?, footprintBytes: UInt64?, diskBytesPerSecond: Double?, processCount: Int,
+        preventsSleep: Bool? = nil, available: Bool
     ) {
         self.cpuPercent = cpuPercent
         self.footprintBytes = footprintBytes
         self.diskBytesPerSecond = diskBytesPerSecond
         self.processCount = processCount
+        self.preventsSleep = preventsSleep
         self.available = available
     }
 
@@ -64,7 +78,7 @@ public struct GroupValues: Sendable, Equatable {
         self.init(
             cpuPercent: p.usage == nil ? nil : rates?.cpuPercent, footprintBytes: p.usage?.footprintBytes,
             diskBytesPerSecond: rates.map { $0.diskReadBytesPerSecond + $0.diskWriteBytesPerSecond },
-            processCount: 1, available: p.usage != nil)
+            processCount: 1, preventsSleep: p.preventsSleep, available: p.usage != nil)
     }
 
     /// The sort key of a numeric column. Missing numbers are -1, below every real one.
@@ -74,6 +88,7 @@ public struct GroupValues: Sendable, Equatable {
         case .cpu: available ? cpuPercent ?? 0 : -1
         case .memory: footprintBytes.map(Double.init) ?? -1
         case .disk: available ? diskBytesPerSecond ?? 0 : -1
+        case .preventsSleep: preventsSleep == true ? 1 : 0
         }
     }
 }
@@ -234,6 +249,11 @@ public struct GroupListing: Sendable {
         var values: [pid_t: GroupValues] = [:]
         values.reserveCapacity(groups.count)
         for group in groups {
+            // Nil when it was not read.
+            var awake: Bool?
+            for pid in group.members {
+                if let one = byPID[pid]?.preventsSleep { awake = one || awake == true }
+            }
             if let id = group.coalitionID, let totals = snapshot.coalitions[id], owner[id] == .some(group.leader) {
                 var cpu = totals.rates?.cpuPercent
                 var memory = totals.usage.footprintBytes
@@ -248,7 +268,7 @@ public struct GroupListing: Sendable {
                 }
                 values[group.leader] = GroupValues(
                     cpuPercent: cpu, footprintBytes: memory, diskBytesPerSecond: disk,
-                    processCount: group.members.count, available: true)
+                    processCount: group.members.count, preventsSleep: awake, available: true)
                 continue
             }
             var cpu: Double?
@@ -264,7 +284,7 @@ public struct GroupListing: Sendable {
             }
             values[group.leader] = GroupValues(
                 cpuPercent: cpu, footprintBytes: memory, diskBytesPerSecond: disk, processCount: group.members.count,
-                available: memory != nil)
+                preventsSleep: awake, available: memory != nil)
         }
         return values
     }
@@ -331,7 +351,7 @@ public final class GroupStability {
             case .cpu: 0.5 * cores
             case .memory: 1_000_000
             case .disk: 4_000
-            case .name: 0
+            case .name, .preventsSleep: 0
             }
         return StableOrder<pid_t>.step(floor: floor, at: value)
     }
@@ -381,15 +401,17 @@ public struct GroupFormat: Sendable {
         case .disk:
             guard let rate = v.diskBytesPerSecond else { return nil }
             return rate / max(totalDiskBytesPerSecond ?? 0, Heat.diskFloorBytesPerSecond)
-        case .name: return nil
+        case .name, .preventsSleep: return nil
         }
     }
 
     /// The cell text. "—" for numbers macOS gives only to the admin helper; blank before the first interval.
     public func text(_ column: GroupColumn, of v: GroupValues) -> String {
+        // Known for processes of every user.
+        if column == .preventsSleep { return ProcessFormat.preventsSleep(v.preventsSleep) }
         guard v.available else { return ProcessFormat.unavailable }
         switch column {
-        case .name: return ""
+        case .name, .preventsSleep: return ""
         case .cpu: return v.cpuPercent.map { Self.percent($0 / Double(cores)) } ?? ""
         case .memory:
             guard let bytes = v.footprintBytes else { return "" }
@@ -428,7 +450,7 @@ public struct GroupFormat: Sendable {
             guard let m = system.memory, m.totalBytes > 0 else { return nil }
             return String(format: "%.0f%%", Double(m.usedBytes) / Double(m.totalBytes) * 100)
         case .disk: return rates.map { megabytes($0.diskReadBytesPerSecond + $0.diskWriteBytesPerSecond) }
-        case .name: return nil
+        case .name, .preventsSleep: return nil
         }
     }
 }

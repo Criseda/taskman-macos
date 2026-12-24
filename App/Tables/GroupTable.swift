@@ -17,6 +17,8 @@ struct GroupTable: NSViewRepresentable {
     let keepFrom: UInt64?
     let endTasks: EndTasks
     let goToDetails: (pid_t) -> Void
+    /// Called with what the shown columns need the sampler to read.
+    let columnsShown: (ProcessDetails) -> Void
 
     func makeCoordinator() -> GroupTableCoordinator { GroupTableCoordinator() }
 
@@ -24,7 +26,9 @@ struct GroupTable: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSScrollView {
         let coordinator = context.coordinator
-        let scroll = coordinator.makeTable(autosaveName: "groups", minColumnWidth: 50, endTasks: endTasks) { table in
+        let scroll = coordinator.makeTable(
+            autosaveName: "groups", minColumnWidth: 50, endTasks: endTasks, columnsShown: columnsShown
+        ) { table in
             table.layout = .sections
             // Tinted cells meet with a hairline between columns, as in Windows; no stripes under the tint.
             table.intercellSpacing = NSSize(width: 1, height: 0)
@@ -47,7 +51,7 @@ extension GroupColumn: TaskColumn {
     /// The widest total the header can show (`GroupFormat.headerTotal`): the column is never narrower.
     fileprivate var widestTotal: String? {
         switch self {
-        case .name: nil
+        case .name, .preventsSleep: nil
         case .cpu, .memory: "100%"
         case .disk: "8888.8 MB/s"
         }
@@ -58,6 +62,7 @@ extension GroupColumn: TaskColumn {
         case .name: 300
         case .cpu, .memory: 90
         case .disk: 100
+        case .preventsSleep: 130
         }
     }
 }

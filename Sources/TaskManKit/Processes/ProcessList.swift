@@ -4,26 +4,60 @@ import Foundation
 
 /// The Details page's columns (SPEC 4.2).
 public enum ProcessColumn: String, CaseIterable, Sendable {
-    case name, pid, user, cpu, memory, threads, diskRead, diskWrite
+    case name, pid, status, user, cpu, memory, threads, diskRead, diskWrite
+    case cpuTime, commandLine, kind, publisher, preventsSleep
 
     public var title: String {
         switch self {
         case .name: "Name"
         case .pid: "PID"
+        case .status: "Status"
         case .user: "User"
         case .cpu: "CPU %"
         case .memory: "Memory"
         case .threads: "Threads"
         case .diskRead: "Disk read/s"
         case .diskWrite: "Disk write/s"
+        case .cpuTime: "CPU time"
+        case .commandLine: "Command line"
+        case .kind: "Kind"
+        case .publisher: "Publisher"
+        case .preventsSleep: "Preventing sleep"
         }
     }
 
-    /// Numbers are right-aligned and sort largest first by default.
-    public var isNumeric: Bool { self != .name && self != .user }
+    /// Numbers are right-aligned.
+    public var isNumeric: Bool {
+        switch self {
+        case .pid, .cpu, .memory, .threads, .diskRead, .diskWrite, .cpuTime: true
+        case .name, .status, .user, .commandLine, .kind, .publisher, .preventsSleep: false
+        }
+    }
+
+    /// The first click on its header sorts largest first, and Yes before no.
+    public var sortsLargestFirst: Bool { isNumeric || self == .preventsSleep }
+
+    /// Shown only once chosen in the header's menu.
+    public var startsHidden: Bool {
+        [.cpuTime, .commandLine, .kind, .publisher, .preventsSleep].contains(self)
+    }
+
+    /// What the sampler has to read for it, beyond what every list shows.
+    public var details: ProcessDetails {
+        switch self {
+        case .threads: .threadCounts
+        case .status: .state
+        case .commandLine: .commandLine
+        case .kind: .translation
+        case .preventsSleep: .sleepPrevention
+        case .name, .pid, .user, .cpu, .memory, .diskRead, .diskWrite, .cpuTime, .publisher: []
+        }
+    }
 
     /// Columns macOS gives only for the current user's processes: "—" for other users' (SPEC 4.2, decision D1).
-    public var needsOwnProcess: Bool { [.cpu, .memory, .threads, .diskRead, .diskWrite].contains(self) }
+    public var needsOwnProcess: Bool {
+        [.cpu, .memory, .threads, .diskRead, .diskWrite, .cpuTime, .commandLine].contains(self)
+    }
 }
 
 /// A column and a direction.
@@ -60,6 +94,7 @@ public struct ProcessListing: Sendable, Equatable {
     public init(
         processes: [ProcessSample], mode: ProcessListMode, sort: ProcessSort, query: String = "",
         userName: (uid_t) -> String = UserNames.shared.name,
+        publisher: (ProcessSample) -> String = { _ in "" },
         bundleID: (ProcessSample) -> String? = { _ in nil },
         stability: SortStability? = nil
     ) {
@@ -87,7 +122,7 @@ public struct ProcessListing: Sendable, Equatable {
         // One sort for both modes: appending children in this order keeps every sibling list sorted.
         let ordered = Self.sorted(
             shown.map { set in processes.filter { set.contains($0.pid) } } ?? processes, by: sort, userName: userName,
-            stability: stability)
+            publisher: publisher, stability: stability)
         switch mode {
         case .flat:
             roots = ordered
@@ -117,7 +152,7 @@ public struct ProcessListing: Sendable, Equatable {
     /// lowest, and ties fall back to the pid, so rows with equal values keep their places from tick to tick.
     static func sorted(
         _ processes: [ProcessSample], by sort: ProcessSort, userName: (uid_t) -> String,
-        stability: SortStability? = nil
+        publisher: (ProcessSample) -> String = { _ in "" }, stability: SortStability? = nil
     ) -> [pid_t] {
         if let stability, let key = Self.number(sort.column) {
             return stability.sorted(processes, by: sort, key: key)
@@ -139,19 +174,25 @@ public struct ProcessListing: Sendable, Equatable {
                 names[p.uid] = name
                 return name
             }
-        case .cpu, .memory, .threads, .diskRead, .diskWrite: return keyed(Self.number(sort.column)!)
+        case .status: return keyed { ProcessFormat.state($0.state) }
+        case .commandLine: return keyed { $0.commandLine?.lowercased() ?? "" }
+        case .kind: return keyed { ProcessFormat.kind($0.isTranslated) }
+        case .publisher: return keyed { publisher($0).lowercased() }
+        case .preventsSleep: return keyed { $0.preventsSleep == true ? 1 : 0 }
+        case .cpu, .memory, .threads, .diskRead, .diskWrite, .cpuTime: return keyed(Self.number(sort.column)!)
         }
     }
 
     /// The sort key of a numeric column. Missing numbers (other users' processes) are -1, below every real one.
     static func number(_ column: ProcessColumn) -> ((ProcessSample) -> Double)? {
         switch column {
-        case .name, .pid, .user: nil
+        case .name, .pid, .status, .user, .commandLine, .kind, .publisher, .preventsSleep: nil
         case .cpu: { $0.usage == nil ? -1 : $0.rates?.cpuPercent ?? 0 }
         case .memory: { $0.usage.map { Double($0.footprintBytes) } ?? -1 }
         case .threads: { $0.usage?.threadCount.map(Double.init) ?? -1 }
         case .diskRead: { $0.usage == nil ? -1 : $0.rates?.diskReadBytesPerSecond ?? 0 }
         case .diskWrite: { $0.usage == nil ? -1 : $0.rates?.diskWriteBytesPerSecond ?? 0 }
+        case .cpuTime: { $0.usage.map { Double($0.cpuTimeNanos) } ?? -1 }
         }
     }
 }
@@ -182,7 +223,8 @@ public final class SortStability {
             case .memory: 1_000_000
             case .threads: 1
             case .diskRead, .diskWrite: 4_000
-            case .name, .pid, .user: 0
+            case .cpuTime: 1e9
+            case .name, .pid, .status, .user, .commandLine, .kind, .publisher, .preventsSleep: 0
             }
         return StableOrder<pid_t>.step(floor: floor, at: value)
     }
@@ -249,19 +291,55 @@ public enum ProcessFormat {
     /// The cell text. CPU % and disk rates are blank on a process's first snapshot, before there is an interval.
     /// CPU % is a share of the whole machine, as in Windows (SPEC 4.2): the per-core figure over `cores`.
     public static func text(
-        _ column: ProcessColumn, of p: ProcessSample, userName: (uid_t) -> String, cores: Int
+        _ column: ProcessColumn, of p: ProcessSample, userName: (uid_t) -> String,
+        publisher: (ProcessSample) -> String = { _ in "" }, cores: Int
     ) -> String {
         if column.needsOwnProcess && p.usage == nil { return unavailable }
         switch column {
         case .name: return p.name
         case .pid: return String(p.pid)
+        case .status: return state(p.state)
         case .user: return userName(p.uid)
         case .cpu: return p.rates.map { String(format: "%.1f", $0.cpuPercent / Double(max(1, cores))) } ?? ""
         case .memory: return memory(p.usage!.footprintBytes)
         case .threads: return p.usage!.threadCount.map(String.init) ?? ""
         case .diskRead: return p.rates.map { rate($0.diskReadBytesPerSecond) } ?? ""
         case .diskWrite: return p.rates.map { rate($0.diskWriteBytesPerSecond) } ?? ""
+        case .cpuTime: return cpuTime(p.usage!.cpuTimeNanos)
+        case .commandLine: return line(p.commandLine ?? "")
+        case .kind: return kind(p.isTranslated)
+        case .publisher: return publisher(p)
+        case .preventsSleep: return preventsSleep(p.preventsSleep)
         }
+    }
+
+    /// Blank until it is read.
+    static func state(_ state: ProcessState?) -> String {
+        switch state {
+        case .running: "Running"
+        case .suspended: "Suspended"
+        case .notResponding: "Not responding"
+        case nil: ""
+        }
+    }
+
+    static func kind(_ isTranslated: Bool?) -> String {
+        isTranslated.map { $0 ? "Intel" : "Apple silicon" } ?? ""
+    }
+
+    /// Blank for no: the few that do stand out.
+    static func preventsSleep(_ value: Bool?) -> String { value == true ? "Yes" : "" }
+
+    /// Hours, minutes and seconds, as Windows writes it: "0:01:05".
+    static func cpuTime(_ nanos: UInt64) -> String {
+        let seconds = nanos / 1_000_000_000
+        return String(format: "%llu:%02llu:%02llu", seconds / 3_600, seconds / 60 % 60, seconds % 60)
+    }
+
+    /// A command line as one line, no longer than any column is wide: some run to thousands of characters, which would
+    /// all be laid out at each drawing. The tooltip has all of it.
+    private static func line(_ text: String) -> String {
+        String(text.prefix(500).map { $0.isNewline ? " " : $0 })
     }
 
     /// Memory as Activity Monitor writes it: units of 1,024, labelled KB, MB, GB.

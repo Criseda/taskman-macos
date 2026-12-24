@@ -15,6 +15,28 @@ public struct ProcessUsage: Sendable, Equatable {
     public var startTime: UInt64
 }
 
+/// What a pass reads of each process only while a column shows it (SPEC 4.2).
+public struct ProcessDetails: OptionSet, Sendable, Hashable {
+    public let rawValue: Int
+    public init(rawValue: Int) { self.rawValue = rawValue }
+
+    /// An extra call per process.
+    public static let threadCounts = ProcessDetails(rawValue: 1 << 0)
+    public static let state = ProcessDetails(rawValue: 1 << 1)
+    public static let commandLine = ProcessDetails(rawValue: 1 << 2)
+    public static let translation = ProcessDetails(rawValue: 1 << 3)
+    public static let sleepPrevention = ProcessDetails(rawValue: 1 << 4)
+}
+
+/// Whether a process runs (the Status column).
+public enum ProcessState: Sendable, Equatable {
+    case running
+    /// Stopped by a signal, as by Ctrl+Z in a terminal.
+    case suspended
+    /// An app that has not taken a click or a key for some seconds, as macOS sees it.
+    case notResponding
+}
+
 /// One process at one instant.
 public struct ProcessSample: Sendable {
     public var pid: pid_t
@@ -33,6 +55,14 @@ public struct ProcessSample: Sendable {
     /// CPU % and disk rates since the previous snapshot. Nil when `usage` is nil, and on the first snapshot
     /// that has this process.
     public var rates: UsageRates? = nil
+    // The rest is nil when it was not asked for (`ProcessDetails`).
+    public var state: ProcessState? = nil
+    /// The program and its arguments, of the current user's processes only. They can hold passwords: never save them.
+    public var commandLine: String? = nil
+    /// Whether it is an Intel program, which Rosetta translates.
+    public var isTranslated: Bool? = nil
+    /// Whether it keeps the Mac or its display awake.
+    public var preventsSleep: Bool? = nil
 }
 
 /// Cumulative counters of a resource coalition: an app with all its helpers, including any owned by

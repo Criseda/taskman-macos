@@ -25,6 +25,8 @@ Filled in as features land (Phases 1–5).
 | §4.3 | Disk totals count physical disks: an uncached 32 MiB write shows up | T (reference machine; skipped on CI runners) | `SystemTests` "disk writes appear in the disk totals" | pass, 2026-12-18, M3 Pro, macOS 27.3 |
 | §4.3 | Network totals count physical interfaces only (no loopback, `utun`, bridges) and equal `netstat -b` | T | `SystemTests` "network counters: physical interfaces only, and the same numbers as netstat" | pass, 2026-12-18, M3 Pro, macOS 27.3 |
 | §4.2 | Other users' processes show "—" for CPU %, Memory, Threads and Disk; the tooltip text is "Needs admin helper (v1.1)" | T | `ProcessListTests` "other users' processes show — …" | pass, 2026-12-18 |
+| §4.2 | Status, CPU time, Command line, Kind, Preventing sleep: what each shows, only for whom macOS allows, read only while shown; no environment variable in a command line | T | `ProcessDetailsTests`, `ProcessSamplerTests` "what only some columns show is read only when asked for", "a stopped process is suspended until it continues …", `ProcessListTests` "columns that were not read are blank", `GroupListTests` "a group prevents sleep when any of its processes does …" | pass, 2026-12-24, M3 Pro, macOS 27.3 |
+| §4.1, §4.2 | The header menu's columns on both pages; Publisher; "Not responding" for a hung app; a command line's tooltip | M | "Details page" 1, 2, 6 and 7, "Processes page" 9 below | pass, 2026-12-24, M3 Pro, macOS 27.3, driven from inside the app, with a hung test app; "Intel" not run: that Mac has no Rosetta |
 | §4.2 | Search filters by name, PID or bundle ID as you type | T | `ProcessListTests` "search filters by name, PID or bundle ID, ignoring case", "tree mode nests by parent pid; a search keeps the matches' ancestors" | pass, 2026-12-18 |
 | §4.2 | Sorting by each column; tree rows nest by parent pid and collapse | T | `ProcessListTests` "sorting: …", "tree rows run depth first, …", "a process whose parent is gone is a root in tree mode" | pass, 2026-12-18 |
 | §4.2 | Flat list and tree toggle; the eight columns, sortable; the "—" tooltip on screen; search as you type | M | "Details page" below | pass, 2026-12-21, M3 Pro, macOS 27.3 (the maintainer) |
@@ -146,6 +148,7 @@ The window is marked non-restorable, which keeps AppKit's focus-loss snapshot ou
 6. Right-click → Resource Values → Memory → Percents: Memory shows percentages of the Mac's memory; Disk likewise. The choice is kept after a relaunch.
 7. Type "safari" in the search field: only Safari's group remains, with all its processes. Type "webkit": Safari's group, expanded to the matching processes only.
 8. Quit and relaunch, select a menu-bar app under Background processes and paste its bundle ID into the search field: the row is found within a moment and is still selected.
+9. Right-click the header: the menu shows and hides each column except Name. With Preventing sleep shown, an app that plays sound says Yes, also while its group is closed, and clicking that title puts those rows first in each section.
 
 ### Startup apps page (§4.4)
 
@@ -194,12 +197,14 @@ The window is marked non-restorable, which keeps AppKit's focus-loss snapshot ou
 
 `make run`, then:
 
-1. The table lists every process, sorted by CPU %, highest first. Columns: Name, PID, User, CPU %, Memory, Threads, Disk read/s, Disk write/s. The numbers change every second; the selected row and the scroll position stay.
+1. The table lists every process, sorted by CPU %, highest first. Columns: Name, PID, Status, User, CPU %, Memory, Threads, Disk read/s, Disk write/s. The numbers change every second; the selected row and the scroll position stay.
 2. Click each column header: the rows sort by it; click again to reverse. Quit and relaunch: the sort and the column widths and order are kept.
    Right-click the header: the menu hides and shows each column except Name, and a hidden column stays hidden after a relaunch.
-3. Rows of other users (root, `_windowserver`, …) show "—" in CPU %, Memory, Threads and both Disk columns. Hovering a "—" shows "Needs admin helper (v1.1)".
+3. Rows of other users (root, `_windowserver`, …) show "—" in CPU %, Memory, Threads, both Disk columns, CPU time and Command line. Hovering a "—" shows "Needs admin helper (v1.1)".
 4. On the Details page, ⌘F focuses the search field. Typing "safari", a PID, or a bundle ID such as "com.apple.Safari" narrows the list with each key; clearing it brings every row back. The first search after a launch does not hold up typing; matches by bundle ID may follow a moment later.
 5. View → Show Processes as Tree (⌥⌘T): processes nest under their parents (`launchd` near the top), each parent with a disclosure triangle that collapses and expands it, as on the Processes page: also ←, →, and ⌥-click for everything under it. A parent that is opened again has its children as they were. A search in tree mode keeps each match's parents. The choice is kept after a relaunch.
+6. Right-click the header and show CPU time, Command line, Kind, Publisher and Preventing sleep: each fills within a second, Publisher a moment later. Hovering a command line shows all of it. Play a sound in an app: Preventing sleep says Yes for that app, not for coreaudiod. In Terminal, run `sleep 100` and press Ctrl+Z: its Status is Suspended until `fg`.
+7. When an app hangs (the pointer turns into the spinning wheel over it), its Status becomes Not responding some 15 seconds after a click it did not answer, and Running again once it answers.
 
 ## Manual records
 

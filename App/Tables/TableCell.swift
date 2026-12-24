@@ -12,6 +12,8 @@ import TaskManKit
 final class TableCell: NSTableCellView {
     private var text = ""
     private var heat: Int?
+    /// All of the text, when `text` is only its beginning.
+    private var full: String?
     private var bold = false
     private var icon: NSImage?
     private var reserveIcon = false
@@ -99,19 +101,20 @@ final class TableCell: NSTableCellView {
             element.setAccessibilityParent(self)
             textElement = element
         }
-        element.setAccessibilityValue(text)
-        element.setAccessibilityHelp(toolTip)
+        element.setAccessibilityValue(full ?? text)
+        element.setAccessibilityHelp(full == nil ? toolTip : nil)
         element.setAccessibilityFrameInParentSpace(textRect(font))
         return [element]
     }
 
-    /// The text, with the admin-helper tooltip on "—" (SPEC 4.2).
-    func show(_ text: String, bold: Bool = false) {
-        guard self.text != text || self.bold != bold else { return }
+    /// The text, with the admin-helper tooltip on "—" (SPEC 4.2), or with a tooltip of all of it (`full`).
+    func show(_ text: String, full: String? = nil, bold: Bool = false) {
+        guard self.text != text || self.full != full || self.bold != bold else { return }
         self.text = text
+        self.full = full
         self.bold = bold
         needsDisplay = true
-        let help = text == ProcessFormat.unavailable ? ProcessFormat.unavailableHelp : nil
+        let help = text == ProcessFormat.unavailable ? ProcessFormat.unavailableHelp : full
         if toolTip != help { toolTip = help }
     }
 

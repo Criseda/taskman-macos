@@ -142,6 +142,24 @@ struct GroupListTests {
         #expect(Self.listing(query: query).rows.map(\.id) == expected)
     }
 
+    @Test("a group prevents sleep when any of its processes does, whoever they belong to")
+    func preventsSleep() {
+        var processes = Self.pairs.map(\.1)
+        for i in processes.indices { processes[i].preventsSleep = [101, 501].contains(processes[i].pid) }
+        let snapshot = Snapshot(
+            timeNanos: 1, processes: processes, coalitionUsage: [:], previous: nil)
+        let listing = Self.listing(snapshot, sort: GroupSort(column: .preventsSleep, ascending: false))
+        #expect(listing.groupValues[100]?.preventsSleep == true)
+        #expect(listing.groupValues[300]?.preventsSleep == false)
+        #expect(listing.groupValues[501]?.available == false)
+        let format = GroupFormat(cores: 1, totalMemoryBytes: nil, totalDiskBytesPerSecond: nil)
+        #expect(
+            [100, 300, 501].map { format.text(.preventsSleep, of: listing.groupValues[$0]!) } == ["Yes", "", "Yes"])
+        #expect(listing.rows.first { $0.id.depth == 1 }?.id == .group(100))
+        // Not read: the column is hidden.
+        #expect(Self.listing().groupValues[100]?.preventsSleep == nil)
+    }
+
     @Test("sorting by name ignores case; missing numbers sort lowest")
     func sorting() {
         let byName = Self.listing(sort: GroupSort(column: .name, ascending: true)).rows.map(\.id)
@@ -169,7 +187,7 @@ struct GroupListTests {
         let v = GroupValues(
             cpuPercent: 123, footprintBytes: 250 << 20, diskBytesPerSecond: 1_000_000, processCount: 4,
             available: true)
-        #expect(GroupColumn.allCases.map { format.text($0, of: v) } == ["", "12.3%", "250.0 MB", "1.0 MB/s"])
+        #expect(GroupColumn.allCases.map { format.text($0, of: v) } == ["", "12.3%", "250.0 MB", "1.0 MB/s", ""])
         // The process count is in the name, as in Windows, and only for a group of more than one.
         #expect(GroupFormat.name("Safari", count: 14) == "Safari (14)")
         #expect(GroupFormat.name("logd", count: 1) == "logd")

@@ -95,10 +95,54 @@ struct ProcessSamplerTests {
     @Test("thread counts are read only when asked for")
     func threadCountsOnRequest() throws {
         let sampler = ProcessSampler()
-        let without = try #require(sampler.sample(threadCounts: false).first { $0.pid == getpid() }?.usage)
+        let without = try #require(sampler.sample(details: []).first { $0.pid == getpid() }?.usage)
         #expect(without.threadCount == nil)
-        let with = try #require(sampler.sample(threadCounts: true).first { $0.pid == getpid() }?.usage)
+        let with = try #require(sampler.sample(details: .threadCounts).first { $0.pid == getpid() }?.usage)
         #expect((with.threadCount ?? 0) >= 1)
+    }
+
+    @Test("what only some columns show is read only when asked for")
+    func detailsOnRequest() throws {
+        let sampler = ProcessSampler()
+        let plain = sampler.sample(details: [])
+        #expect(plain.allSatisfy { $0.state == nil && $0.commandLine == nil })
+        #expect(plain.allSatisfy { $0.isTranslated == nil && $0.preventsSleep == nil })
+        let all = sampler.sample(details: [.state, .commandLine, .translation, .sleepPrevention])
+        let me = try #require(all.first { $0.pid == getpid() })
+        #expect(me.state == .running)
+        let program = try #require(CommandLine.arguments.first)
+        #expect(me.commandLine?.contains(program) == true)
+        #expect(me.isTranslated == false)
+        // Command lines of other users' processes are refused; the rest is known for all.
+        let launchd = try #require(all.first { $0.pid == 1 })
+        #expect(launchd.commandLine == nil)
+        #expect(launchd.state == .running)
+        #expect(launchd.isTranslated == false)
+        #expect(launchd.preventsSleep == false)
+    }
+
+    @Test("a stopped process is suspended until it continues, and shows its arguments", .timeLimit(.minutes(1)))
+    func suspended() async throws {
+        let child = Process()
+        child.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        child.arguments = ["60"]
+        try child.run()
+        let pid = child.processIdentifier
+        defer { kill(pid, SIGKILL) }
+        let sampler = ProcessSampler()
+        func wait(for state: ProcessState) async throws -> ProcessSample {
+            while true {
+                let sample = try #require(
+                    sampler.sample(details: [.state, .commandLine]).first { $0.pid == pid })
+                if sample.state == state { return sample }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+        }
+        #expect(try await wait(for: .running).commandLine == "/bin/sleep 60")
+        kill(pid, SIGSTOP)
+        _ = try await wait(for: .suspended)
+        kill(pid, SIGCONT)
+        _ = try await wait(for: .running)
     }
 
     @Test(

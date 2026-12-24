@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import Darwin
 
 /// Owns all sampling (processes, coalitions, the system), off the main thread. Produces one immutable `Snapshot` per tick, only while
 /// someone is iterating `snapshots()`: when the window closes and the UI stops iterating, nothing runs.
@@ -7,6 +8,8 @@ public actor Sampler {
     public private(set) var interval: Duration
     /// What the visible UI shows; the sampler reads nothing else.
     public private(set) var needs: SamplingNeeds
+    /// The apps with a Dock icon, for "Not responding".
+    private var apps = Set<pid_t>()
     /// Whether the last pass read processes. After a pass without them, the next one starts their cache afresh.
     private var processesRead = false
     private let clock: any SamplerClock
@@ -55,6 +58,11 @@ public actor Sampler {
         self.needs = needs
     }
 
+    /// Sets the apps with a Dock icon, which the sampler cannot tell from other processes.
+    public func setApps(_ apps: Set<pid_t>) {
+        self.apps = apps
+    }
+
     /// Takes one pass now. Rates are relative to the previous snapshot this sampler made.
     public func snapshot() -> Snapshot {
         let time = clock.nowNanos
@@ -62,7 +70,7 @@ public actor Sampler {
         if needs.processes {
             // Pids freed while processes were not read may have been reused.
             if !processesRead { processSampler.forgetProcesses() }
-            samples = processSampler.sample(threadCounts: needs.threadCounts)
+            samples = processSampler.sample(details: needs.details, apps: apps)
         }
         processesRead = needs.processes
         var usage: [UInt64: CoalitionUsage] = [:]
@@ -196,26 +204,28 @@ public struct SamplingNeeds: Sendable, Equatable {
     /// The process list. Without it the snapshot has no processes and no coalition totals: their process counts
     /// come from the list. The system numbers are always read.
     public var processes: Bool
-    /// Thread counts, an extra call per process: only while the Threads column is shown.
-    public var threadCounts: Bool
+    /// What only some columns show: read only while one of them is shown.
+    public var details: ProcessDetails
     public var coalitions: Coalitions
     /// What only the Performance page shows: how fast the cores run (about 1 ms a pass) and the space on the disks.
     public var devices: Bool
 
-    public init(processes: Bool, threadCounts: Bool, coalitions: Coalitions, devices: Bool = false) {
+    public init(processes: Bool, details: ProcessDetails = [], coalitions: Coalitions, devices: Bool = false) {
         self.processes = processes
-        self.threadCounts = threadCounts
+        self.details = details
         self.coalitions = coalitions
         self.devices = devices
     }
 
     /// Every process number: the default, and what budget P5 measures.
-    public static let everything = SamplingNeeds(processes: true, threadCounts: true, coalitions: .all)
+    public static let everything = SamplingNeeds(processes: true, details: .threadCounts, coalitions: .all)
     /// What any page shows, for a sample that all of them keep (Refresh Now while Paused).
-    public static let allPages = SamplingNeeds(processes: true, threadCounts: true, coalitions: .all, devices: true)
+    /// - details: those of every page's shown columns.
+    public static func allPages(details: ProcessDetails) -> SamplingNeeds {
+        SamplingNeeds(processes: true, details: details, coalitions: .all, devices: true)
+    }
     /// Only the system numbers.
-    public static let systemOnly = SamplingNeeds(processes: false, threadCounts: false, coalitions: .none)
+    public static let systemOnly = SamplingNeeds(processes: false, coalitions: .none)
     /// For the Performance page.
-    public static let performance = SamplingNeeds(
-        processes: false, threadCounts: false, coalitions: .none, devices: true)
+    public static let performance = SamplingNeeds(processes: false, coalitions: .none, devices: true)
 }

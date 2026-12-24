@@ -147,15 +147,13 @@ file.
 
 | # | Ticket | Area | Done when |
 |---|---|---|---|
-| 15 | Details columns: Status, CPU time, Command line, Kind, Publisher, Preventing sleep | `Processes/` + UI | SPEC 4.2's added columns, and Preventing sleep on the Processes page (4.1); P5 and P3 measured with each column shown |
 | 16 | GPU and Network columns | `Processes/` + UI | SPEC 4.9, after a spike on reading them without privileges; P5 and P3 measured with each column shown |
 | 11 | Updates | new `App/Updates/` | SPEC 4.8 |
 | 14 | README + comparison table | docs | SPEC sections 7 and 8 |
 | 13 | The appcast (the zip, workflow and cask are done) | `scripts/release.sh` | SPEC 4.8, 8 |
 
-Tickets 1–10, 12 and 17 are done: `gh pr list --state merged` has the details.
+Tickets 1–10, 12, 15 and 17 are done: `gh pr list --state merged` has the details.
 
-- Ticket 15: Publisher can use `Publishers` (`App/Model/StartupList.swift`), which reads code signatures in the background, in the app target as `TaskManKit` may not import Security.
 - For the Performance page, the maintainer also approved (2026-12-22, no version set): a GPU graph (SPEC §9), memory type and composition bar, load by core type, the top apps for a resource, reading a past value by pointing at the graph, and a notice when the Mac slows down against heat.
 - TaskMan stays ad-hoc signed: no Developer ID for now (the maintainer's decision, 2026-12-21).
 - Manual checks marked "not run yet" in `docs/checks.md` are the maintainer's to run, or yours with computer use.
