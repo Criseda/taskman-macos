@@ -11,12 +11,28 @@ import AppKit
 /// On the Processes page a heat column has the machine's total above its title, as in Windows (SPEC 4.0): "23%" over
 /// "CPU" (`TwoLineHeaderCell`). VoiceOver reads it as "CPU, 23%".
 @MainActor enum HeaderTitle {
-    /// Sets every column's title; `title` gives a column's title, its total, and the widest total it can show.
-    static func apply(to table: NSTableView, title: (String) -> (String, String?, String?)?) {
+    /// What a column's header shows. A table's coordinator keeps it, as header cells cannot hold values.
+    struct Shown: Equatable {
+        var name: String
+        var total: String?
+        /// Nil when the table is not sorted by this column.
+        var ascending: Bool?
+    }
+
+    /// Sets the titles that are not yet as in `shown`; `title` gives a column's title, its total, and the widest total it
+    /// can show. The totals change with every snapshot: measuring and drawing all titles each time was a quarter of the
+    /// app's CPU use (2026-12-24).
+    static func apply(
+        to table: NSTableView, shown: inout [String: Shown], title: (String) -> (String, String?, String?)?
+    ) {
         let sort = table.sortDescriptors.first
-        for tableColumn in table.tableColumns {
+        for (index, tableColumn) in table.tableColumns.enumerated() {
             let key = tableColumn.identifier.rawValue
             guard let (name, total, widest) = title(key) else { continue }
+            let old = shown[key]
+            let new = Shown(name: name, total: total, ascending: key == sort?.key ? sort?.ascending : nil)
+            guard new != old else { continue }
+            shown[key] = new
             let cell = tableColumn.headerCell
             let title = make(name, sorted: key == sort?.key, alignment: cell.alignment)
             // `TwoLineHeaderCell` has no margins of its own.
@@ -35,13 +51,19 @@ import AppKit
             }
             cell.attributedStringValue = title
             cell.setAccessibilityLabel(total.map { "\(name), \($0)" } ?? name)
+            if let old, Shown(name: old.name, total: total, ascending: old.ascending) == new,
+                let header = table.headerView as? TwoLineHeaderView
+            {
+                header.totalChanged(ofColumn: index)
+                continue
+            }
+            table.headerView?.needsDisplay = true
             // Wide enough for the title in bold with the sort arrow, and for the widest total, so neither is cut short.
             let bold = make(name, sorted: true, alignment: cell.alignment).size().width + arrowRoom(cell.alignment)
             let above =
                 widest.map { makeTotal($0, like: title).size().width + TableCell.inset + TableCell.numberInset } ?? 0
             tableColumn.minWidth = max(tableColumn.minWidth, ceil(max(bold, above)))
         }
-        table.headerView?.needsDisplay = true
     }
 
     /// The sort arrow and the cell's margins beside a title: AppKit's arrow at the right edge, and ours to the left.
@@ -73,12 +95,14 @@ import AppKit
         return text
     }
 
+    private static let totalFont = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .semibold)
+
     /// The line above a title; empty without a total, so that all titles stand on one line.
     private static func makeTotal(_ total: String?, like title: NSAttributedString) -> NSAttributedString {
         NSAttributedString(
             string: (total ?? " ") + "\n",
             attributes: [
-                .font: NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .semibold),
+                .font: totalFont,
                 .foregroundColor: NSColor.labelColor,
                 .paragraphStyle: title.attribute(.paragraphStyle, at: 0, effectiveRange: nil)!,
             ])
@@ -122,6 +146,10 @@ final class TwoLineHeaderCell: NSTableHeaderCell {
     private static let leading: CGFloat = 17
     /// Above and below a divider.
     private static let dividerMargin: CGFloat = 6
+    /// Of a line of either font, so the totals' height and the titles'.
+    fileprivate static let lineHeight = NSAttributedString(
+        string: "0", attributes: [.font: NSFont.systemFont(ofSize: NSFont.systemFontSize)]
+    ).size().height
 
     static func use(in table: NSTableView) {
         for column in table.tableColumns {
@@ -160,7 +188,7 @@ final class TwoLineHeaderCell: NSTableHeaderCell {
         }
         let table = header?.tableView
         let column = table?.tableColumns.first { $0.headerCell === self }
-        let height = text.size().height
+        let height = 2 * Self.lineHeight
         // The last column's header is wider than the column.
         var line = NSRect(
             x: frame.minX, y: frame.midY - height / 2, width: column?.width ?? frame.width - 1, height: height)
@@ -171,7 +199,14 @@ final class TwoLineHeaderCell: NSTableHeaderCell {
                 super.drawSortIndicator(withFrame: lower, in: view, ascending: sort.ascending, priority: 0)
             }
         }
-        text.draw(in: line)
+        // Often only the total is drawn again (`totalChanged`). Not `needsToDraw`: a drag draws into an image.
+        let clip = NSGraphicsContext.current?.cgContext.boundingBoxOfClipPath ?? .infinite
+        let (above, below) = line.divided(atDistance: Self.lineHeight, from: .minYEdge)
+        let end = (text.string as NSString).range(of: "\n")
+        if clip.intersects(above) { text.attributedSubstring(from: NSRange(0..<end.location)).draw(in: above) }
+        if clip.intersects(below) {
+            text.attributedSubstring(from: NSRange(end.upperBound..<text.length)).draw(in: below)
+        }
     }
 
     private func fill(_ rect: NSRect, _ color: NSColor) {
@@ -193,6 +228,14 @@ final class TwoLineHeaderView: NSTableHeaderView {
     override func viewWillDraw() {
         super.viewWillDraw()
         hasGrey = true
+    }
+
+    /// Draws the upper line of one column again. In a drag the columns are not where the table has them.
+    func totalChanged(ofColumn index: Int) {
+        var rect = headerRect(ofColumn: index)
+        guard !isPressed else { return needsDisplay = true }
+        rect.size.height = (bounds.height / 2).rounded(.down)
+        setNeedsDisplay(rect)
     }
 
     /// Called by each cell before it draws.

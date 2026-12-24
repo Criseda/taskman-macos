@@ -21,22 +21,29 @@ final class ConnectionBytes: Sendable {
         private var bytes: UInt64?
         /// Counted, but not yet known for which process.
         private var waiting: UInt64 = 0
-        private(set) var isLocal = false
-        private let isNew: Bool
-
-        /// - isNew: opened since counting began, so that its first count is news as well.
-        init(isNew: Bool) { self.isNew = isNew }
+        private var isLoopback = false
+        private var hasNetwork = false
+        /// Within this Mac. One that closed at once is never seen with an interface, nor its bytes with a kind of
+        /// network. Over a network either one is there: a connection cannot open and close that fast.
+        var isLocal: Bool { isLoopback || !hasNetwork }
 
         /// Takes a count or a description of the connection. Returns the bytes to add, and to which process. The first
         /// counts of a new connection name process 0: their bytes wait until a description has the pid.
-        func take(_ facts: CFDictionary) -> (pid: pid_t, bytes: UInt64)? {
+        /// - hasStarted: the first answer had the counts of every connection that had carried anything, so that a first
+        ///   count is news as well.
+        func take(_ facts: CFDictionary, hasStarted: Bool) -> (pid: pid_t, bytes: UInt64)? {
             // Known once it is connected, and no longer when it has closed.
-            if ConnectionBytes.number(API.loopbackKey, in: facts) ?? 0 != 0 { isLocal = true }
+            if ConnectionBytes.number(API.loopbackKey, in: facts) ?? 0 != 0 { isLoopback = true }
+            if !hasNetwork {
+                hasNetwork = ([API.interfaceKey] + API.networkKeys).contains {
+                    ConnectionBytes.number($0, in: facts) ?? 0 != 0
+                }
+            }
             if let received = ConnectionBytes.number(API.receivedKey, in: facts),
                 let sent = ConnectionBytes.number(API.sentKey, in: facts)
             {
                 let now = UInt64(max(0, received)) + UInt64(max(0, sent))
-                let before = bytes ?? (isNew ? 0 : now)
+                let before = bytes ?? (hasStarted ? 0 : now)
                 bytes = max(now, before)
                 if now > before { waiting += now - before }
             }
@@ -66,9 +73,10 @@ final class ConnectionBytes: Sendable {
         let shared = shared
         let manager = functions.create(kCFAllocatorDefault, queue) { source, _ in
             guard let source else { return }
-            let connection = Connection(isNew: shared.totals.withLock { $0.hasStarted })
+            let connection = Connection()
             let take: (CFDictionary?) -> Void = { facts in
-                guard let facts, let (pid, bytes) = connection.take(facts) else { return }
+                let hasStarted = shared.totals.withLock { $0.hasStarted }
+                guard let facts, let (pid, bytes) = connection.take(facts, hasStarted: hasStarted) else { return }
                 guard bytes > 0, countsLocal || !connection.isLocal else { return }
                 shared.totals.withLock { $0.bytes[pid, default: 0] += bytes }
             }
@@ -81,8 +89,8 @@ final class ConnectionBytes: Sendable {
         self.manager = manager
         nonisolated(unsafe) let new = manager
         queue.sync {
-            functions.addAllTCP(new)
-            functions.addAllUDP(new)
+            functions.addAllTCP(new, API.withoutSilent, 0)
+            functions.addAllUDP(new, API.withoutSilent, 0)
         }
     }
 

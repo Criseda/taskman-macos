@@ -133,7 +133,10 @@ public final class ProcessSampler {
 
     private func addGPU(to samples: inout [ProcessSample], alive: Set<pid_t>) {
         if gpuTime == nil { gpuTime = GPUTime() }
-        let nanos = gpuTime?.read(alive: alive)
+        var cpuNanos: [pid_t: UInt64] = [:]
+        cpuNanos.reserveCapacity(samples.count)
+        for sample in samples { cpuNanos[sample.pid] = sample.usage?.cpuTimeNanos }
+        let nanos = gpuTime?.read(alive: alive, cpuNanos: cpuNanos)
         for i in samples.indices {
             if let nanos { samples[i].gpuNanos = nanos[samples[i].pid] ?? 0 } else { samples[i].gpu = .unavailable }
         }

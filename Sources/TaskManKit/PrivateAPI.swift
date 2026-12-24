@@ -182,7 +182,8 @@ public enum PrivateAPI {
         nonisolated(unsafe) fileprivate static let library = dlopen(
             "/System/Library/PrivateFrameworks/NetworkStatistics.framework/NetworkStatistics", RTLD_LAZY)
         fileprivate static let symbols = [
-            "NStatManagerCreate", "NStatManagerDestroy", "NStatManagerAddAllTCP", "NStatManagerAddAllUDP",
+            "NStatManagerCreate", "NStatManagerDestroy", "NStatManagerAddAllTCPWithFilter",
+            "NStatManagerAddAllUDPWithFilter",
             "NStatManagerQueryAllSources", "NStatSourceSetCountsBlock", "NStatSourceSetDescriptionBlock",
             "NStatSourceQueryDescription",
         ]
@@ -195,6 +196,11 @@ public enum PrivateAPI {
                 CFAllocator?, DispatchQueue, @escaping @convention(block) (Source?, UnsafeMutableRawPointer?) -> Void
             ) -> Manager?
         typealias WithManager = @convention(c) (Manager) -> Void
+        /// The kernel's filter flags, and the events to be told of.
+        typealias AddAll = @convention(c) (Manager, UInt64, UInt64) -> Void
+        /// `NSTAT_FILTER_PROVIDER_NOZEROBYTES` in the kernel's `ntstat.h`: an answer leaves out connections that never
+        /// carried a byte, about two thirds of them. The framework makes a dictionary of 43 values for each in it.
+        static let withoutSilent: UInt64 = 0x40_0000
         typealias Query = @convention(c) (Manager, @escaping @convention(block) () -> Void) -> Void
         /// Counts and descriptions have most keys in common.
         typealias SetFactsBlock =
@@ -206,6 +212,11 @@ public enum PrivateAPI {
         nonisolated(unsafe) static let receivedKey = "rxBytes" as CFString
         nonisolated(unsafe) static let sentKey = "txBytes" as CFString
         nonisolated(unsafe) static let loopbackKey = "ifLoopback" as CFString
+        nonisolated(unsafe) static let interfaceKey = "interface" as CFString
+        /// The parts of the bytes that went over each kind of network.
+        nonisolated(unsafe) static let networkKeys = ["Wired", "WiFi", "Cellular"].flatMap {
+            ["rx\($0)Bytes" as CFString, "tx\($0)Bytes" as CFString]
+        }
 
         /// False when the kernel tells only programs with Apple's own entitlement: a setting, off on macOS 27.3.
         static var isAllowed: Bool {
@@ -217,8 +228,8 @@ public enum PrivateAPI {
         struct Functions: Sendable {
             let create: Create
             let destroy: WithManager
-            let addAllTCP: WithManager
-            let addAllUDP: WithManager
+            let addAllTCP: AddAll
+            let addAllUDP: AddAll
             let queryAll: Query
             let setCountsBlock: SetFactsBlock
             let setDescriptionBlock: SetFactsBlock
@@ -228,8 +239,8 @@ public enum PrivateAPI {
         /// Nil if macOS no longer has any one of them.
         static func functions() -> Functions? {
             guard library != nil, let create: Create = symbol(symbols[0]),
-                let destroy: WithManager = symbol(symbols[1]), let addAllTCP: WithManager = symbol(symbols[2]),
-                let addAllUDP: WithManager = symbol(symbols[3]), let queryAll: Query = symbol(symbols[4]),
+                let destroy: WithManager = symbol(symbols[1]), let addAllTCP: AddAll = symbol(symbols[2]),
+                let addAllUDP: AddAll = symbol(symbols[3]), let queryAll: Query = symbol(symbols[4]),
                 let setCountsBlock: SetFactsBlock = symbol(symbols[5]),
                 let setDescriptionBlock: SetFactsBlock = symbol(symbols[6]),
                 let queryDescription: WithSource = symbol(symbols[7])

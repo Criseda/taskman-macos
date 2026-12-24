@@ -14,10 +14,22 @@ final class GPUTime {
         var pid: pid_t
         /// Nil when the GPU does not report them.
         var queues: [UInt64]?
+        /// The CPU time its process had used when the queues were read. Nil for other users' processes.
+        var cpuNanos: UInt64?
+        /// Whether that reading found the same times as the one before.
+        var isQuiet = false
+
+        /// A process has to run to give the GPU work, so while it does not, its queues need no reading: that is most of
+        /// a pass's cost, and most programs with a client are idle (36 of 54 on 2026-12-24, none of whose times moved in
+        /// 40 passes).
+        func isIdle(cpuNanos now: UInt64?) -> Bool { isQuiet && now != nil && now == cpuNanos }
     }
 
     private let accelerators: [io_registry_entry_t]
     private var clients: [UInt64: Client] = [:]
+    /// An idle program's queues are still read every `recheckPeriod` passes, not all in the same one.
+    private static let recheckPeriod: UInt64 = 10
+    private var pass: UInt64 = 0
     /// GPU time by pid, in nanoseconds: of the queues that ended since the reader was made, too.
     private var nanos: [pid_t: UInt64] = [:]
 
@@ -46,8 +58,10 @@ final class GPUTime {
     /// The time each process has used so far. Only the difference between two calls means anything. A process that is not
     /// in it has not used the GPU. Nil while the GPU has not reported anyone's use, as in some virtual machines.
     /// - alive: the pids of all processes; the others are forgotten.
-    func read(alive: Set<pid_t>) -> [pid_t: UInt64]? {
-        update(with: readClients(), alive: alive)
+    /// - cpuNanos: the CPU time of the processes for which it is known, read just before.
+    func read(alive: Set<pid_t>, cpuNanos: [pid_t: UInt64]) -> [pid_t: UInt64]? {
+        pass += 1
+        return update(with: readClients(cpuNanos: cpuNanos), alive: alive)
     }
 
     /// - now: nil when they could not all be read. The clients stay as they were then: one that is forgotten would count
@@ -65,7 +79,7 @@ final class GPUTime {
         return hasReported ? nanos : nil
     }
 
-    private func readClients() -> [UInt64: Client]? {
+    private func readClients(cpuNanos: [pid_t: UInt64]) -> [UInt64: Client]? {
         var all: [UInt64: Client] = [:]
         all.reserveCapacity(clients.count)
         for accelerator in accelerators {
@@ -85,8 +99,16 @@ final class GPUTime {
                     var id: UInt64 = 0
                     guard IORegistryEntryGetRegistryEntryID(entry, &id) == KERN_SUCCESS else { continue }
                     // An entry's program never changes: asking for it again would double the cost of a pass.
-                    guard let pid = clients[id]?.pid ?? Self.pid(of: entry) else { continue }
-                    all[id] = Client(pid: pid, queues: Self.queues(of: entry))
+                    let known = clients[id]
+                    guard let pid = known?.pid ?? Self.pid(of: entry) else { continue }
+                    let cpu = cpuNanos[pid]
+                    if let known, known.isIdle(cpuNanos: cpu), (id &+ pass) % Self.recheckPeriod != 0 {
+                        all[id] = known
+                        continue
+                    }
+                    let queues = Self.queues(of: entry)
+                    all[id] = Client(
+                        pid: pid, queues: queues, cpuNanos: cpu, isQuiet: known != nil && known?.queues == queues)
                 }
             } while IOIteratorIsValid(children) == 0
         }

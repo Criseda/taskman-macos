@@ -6,7 +6,8 @@ import Testing
 
 @testable import TaskManKit
 
-@Suite("GPU and Network columns")
+/// One at a time: the live Network tests count all of this process's bytes.
+@Suite("GPU and Network columns", .serialized)
 struct GPUAndNetworkTests {
     // MARK: GPU
 
@@ -39,6 +40,16 @@ struct GPUAndNetworkTests {
         let reader = GPUTime(accelerators: [])
         #expect(reader.update(with: [7: .init(pid: 1, queues: nil)], alive: [1]) == nil)
         #expect(reader.update(with: [7: .init(pid: 1, queues: [])], alive: [1]) == [1: 0], "reported, and not used yet")
+    }
+
+    @Test("a GPU client is idle while its process has not run since a reading that found nothing new")
+    func idle() {
+        #expect(GPUTime.Client(pid: 1, queues: [5], cpuNanos: 100, isQuiet: true).isIdle(cpuNanos: 100))
+        #expect(!GPUTime.Client(pid: 1, queues: [5], cpuNanos: 100, isQuiet: true).isIdle(cpuNanos: 101), "it ran")
+        #expect(
+            !GPUTime.Client(pid: 1, queues: [5], cpuNanos: 100, isQuiet: false).isIdle(cpuNanos: 100),
+            "the GPU may still be at its work")
+        #expect(!GPUTime.Client(pid: 1, queues: [5], isQuiet: true).isIdle(cpuNanos: nil), "another user's")
     }
 
     @Test("the pid in a GPU client's creator")
@@ -83,25 +94,38 @@ struct GPUAndNetworkTests {
     @Test("a connection's first counts name no process: they wait for its description")
     func lateProcess() throws {
         func facts(pid: Int, received: Int? = nil, sent: Int? = nil, isLocal: Bool = false) -> CFDictionary {
-            var facts: [String: Any] = ["processID": pid, isLocal ? "ifLoopback" : "ifWiFi": 1]
+            var facts: [String: Any] = ["processID": pid, isLocal ? "ifLoopback" : "ifWiFi": 1, "interface": 1]
             facts["rxBytes"] = received
             facts["txBytes"] = sent
             return facts as CFDictionary
         }
-        let new = ConnectionBytes.Connection(isNew: true)
-        #expect(new.take(facts(pid: 0, received: 100, sent: 20)) == nil)
-        #expect(new.take(facts(pid: 0, received: 300, sent: 20)) == nil)
-        let first = try #require(new.take(facts(pid: 7)))
+        let new = ConnectionBytes.Connection()
+        #expect(new.take(facts(pid: 0, received: 100, sent: 20), hasStarted: true) == nil)
+        #expect(new.take(facts(pid: 0, received: 300, sent: 20), hasStarted: true) == nil)
+        let first = try #require(new.take(facts(pid: 7), hasStarted: true))
         #expect(first == (7, 320))
-        let next = try #require(new.take(facts(pid: 7, received: 300, sent: 30)))
+        let next = try #require(new.take(facts(pid: 7, received: 300, sent: 30), hasStarted: true))
         #expect(next == (7, 10))
         #expect(!new.isLocal)
-        let old = ConnectionBytes.Connection(isNew: false)
-        let start = try #require(old.take(facts(pid: 7, received: 5_000, sent: 5_000, isLocal: true)))
+        let old = ConnectionBytes.Connection()
+        let start = try #require(
+            old.take(facts(pid: 7, received: 5_000, sent: 5_000, isLocal: true), hasStarted: false))
         #expect(start == (7, 0), "from before counting began")
         // Closed, it has no interface any more.
-        let end = try #require(old.take(facts(pid: 7, received: 5_001, sent: 5_000)))
+        let end = try #require(old.take(facts(pid: 7, received: 5_001, sent: 5_000), hasStarted: true))
         #expect(end == (7, 1) && old.isLocal)
+    }
+
+    @Test("a connection seen only once closed is within this Mac, unless its bytes went over a network")
+    func closedAtOnce() {
+        var facts: [String: Any] = ["processID": 7, "ifUnknown": 1, "interface": 0, "rxBytes": 9, "txBytes": 0]
+        let local = ConnectionBytes.Connection()
+        _ = local.take(facts as CFDictionary, hasStarted: true)
+        #expect(local.isLocal)
+        facts["rxWiFiBytes"] = 9
+        let remote = ConnectionBytes.Connection()
+        _ = remote.take(facts as CFDictionary, hasStarted: true)
+        #expect(!remote.isLocal)
     }
 
     /// Sends `count` bytes to this process over a new connection on this Mac, and closes it.
@@ -166,6 +190,45 @@ struct GPUAndNetworkTests {
         #expect(counted == 400_000, "20 times 10,000 bytes, sent and received")
         #expect(read(remote) == before.1)
         #expect(all.read(alive: []).isEmpty, "a process that has exited is forgotten")
+    }
+
+    @Test(
+        "the first bytes of a connection that was open and silent when counting began are counted", .tags(.liveSystem),
+        .enabled(if: PrivateAPI.NetworkStatistics.isAllowed))
+    func silentAtFirst() async throws {
+        var address = try Self.listen()
+        defer { close(address.socket) }
+        let client = socket(AF_INET, SOCK_STREAM, 0)
+        defer { close(client) }
+        let connected = withUnsafePointer(to: &address.address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                connect(client, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        try #require(connected == 0)
+        let bytes = try #require(ConnectionBytes(countsLocal: true))
+        func read() -> UInt64 {
+            bytes.ask()
+            return bytes.read(alive: [getpid()])[getpid()] ?? 0
+        }
+        let count = 3_000_000
+        let before = read()
+        fcntl(client, F_SETFL, O_NONBLOCK)
+        let server = accept(address.socket, nil, nil)
+        defer { close(server) }
+        fcntl(server, F_SETFL, O_NONBLOCK)
+        var (sent, received) = (0, 0)
+        var buffer = [UInt8](repeating: 1, count: 65_536)
+        while received < count {
+            if sent < count { sent += max(0, send(client, buffer, min(buffer.count, count - sent), 0)) }
+            received += max(0, recv(server, &buffer, buffer.count, 0))
+        }
+        var counted: UInt64 = 0
+        for _ in 0..<50 where counted < 2 * UInt64(count) {
+            try await Task.sleep(for: .milliseconds(20))
+            counted = read() - before
+        }
+        #expect(counted == 2 * UInt64(count), "sent and received")
     }
 
     // MARK: Snapshots

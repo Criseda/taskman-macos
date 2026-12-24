@@ -35,6 +35,8 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
     /// The rows shown, without those under a closed row.
     private(set) var tree = RowTree<ID>()
     private var expandable = Set<ID>()
+    /// What the header shows, by column.
+    private var titles: [String: HeaderTitle.Shown] = [:]
     /// The outline's items, one per row, kept while the row exists: the outline knows rows by object.
     private var items: [ID: RowItem<ID>] = [:]
     /// The selection, by row id, so it follows its rows as they move.
@@ -322,7 +324,7 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
     /// The column titles, with the totals and the sorted column in bold (`HeaderTitle`).
     final func updateTitles() {
         guard let table else { return }
-        HeaderTitle.apply(to: table) { key in
+        HeaderTitle.apply(to: table, shown: &titles) { key in
             Column(rawValue: key).map { ($0.title, self.total(of: $0).now, self.total(of: $0).widest) }
         }
     }

@@ -148,7 +148,8 @@ file.
     reorders its own subviews). Three other builds failed (2026-12-24): totals in a layer above AppKit's cells came apart
     from their titles in a drag; a header that draws its cells itself loses the drag; one that overrides `draw` at all no
     longer slides the other columns aside. Film a whole drag. AppKit also copies header cells byte for byte, so a Swift
-    value stored in one crashes;
+    value stored in one crashes. A new total redraws only its own line (`totalChanged`): measuring and drawing every
+    title each second was a quarter of the app's CPU use;
   - a cell that draws any colour is kept in memory in full colour, and one with only grey text in far less: painting the
     lightest tint behind every number cost about 5 MB, so `TableCell` sets its tint as the layer's background.
 
