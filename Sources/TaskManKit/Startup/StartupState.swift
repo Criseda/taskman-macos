@@ -53,6 +53,10 @@ extension StartupItem {
             // Without its plist its label is a guess.
             guard item.program != nil else { return item }
             var item = item
+            guard item.isForUserSession else {
+                item.state = .otherSession
+                return item
+            }
             let loaded = jobs.jobs(of: item.scope)
             let job = loaded?[item.label]
             if record.isOff(item) {

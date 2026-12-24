@@ -10,12 +10,18 @@ import TaskManKit
 @MainActor
 @Observable
 final class StartupList {
+    /// - states: those of the row's or item's items at the time: once they differ, the text is out of date.
+    struct Problem: Equatable {
+        var text: String
+        var states: [StartupItem.State]
+    }
+
     /// Nil until the first read.
     private(set) var apps: [StartupApp]?
     /// What each row or item is being turned to, by its ID, while macOS works on it or asks for the password.
     private(set) var changing: [String: Bool] = [:]
     /// Why a row's or item's last change did not work, by its ID.
-    private(set) var problems: [String: String] = [:]
+    private(set) var problems: [String: Problem] = [:]
     /// The rows that show their items.
     var expanded = Set<String>()
     /// Counts up when publishers or icons arrive, so that the rows are drawn again.
@@ -38,6 +44,11 @@ final class StartupList {
         guard read > published else { return }
         published = read
         if self.apps != apps { self.apps = apps }
+        problems = problems.filter { states(of: $0.key) == $0.value.states }
+    }
+
+    private func states(of id: String) -> [StartupItem.State] {
+        (apps ?? []).flatMap { app in app.items.filter { app.id == id || $0.id == id } }.map(\.state)
     }
 
     @concurrent
@@ -75,16 +86,16 @@ final class StartupList {
             // Also after a failure: some of the items may have changed.
             await reload()
             changing[id] = nil
-            switch outcome {
-            case .cancelled: break
-            case .failed(let words):
-                problems[id] = words.isEmpty ? "macOS did not change it." : "macOS did not change it: \(words)"
-            case .done:
-                let changed = Set(items.map(\.id))
-                if on, (apps ?? []).flatMap(\.items).contains(where: { changed.contains($0.id) && $0.state != .on }) {
-                    problems[id] = "macOS has not loaded it. Turn it on in System Settings too, under Login Items."
+            let text: String? =
+                switch outcome {
+                case .done, .cancelled: nil
+                case .heldBack:
+                    "macOS would not load it. It is probably off in System Settings too: turn it on there first, under "
+                        + "Login Items, then here."
+                case .failed(let words):
+                    words.isEmpty ? "macOS did not change it." : "macOS did not change it: \(words)"
                 }
-            }
+            if let text { problems[id] = Problem(text: text, states: states(of: id)) }
         }
     }
 }

@@ -54,6 +54,9 @@ public struct StartupApp: Sendable, Equatable, Identifiable {
 
     public var stateText: String {
         if items.count == 1 { return items[0].stateText }
+        // Those for other sessions are neither on nor off here.
+        let items = items.filter { $0.state != .otherSession }
+        if items.isEmpty { return "Other session" }
         let on = items.count { $0.state == .on }
         if on == items.count { return "On" }
         if on > 0 { return "\(on) of \(items.count) on" }
@@ -92,6 +95,7 @@ extension StartupItem {
         case .on: "On"
         case .off: isRunning ? "Off from the next start" : "Off"
         case .notLoaded: "Not loaded"
+        case .otherSession: "Other session"
         case .unknown: "Unknown"
         }
     }

@@ -52,7 +52,8 @@ struct StartupPage: View {
                 Text(
                     """
                     Turning something off keeps macOS from starting it next time; what is running goes on. Turning it on \
-                    takes effect now.
+                    takes effect now. What is off in System Settings does not start at login, even if it is on here: \
+                    TaskMan cannot see those switches.
                     """
                 )
                 .foregroundStyle(.secondary)
@@ -79,7 +80,7 @@ private struct StartupRow: View {
                     .accessibilityHint(isOpen ? "Hides its details" : "Shows its details")
                 StartupControl(app: app, list: list)
             }
-            if let problem = list.problems[app.id] { StartupProblem(text: problem) }
+            if let problem = list.problems[app.id] { StartupProblem(text: problem.text) }
             if isOpen {
                 ForEach(app.items) { item in
                     Divider()
@@ -137,11 +138,11 @@ private struct StartupControl: View {
     let list: StartupList
 
     var body: some View {
-        if app.switchable.isEmpty {
+        if app.switchable.isEmpty, app.items.contains(where: { $0.state == .notLoaded }) {
             Button("Settings…") { SMAppService.openSystemSettingsLoginItems() }
                 .controlSize(.small)
                 .help("macOS has not loaded it: it is probably off in System Settings, under Login Items")
-        } else {
+        } else if !app.switchable.isEmpty {
             StartupToggle(
                 name: app.name, id: app.id, isOn: app.isOn, needsAdmin: app.needsAdmin, list: list,
                 items: { app.toSwitch($0) })
@@ -194,7 +195,7 @@ private struct StartupItemView: View {
                     if app.items.count > 1 { control }
                 }
             }
-            if let problem = list.problems[item.id] { StartupProblem(text: problem) }
+            if let problem = list.problems[item.id] { StartupProblem(text: problem.text) }
             Group {
                 Text(facts)
                 if let usage = item.usage {
@@ -202,6 +203,9 @@ private struct StartupItemView: View {
                 }
                 if item.state == .notLoaded {
                     Text("Not loaded by macOS: probably off in System Settings, or installed since you logged in")
+                }
+                if item.state == .otherSession {
+                    Text("Runs only outside your session, such as at the login window")
                 }
                 Text(item.program ?? "TaskMan may not read this item's plist")
                     .lineLimit(1).truncationMode(.middle).textSelection(.enabled).help(item.program ?? "")
@@ -216,7 +220,7 @@ private struct StartupItemView: View {
             .controlSize(.small)
             .padding(.top, 4)
         }
-        .padding(.leading, 56)
+        .padding(.leading, 60)
     }
 
     @ViewBuilder private var control: some View {
@@ -241,7 +245,7 @@ private struct StartupIcon: View {
         Group {
             if let image { Image(nsImage: image).resizable() } else { Color.clear }
         }
-        .frame(width: 28, height: 28)
+        .frame(width: 32, height: 32)
         .accessibilityHidden(true)
     }
 }

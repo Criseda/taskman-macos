@@ -153,7 +153,7 @@ The window is marked non-restorable, which keeps AppKit's focus-loss snapshot ou
 2. Click a row: it opens and shows each item, with a switch of its own when there are several. Show Program in Finder and Show Plist in Finder select the files; the row's right-click menu does the same for all of them.
 3. Put a plist with `RunAtLoad` and `/bin/sleep 300` into `~/Library/LaunchAgents`, and press ⌘R: Not loaded, with a Settings… button. In Terminal, `launchctl disable gui/$(id -u)/<label>`, then ⌘R: Off, with a switch. Turn it on: `sleep` runs, and the row shows its CPU and disk. Turn it off: `sleep` goes on, and the row says "Off from the next start". Log out and in: it does not run. Remove the plist.
 4. The switch of an item with a lock: macOS asks for a password. Cancel: nothing changes and no error shows. Again, with the password: it changes; turn it back.
-5. An item that is off both here and in System Settings: turn it on here. The row says to turn it on in System Settings too.
+5. An item that is off both here and in System Settings: turn it on here. Either macOS loads it now and the row says On (it then does not start at the next login, as the note under the list says), or the row stays off and says to turn it on in System Settings first; once that is done and it is turned on here, the message is gone.
 6. Open System Settings opens General → Login Items. Change an item there and come back: the row follows.
 7. VoiceOver reads each row, says whether a click shows or hides its details, and names each switch and lock.
 

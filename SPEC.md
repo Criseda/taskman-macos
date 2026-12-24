@@ -95,7 +95,7 @@ Laid out as in Windows: a list of CPU, Memory, each disk and each connected netw
 (Redesigned from a read-only table, the maintainer's decision, 2026-12-24.)
 - A list as in System Settings, not a table: one row per app, for the plists in `~/Library/LaunchAgents`, `/Library/LaunchAgents` and `/Library/LaunchDaemons`. No sideways scrolling at any window size. (M)
 - A row shows the app's icon and name (the plist's label when it belongs to no app), its publisher (the developer named in the program's code signature, "Apple" for Apple's, nothing when unsigned) and when it runs: "At login" (RunAtLoad), "Kept running" (KeepAlive) or "On demand". (T)
-- **State:** On, Off, or Not loaded (launchd does not have it, though it is not turned off there: usually it is off in System Settings). (T)
+- **State:** On, Off, Not loaded (launchd does not have it, though it is not turned off there: usually it is off in System Settings), or Other session (an agent for the login window, for example). (T)
 - **Switch:** turns the app's items on or off. (T for the commands, M for the switch)
   - Off applies from the next login or restart and stops nothing now, as in Windows. On takes effect now: what runs at login starts.
   - Items of the whole Mac (`/Library/LaunchDaemons`) have a lock and need an administrator's password, which macOS asks for: TaskMan never sees it.

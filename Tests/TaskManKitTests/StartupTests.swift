@@ -89,24 +89,65 @@ struct StartupTests {
         #expect(app([("root-off", .system)]).stateText == "Off from the next start")
     }
 
-    @Test("the commands: root's first and in one, everything a separate word")
+    @Test("the commands: root's first, each domain in one")
     func commands() {
         let items = states([("off", .everyone), ("root-off", .system)])
         let off = StartupSwitch.commands(false, items, name: "A", uid: 501)
-        #expect(off.map(\.program) == ["/usr/bin/osascript", "/bin/launchctl"])
+        #expect(off.map(\.program) == ["/usr/bin/osascript", "/bin/sh"])
         #expect(off[0].arguments[6] == "/bin/launchctl disable 'system/root-off'")
-        #expect(off[1].arguments == ["disable", "gui/501/off"])
-        let on = StartupSwitch.commands(true, items, name: "A", uid: 501)
-        #expect(
-            on[0].arguments[6]
-                == "/bin/launchctl enable 'system/root-off' && { /bin/launchctl bootstrap system '/x/root-off.plist'; true; }"
-        )
-        #expect(
-            on[2]
-                == .init(
-                    program: "/bin/launchctl", arguments: ["bootstrap", "gui/501", "/x/off.plist"], mustWork: false))
+        #expect(off[1].arguments == ["-c", "/bin/launchctl disable 'gui/501/off'"])
+        #expect(StartupSwitch.commands(true, [items[0]], name: "A", uid: 501).map(\.program) == ["/bin/sh"])
         #expect(StartupSwitch.accepts("com.a b") && !StartupSwitch.accepts("a/b") && !StartupSwitch.accepts("a\nb"))
         #expect(!StartupSwitch.accepts(""))
+    }
+
+    /// Stands in for `launchctl`: writes down what it is asked, and fails at the verbs named in `failing`.
+    @Test(
+        "turning on loads the item, and is undone when launchd does not take it",
+        arguments: [
+            ("", ["enable", "bootstrap"]),
+            // Loaded already.
+            ("bootstrap", ["enable", "bootstrap", "print"]),
+            // Held back in System Settings.
+            ("bootstrap print", ["enable", "bootstrap", "print", "disable"]),
+        ])
+    func turningOn(_ failing: String, _ verbs: [String]) async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "switch-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let (fake, log) = (folder.appending(path: "launchctl"), folder.appending(path: "log"))
+        let text = """
+            #!/bin/sh
+            echo "$1" >> '\(log.path)'
+            case " \(failing) " in *" $1 "*) exit 5;; esac
+            """
+        try Data(text.utf8).write(to: fake)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fake.path)
+        let script = StartupSwitch.script(
+            true, states([("off", .user)]), domain: "gui/501", launchctl: StartupSwitch.quoted(fake.path))
+        let result = await StartupSwitch.run(.init(program: "/bin/sh", arguments: ["-c", script]))
+        #expect(result.status == 0)
+        #expect(try String(contentsOf: log, encoding: .utf8).split(separator: "\n").map(String.init) == verbs)
+    }
+
+    @Test("an agent for the login window is neither on nor off, and does not count in its app's row")
+    func otherSessions() {
+        func make(_ session: Any?, _ scope: StartupItem.Scope = .everyone) -> StartupItem {
+            var contents: [String: Any] = ["Label": "on", "Program": "/x"]
+            contents["LimitLoadToSessionType"] = session
+            return StartupItem.withState(
+                [StartupItem(plist: "/x/a.plist", contents: contents, scope: scope)!],
+                record: DisabledRecord(user: [:], system: [:]),
+                jobs: LoadedJobs(user: ["on": nil], system: ["on": nil]),
+                usage: { _ in nil })[0]
+        }
+        let login = make("LoginWindow")
+        #expect(login.state == .otherSession && !login.canSwitch)
+        #expect(
+            [make(nil), make("Aqua"), make(["LoginWindow", "Aqua"]), make("System", .system)].map(\.state)
+                == [.on, .on, .on, .on])
+        #expect(StartupApp(id: "a", name: "A", bundle: nil, items: [login, make(nil)]).stateText == "On")
+        #expect(StartupApp(id: "a", name: "A", bundle: nil, items: [login, login]).stateText == "Other session")
     }
 
     @Test("a label cannot add a command of its own to root's", arguments: ["a'; touch x; '", "$(id)", "`id`", #"a"\"#])

@@ -40,11 +40,14 @@ public struct StartupItem: Sendable, Equatable, Identifiable {
 
     /// Whether macOS starts it.
     public enum State: Sendable, Equatable {
+        /// launchd has it. It can still be off in System Settings, if its app loaded it since the login.
         case on
         case off
         /// It is not turned off with `launchctl`, but launchd does not have it: usually it is off in System Settings, whose
         /// list no app may read, or was installed since the last login.
         case notLoaded
+        /// An agent for the login window or another kind of session, which TaskMan cannot look into.
+        case otherSession
         /// Its plist, or launchd's list, cannot be read.
         case unknown
     }
@@ -73,6 +76,9 @@ public struct StartupItem: Sendable, Equatable, Identifiable {
     public let associatedApps: [String]
     /// The plist's own `Disabled`, which counts until someone turns the item on or off.
     public let isOffByDefault: Bool
+    /// Whether it is for the session of a user who is logged in (`LimitLoadToSessionType`), as agents are unless they say
+    /// otherwise.
+    public let isForUserSession: Bool
     public internal(set) var state = State.unknown
     public internal(set) var isRunning = false
     /// Nil when it is not running, or its totals cannot be read.
@@ -85,7 +91,7 @@ public struct StartupItem: Sendable, Equatable, Identifiable {
 
     public init(
         plist: String, label: String, program: String?, status: Status?, scope: Scope,
-        associatedApps: [String] = [], isOffByDefault: Bool = false
+        associatedApps: [String] = [], isOffByDefault: Bool = false, isForUserSession: Bool = true
     ) {
         self.plist = plist
         self.label = label
@@ -95,6 +101,7 @@ public struct StartupItem: Sendable, Equatable, Identifiable {
         self.scope = scope
         self.associatedApps = associatedApps
         self.isOffByDefault = isOffByDefault
+        self.isForUserSession = isForUserSession
     }
 
     /// Nil for a plist that starts nothing: some updaters leave an empty one behind.
@@ -104,10 +111,13 @@ public struct StartupItem: Sendable, Equatable, Identifiable {
             !program.isEmpty
         else { return nil }
         let apps = contents["AssociatedBundleIdentifiers"]
+        let session = contents["LimitLoadToSessionType"]
+        let sessions = session as? [String] ?? (session as? String).map { [$0] } ?? ["Aqua"]
         self.init(
             plist: path, label: label, program: program, status: Self.status(contents), scope: scope,
             associatedApps: apps as? [String] ?? (apps as? String).map { [$0] } ?? [],
-            isOffByDefault: contents["Disabled"] as? Bool == true)
+            isOffByDefault: contents["Disabled"] as? Bool == true,
+            isForUserSession: scope == .system || sessions.contains("Aqua"))
     }
 
     /// `KeepAlive` counts first: it starts the program at login too, and again when it ends. It is true, or the conditions

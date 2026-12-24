@@ -5,23 +5,23 @@ import Foundation
 /// Turns startup items on and off with `launchctl`, the only way macOS has for other apps' items (SPEC 4.4).
 ///
 /// Off keeps launchd from loading an item again; what runs now goes on, as in Windows. On also loads it, which starts it
-/// now if it runs at login: that is the only way to see whether System Settings still holds it back.
+/// now if it runs at login. If launchd will not load it, as when it is off in System Settings too, it is turned off again:
+/// otherwise it would start by itself later, with no switch here to stop it.
 public enum StartupSwitch {
     public enum Outcome: Sendable, Equatable {
         case done
         /// The user closed the password dialog. Nothing was changed.
         case cancelled
+        /// launchd would not load some of them, so those are still off.
+        case heldBack
         /// macOS refused; its own words, if it gave any.
         case failed(String)
     }
 
-    /// A program to run, with its arguments: no shell sees them.
+    /// A program to run, with its arguments.
     struct Command: Equatable {
         var program: String
         var arguments: [String]
-        /// Whether its failure means that the switch failed. Loading an item fails when it is loaded already, or held back
-        /// in System Settings, which its state shows afterwards.
-        var mustWork = true
     }
 
     /// Labels are free text; these are the ones that name one job in `launchctl`'s "domain/label".
@@ -30,19 +30,11 @@ public enum StartupSwitch {
             && !label.unicodeScalars.contains { $0 == "/" || CharacterSet.controlCharacters.contains($0) }
     }
 
-    /// The commands, in order. Those for root come first and in one: they ask for the password once, and if the user
-    /// cancels, nothing has been changed.
+    /// The commands, in order. Root's comes first: if the user cancels its password dialog, nothing has been changed.
     static func commands(_ on: Bool, _ items: [StartupItem], name: String, uid: uid_t) -> [Command] {
-        let launchctl = "/bin/launchctl"
-        let verb = on ? "enable" : "disable"
         var commands: [Command] = []
         let root = items.filter(\.needsAdmin)
         if !root.isEmpty {
-            var script = root.map { "\(launchctl) \(verb) \(quoted("system/\($0.label)"))" }.joined(separator: " && ")
-            if on {
-                let load = root.map { "\(launchctl) bootstrap system \(quoted($0.plist));" }.joined(separator: " ")
-                script += " && { \(load) true; }"
-            }
             // The password dialog is macOS's own: TaskMan never sees the password.
             commands.append(
                 Command(
@@ -51,18 +43,29 @@ public enum StartupSwitch {
                         "-e", "on run argv",
                         "-e",
                         "do shell script (item 1 of argv) with prompt (item 2 of argv) with administrator privileges",
-                        "-e", "end run", script,
+                        "-e", "end run", script(on, root, domain: "system"),
                         "TaskMan wants to turn \(on ? "on" : "off") “\(name)” for the whole Mac.",
                     ]))
         }
-        for item in items where !item.needsAdmin {
-            commands.append(Command(program: launchctl, arguments: [verb, "gui/\(uid)/\(item.label)"]))
-            if on {
-                commands.append(
-                    Command(program: launchctl, arguments: ["bootstrap", "gui/\(uid)", item.plist], mustWork: false))
-            }
+        let own = items.filter { !$0.needsAdmin }
+        if !own.isEmpty {
+            commands.append(Command(program: "/bin/sh", arguments: ["-c", script(on, own, domain: "gui/\(uid)")]))
         }
         return commands
+    }
+
+    /// The shell script that turns the items of one domain on or off. Loading an item also fails when it is loaded already,
+    /// so `print` tells whether launchd has it.
+    static func script(
+        _ on: Bool, _ items: [StartupItem], domain: String, launchctl: String = "/bin/launchctl"
+    ) -> String {
+        items.map { item in
+            let job = quoted("\(domain)/\(item.label)")
+            guard on else { return "\(launchctl) disable \(job)" }
+            return "\(launchctl) enable \(job) && { \(launchctl) bootstrap \(quoted(domain)) \(quoted(item.plist))"
+                + " || \(launchctl) print \(job) >/dev/null || \(launchctl) disable \(job); }"
+        }
+        .joined(separator: " && ")
     }
 
     /// One word to the shell, whatever is in it.
@@ -75,7 +78,7 @@ public enum StartupSwitch {
         let items = items.filter { accepts($0.label) }
         for command in commands(on, items, name: name, uid: getuid()) {
             let (status, message) = await run(command)
-            guard status != 0, command.mustWork else { continue }
+            guard status != 0 else { continue }
             // AppleScript's number for "User canceled".
             return message.contains("(-128)") ? .cancelled : .failed(message)
         }
@@ -84,7 +87,7 @@ public enum StartupSwitch {
             if items.allSatisfy({ record.isOff($0) != on }) { return .done }
             try? await Task.sleep(for: .milliseconds(50))
         }
-        return .failed("")
+        return on ? .heldBack : .failed("")
     }
 
     static func run(_ command: Command) async -> (status: Int32, message: String) {
