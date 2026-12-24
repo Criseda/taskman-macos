@@ -86,12 +86,15 @@ final class LeadingArrowHeaderCell: NSTableHeaderCell {
 
 /// AppKit's header, taller by one line, with the machine's totals above the titles.
 ///
-/// AppKit draws everything but the totals, in the lower part, as it draws its one-line header. Neither the header nor its
+/// AppKit draws everything but the totals and the dividers beside them, in the lower part, as it draws its one-line header. Neither the header nor its
 /// cells may override `draw`: AppKit then drops the frosted backing, and rows show through. Nor may a cell hold a Swift
 /// value: AppKit copies cells byte for byte, and the copy crashes.
 final class TotalsHeaderView: NSTableHeaderView {
     /// A line of 13 pt text.
     private static let totalHeight: CGFloat = 16
+
+    /// AppKit's dividers start this far below the top of its header, and end as far above the bottom.
+    private static let dividerMargin: CGFloat = 6
 
     /// The total of each column that has one.
     fileprivate(set) var totals: [NSUserInterfaceItemIdentifier: String] = [:] {
@@ -194,7 +197,8 @@ final class TotalsHeaderView: NSTableHeaderView {
             ])
     }
 
-    /// Draws the totals, each ending where the numbers below it end. Clicks go to the header.
+    /// Draws the totals, each ending where the numbers below it end, and the dividers between them. Clicks go to the
+    /// header.
     private final class Overlay: NSView {
         override var isFlipped: Bool { true }
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -205,9 +209,14 @@ final class TotalsHeaderView: NSTableHeaderView {
             NSColor.separatorColor.setFill()
             NSRect(x: end, y: bounds.maxY - 1, width: max(0, bounds.maxX - end), height: 1).fill()
             for (index, column) in table.tableColumns.enumerated() where !column.isHidden {
+                // AppKit's divider stands beside the title only: this is the rest of it, beside the total.
+                let title = header.headerRect(ofColumn: index), margin = TotalsHeaderView.dividerMargin
+                // Every time: drawing a total changes the colour.
+                NSColor.separatorColor.setFill()
+                NSRect(x: title.maxX - 1, y: margin, width: 1, height: title.minY).fill()
                 guard let total = header.totals[column.identifier] else { continue }
                 let text = TotalsHeaderView.text(total), size = text.size()
-                let end = header.headerRect(ofColumn: index).minX + column.width - TableCell.inset
+                let end = title.minX + column.width - TableCell.inset
                 text.draw(at: NSPoint(x: end - size.width, y: TotalsHeaderView.totalHeight + 6 - size.height))
             }
         }
