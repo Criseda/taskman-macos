@@ -187,7 +187,8 @@ struct GroupListTests {
         let v = GroupValues(
             cpuPercent: 123, footprintBytes: 250 << 20, diskBytesPerSecond: 1_000_000, processCount: 4,
             available: true)
-        #expect(GroupColumn.allCases.map { format.text($0, of: v) } == ["", "12.3%", "250.0 MB", "1.0 MB/s", ""])
+        #expect(
+            GroupColumn.allCases.map { format.text($0, of: v) } == ["", "12.3%", "250.0 MB", "1.0 MB/s", "", "", ""])
         // The process count is in the name, as in Windows, and only for a group of more than one.
         #expect(GroupFormat.name("Safari", count: 14) == "Safari (14)")
         #expect(GroupFormat.name("logd", count: 1) == "logd")
@@ -198,6 +199,11 @@ struct GroupListTests {
         let first = GroupValues(
             cpuPercent: nil, footprintBytes: 1 << 20, diskBytesPerSecond: nil, processCount: 1, available: true)
         #expect(format.text(.cpu, of: first) == "", "no interval yet: blank, not —")
+    }
+
+    @Test("the Processes page opens with Windows' columns: Network, but not GPU")
+    func columnsAtFirst() {
+        #expect(GroupColumn.allCases.filter { !$0.startsHidden } == [.name, .cpu, .memory, .disk, .network])
     }
 
     @Test("header totals: CPU busy %, memory used %, disk MB/s")

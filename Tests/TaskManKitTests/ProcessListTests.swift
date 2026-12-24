@@ -53,19 +53,22 @@ struct ProcessListTests {
         mine.commandLine = "yes\nno"
         mine.isTranslated = true
         mine.preventsSleep = true
+        mine.network = .value(31_250)
+        mine.gpu = .value(1.04)
         #expect(
             ProcessColumn.allCases.map {
                 ProcessFormat.text($0, of: mine, userName: Self.names, publisher: { _ in "Unsigned" }, cores: 1)
             } == [
-                "yes", "201", "Suspended", "alice", "99.0", "3.2 MB", "1", "2.5 KB/s", "0 B/s", "1:02:05", "yes no",
-                "Intel", "Unsigned", "Yes",
+                "yes", "201", "Suspended", "alice", "99.0", "3.2 MB", "1", "2.5 KB/s", "0 B/s", "0.2 Mbps", "1.0",
+                "1:02:05",
+                "yes no", "Intel", "Unsigned", "Yes",
             ])
     }
 
     @Test("columns that were not read are blank")
     func notRead() {
         let mine = Self.process(201, "yes", cpu: 1)
-        for column in [ProcessColumn.status, .commandLine, .kind, .publisher, .preventsSleep] {
+        for column in [ProcessColumn.status, .network, .gpu, .commandLine, .kind, .publisher, .preventsSleep] {
             #expect(ProcessFormat.text(column, of: mine, userName: Self.names, cores: 1) == "", "\(column)")
         }
     }

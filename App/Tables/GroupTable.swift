@@ -4,7 +4,7 @@ import SwiftUI
 import TaskManKit
 
 /// The Processes page's table (SPEC 4.1): apps with their helpers, then background processes and macOS, each
-/// group expandable, with CPU, Memory and Disk tinted by load and the machine's totals in their headers (SPEC 4.0).
+/// group expandable, with the numbers tinted by load and the machine's totals in their headers (SPEC 4.0).
 /// `TaskOutlineCoordinator` is the table; this is its rows, cells and menu. Grouping runs again only when the
 /// processes or the apps change.
 struct GroupTable: NSViewRepresentable {
@@ -36,6 +36,7 @@ struct GroupTable: NSViewRepresentable {
             table.intercellSpacing = NSSize(width: 1, height: 0)
             table.rowHeight = 22
             table.floatsGroupRows = false
+            TwoLineHeaderCell.use(in: table)
             table.target = coordinator
             table.doubleAction = #selector(GroupTableCoordinator.doubleClicked(_:))
         }
@@ -54,16 +55,17 @@ extension GroupColumn: TaskColumn {
     fileprivate var widestTotal: String? {
         switch self {
         case .name, .preventsSleep: nil
-        case .cpu, .memory: "100%"
+        case .cpu, .memory, .gpu: "100%"
         case .disk: "8888.8 MB/s"
+        case .network: "8888.8 Mbps"
         }
     }
 
     var width: CGFloat {
         switch self {
         case .name: 300
-        case .cpu, .memory: 90
-        case .disk: 100
+        case .cpu, .memory, .gpu: 90
+        case .disk, .network: 100
         case .preventsSleep: 130
         }
     }
@@ -127,6 +129,9 @@ final class GroupTableCoordinator: TaskOutlineCoordinator<GroupRowID, GroupColum
             cores: cores, totalMemoryBytes: snapshot.system.memory?.totalBytes,
             totalDiskBytesPerSecond: snapshot.systemRates.map {
                 $0.diskReadBytesPerSecond + $0.diskWriteBytesPerSecond
+            },
+            totalNetworkBytesPerSecond: snapshot.systemRates.map {
+                $0.networkReceivedBytesPerSecond + $0.networkSentBytesPerSecond
             })
         format.memoryAsPercent = defaults.bool(forKey: Self.memoryPercentKey)
         format.diskAsPercent = defaults.bool(forKey: Self.diskPercentKey)
@@ -152,8 +157,9 @@ final class GroupTableCoordinator: TaskOutlineCoordinator<GroupRowID, GroupColum
 
     private func updateHeaders(_ snapshot: Snapshot) {
         var changed = false
-        for column in GroupColumn.allCases where column.hasHeat {
-            let total = GroupFormat.headerTotal(column, system: snapshot.system, rates: snapshot.systemRates)
+        for column in GroupColumn.allCases where column.hasHeat && isShown(column) {
+            let total = GroupFormat.headerTotal(
+                column, system: snapshot.system, rates: snapshot.systemRates, gpuPercent: snapshot.gpuPercent)
             guard headerTotals[column] != total else { continue }
             headerTotals[column] = total
             changed = true

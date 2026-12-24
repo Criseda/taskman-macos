@@ -20,6 +20,9 @@ final class TableCell: NSTableCellView {
     private let numeric: Bool
 
     static let inset: CGFloat = 4
+    /// Numbers end further from their column's edge, and so do the titles above them (`HeaderTitle`): at 4 pt they
+    /// crowded the dividers (the maintainer, 2026-12-24).
+    static let numberInset: CGFloat = 8
     static let indent: CGFloat = 16
     private static let iconSize: CGFloat = 16
     private static let font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
@@ -85,7 +88,8 @@ final class TableCell: NSTableCellView {
         let x = Self.inset + (icon == nil && !reserveIcon ? 0 : Self.iconSize + 6)
         let height = ceil(font.ascender - font.descender)
         return NSRect(
-            x: x, y: ((bounds.height - height) / 2).rounded(), width: max(0, bounds.width - x - Self.inset),
+            x: x, y: ((bounds.height - height) / 2).rounded(),
+            width: max(0, bounds.width - x - (numeric ? Self.numberInset : Self.inset)),
             height: height)
     }
 

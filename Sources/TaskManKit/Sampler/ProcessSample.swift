@@ -26,6 +26,33 @@ public struct ProcessDetails: OptionSet, Sendable, Hashable {
     public static let commandLine = ProcessDetails(rawValue: 1 << 2)
     public static let translation = ProcessDetails(rawValue: 1 << 3)
     public static let sleepPrevention = ProcessDetails(rawValue: 1 << 4)
+    public static let gpu = ProcessDetails(rawValue: 1 << 5)
+    public static let network = ProcessDetails(rawValue: 1 << 6)
+}
+
+/// A process's or a group's use of something that is read only while a column shows it.
+public enum OptionalLoad: Sendable, Equatable {
+    /// It was not read, or there is no interval yet: blank.
+    case notRead
+    /// macOS does not give it: "—".
+    case unavailable
+    case value(Double)
+
+    public var value: Double? { if case .value(let value) = self { value } else { nil } }
+
+    /// Of a group: what is known of its members. "—" only if macOS gives it for none of them.
+    static func + (a: OptionalLoad, b: OptionalLoad) -> OptionalLoad {
+        switch (a, b) {
+        case (.value(let a), .value(let b)): .value(a + b)
+        case (.value, _): a
+        case (_, .value): b
+        case (.unavailable, _), (_, .unavailable): .unavailable
+        case (.notRead, .notRead): .notRead
+        }
+    }
+
+    /// The sort key, as for the other numbers: missing ones are below every real one.
+    var number: Double { self == .unavailable ? -1 : value ?? 0 }
 }
 
 /// Whether a process runs (the Status column).
@@ -63,6 +90,13 @@ public struct ProcessSample: Sendable {
     public var isTranslated: Bool? = nil
     /// Whether it keeps the Mac or its display awake.
     public var preventsSleep: Bool? = nil
+    /// Counters of which only the difference between two snapshots means anything. The loads below come from them.
+    var gpuNanos: UInt64? = nil
+    var networkBytes: UInt64? = nil
+    /// Percent of the GPU's time since the previous snapshot. Known for processes of every user.
+    public var gpu: OptionalLoad = .notRead
+    /// Bytes sent and received per second. Known for the current user's processes only.
+    public var network: OptionalLoad = .notRead
 }
 
 /// Cumulative counters of a resource coalition: an app with all its helpers, including any owned by

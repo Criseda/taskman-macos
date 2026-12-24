@@ -77,6 +77,7 @@ public actor Sampler {
             if !processesRead { processSampler.forgetProcesses() }
             samples = processSampler.sample(details: needs.details, apps: apps)
         }
+        if !needs.processes { processSampler.stopFollowingConnections() }
         processesRead = needs.processes
         var usage: [UInt64: CoalitionUsage] = [:]
         if coalitionReader.isAvailable && needs.processes {
@@ -156,6 +157,7 @@ public actor Sampler {
                 stream = nil
                 nextTick = nil
                 previous = nil
+                processSampler.stopFollowingConnections()
             }
         }
         do {

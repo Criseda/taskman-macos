@@ -35,6 +35,8 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
     /// The rows shown, without those under a closed row.
     private(set) var tree = RowTree<ID>()
     private var expandable = Set<ID>()
+    /// What the header shows, by column.
+    private var titles: [String: HeaderTitle.Shown] = [:]
     /// The outline's items, one per row, kept while the row exists: the outline knows rows by object.
     private var items: [ID: RowItem<ID>] = [:]
     /// The selection, by row id, so it follows its rows as they move.
@@ -70,7 +72,7 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
     func name(of id: ID) -> String? { nil }
     /// The text of a section's heading: a row that spans the columns, always open and never selected.
     func heading(of id: ID) -> String? { nil }
-    /// The total in a column's header, and the widest it can be.
+    /// The total in a column's header, and the widest text the column always has room for.
     func total(of column: Column) -> (now: String?, widest: String?) { (nil, nil) }
     func listSelection() -> ListSelection { fatalError("the page's part") }
     var endTrigger: EndTrigger { fatalError("the page's part") }
@@ -87,6 +89,7 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
         let table = TaskOutlineView()
         for column in Column.allCases {
             let tableColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(column.rawValue))
+            if column.isNumeric { tableColumn.headerCell = LeadingArrowHeaderCell() }
             tableColumn.title = column.title
             tableColumn.headerCell.alignment = column.isNumeric ? .right : .left
             tableColumn.width = column.width
@@ -321,7 +324,7 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
     /// The column titles, with the totals and the sorted column in bold (`HeaderTitle`).
     final func updateTitles() {
         guard let table else { return }
-        HeaderTitle.apply(to: table) { key in
+        HeaderTitle.apply(to: table, shown: &titles) { key in
             Column(rawValue: key).map { ($0.title, self.total(of: $0).now, self.total(of: $0).widest) }
         }
     }
@@ -338,6 +341,10 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
     final func id(atRow row: Int) -> ID? {
         guard let table, row >= 0, row < table.numberOfRows else { return nil }
         return (table.item(atRow: row) as? RowItem<ID>)?.id
+    }
+
+    final func isShown(_ column: Column) -> Bool {
+        table?.tableColumn(withIdentifier: NSUserInterfaceItemIdentifier(column.rawValue))?.isHidden == false
     }
 
     /// The selected rows, in the order shown.
@@ -402,10 +409,14 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
 
     private func addHeaderCommands(to menu: NSMenu) {
         for column in table?.tableColumns ?? [] where column.identifier.rawValue != Column.name.rawValue {
+            // The table column's own title has the total in it.
+            let title = Column(rawValue: column.identifier.rawValue)?.title ?? column.title
             menu.addItem(
-                ActionMenuItem(column.title, state: column.isHidden ? .off : .on) { [weak self] in
+                ActionMenuItem(title, state: column.isHidden ? .off : .on) { [weak self] in
                     column.isHidden.toggle()
                     self?.reportColumns()
+                    // A column shown while updates are paused gets its total, too.
+                    self?.refresh()
                 })
         }
     }
