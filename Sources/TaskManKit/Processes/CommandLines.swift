@@ -2,6 +2,11 @@
 import Darwin
 import Foundation
 
+extension ProcessSample {
+    /// Whether its command line says more than its path, which the inspector shows too.
+    public var hasArguments: Bool { commandLine != nil && commandLine != path.map(CommandLines.quoted) }
+}
+
 /// The Command line column (SPEC 4.2). Arguments can hold passwords: they are shown, never saved.
 enum CommandLines {
     /// Of a process of the current user; macOS refuses the others.
@@ -69,7 +74,7 @@ enum CommandLines {
     }
 
     /// In quotation marks when it would otherwise read as several, or as none.
-    private static func quoted(_ argument: String) -> String {
+    fileprivate static func quoted(_ argument: String) -> String {
         argument.isEmpty || argument.contains(where: \.isWhitespace) ? "\"\(argument)\"" : argument
     }
 }

@@ -105,6 +105,20 @@ struct ProcessDetailsTests {
         #expect(read.preventsSleep != nil)
     }
 
+    @Test("a command line that is only the path has no arguments, also when the path has a space")
+    func arguments() {
+        func sample(_ path: String, _ line: String?) -> ProcessSample {
+            var p = ProcessSample(pid: 1, ppid: 0, uid: 0, name: "a", path: path, usage: nil)
+            p.commandLine = line
+            return p
+        }
+        #expect(!sample("/bin/tool", "/bin/tool").hasArguments)
+        #expect(sample("/bin/tool", "/bin/tool -v").hasArguments)
+        #expect(!sample("/A B/tool", "\"/A B/tool\"").hasArguments)
+        #expect(sample("/A B/tool", "\"/A B/tool\" -v").hasArguments)
+        #expect(!sample("/bin/tool", nil).hasArguments)
+    }
+
     @Test("the inspector says nothing about a process that has exited", .tags(.liveSystem))
     func inspectExited() throws {
         let child = Process()

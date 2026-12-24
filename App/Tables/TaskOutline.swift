@@ -53,6 +53,7 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
     /// A refresh came while the mouse button was down.
     private var refreshWaits = false
     private var reportWaits = false
+    private var reported = ListSelection()
     /// The inspector follows the selection. Called a moment later: the selection can change while SwiftUI updates.
     private var selectionChanged: (ListSelection) -> Void = { _ in }
 
@@ -185,6 +186,8 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
         CATransaction.setDisableActions(true)
         rebuild()
         CATransaction.commit()
+        // A group's name has the number of its processes.
+        if !selected.isEmpty, listSelection() != reported { reportSelection() }
     }
 
     /// Brings the outline to `tree`.
@@ -412,7 +415,8 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
         DispatchQueue.main.async { [weak self] in
             // A page that is gone has nothing selected.
             guard let self, self.table?.window != nil || self.selected.isEmpty else { return }
-            self.selectionChanged(self.selected.isEmpty ? ListSelection() : self.listSelection())
+            self.reported = self.selected.isEmpty ? ListSelection() : self.listSelection()
+            self.selectionChanged(self.reported)
         }
     }
 
@@ -538,7 +542,7 @@ final class TaskOutlineView: NSOutlineView {
             if !selectedRowIndexes.contains(row) { selectRowIndexes([row], byExtendingSelection: false) }
             followPress(from: event.locationInWindow, item: item, wasSelected: wasSelected)
         }
-        super.mouseDown(with: event)
+        if !wasForceClick { super.mouseDown(with: event) }
         isPressed = false
         // Known only now: a Force click starts as an ordinary one.
         if !wasForceClick { tryToPerform(#selector(MainSplitViewController.endPeek(_:)), with: self) }
@@ -562,7 +566,9 @@ final class TaskOutlineView: NSOutlineView {
                 if wasForceClick || moved < 4 { continue }
                 fallthrough
             default:
-                NSApp.postEvent(event, atStart: true)
+                // A Force click has done its work: as a click it could select nothing, now that the inspector has made the
+                // list narrower, or be the second of a double click.
+                if !wasForceClick { NSApp.postEvent(event, atStart: true) }
                 return
             }
         }

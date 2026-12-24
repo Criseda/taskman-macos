@@ -73,7 +73,7 @@ private struct ProcessFacts: View {
         Form {
             Section { title }
             // Without arguments it is the program's path, which is below.
-            if process.usage == nil || process.commandLine != process.path {
+            if process.usage == nil || process.commandLine == nil || process.hasArguments {
                 Section {
                     if process.usage == nil {
                         Text(ProcessFormat.unavailable).help(ProcessFormat.unavailableHelp)
