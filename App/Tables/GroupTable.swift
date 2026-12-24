@@ -36,7 +36,7 @@ struct GroupTable: NSViewRepresentable {
             table.intercellSpacing = NSSize(width: 1, height: 0)
             table.rowHeight = 22
             table.floatsGroupRows = false
-            table.headerView = table.headerView.map(TotalsHeaderView.init(replacing:))
+            TwoLineHeaderCell.use(in: table)
             table.target = coordinator
             table.doubleAction = #selector(GroupTableCoordinator.doubleClicked(_:))
         }
