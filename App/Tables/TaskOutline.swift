@@ -6,6 +6,11 @@ import TaskManKit
 protocol TaskColumn: RawRepresentable, CaseIterable, Equatable where RawValue == String {
     var title: String { get }
     var isNumeric: Bool { get }
+    var sortsLargestFirst: Bool { get }
+    /// Shown only once chosen in the header's menu.
+    var startsHidden: Bool { get }
+    /// What the sampler has to read for it, beyond what every list shows.
+    var details: ProcessDetails { get }
     var width: CGFloat { get }
     /// The list's name column: it carries the icons and the disclosure triangles.
     static var name: Self { get }
@@ -38,6 +43,8 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
     }
     private var applyingSelection = false
     private var dataShown = false
+    /// Called with what the shown columns need, at first and when the user shows or hides one.
+    private var columnsShown: (ProcessDetails) -> Void = { _ in }
 
     // MARK: The page's part
 
@@ -54,7 +61,6 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
     func heading(of id: ID) -> String? { nil }
     /// The total in a column's header, and the widest it can be.
     func total(of column: Column) -> (now: String?, widest: String?) { (nil, nil) }
-    func addHeaderCommands(to menu: NSMenu) {}
     var endTrigger: EndTrigger { fatalError("the page's part") }
     func endRequests() -> [EndRequest] { fatalError("the page's part") }
 
@@ -62,7 +68,8 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
 
     /// - autosaveName: keeps the user's column widths, order and sort.
     func makeTable(
-        autosaveName: String, minColumnWidth: CGFloat, endTasks: EndTasks, style: (TaskOutlineView) -> Void
+        autosaveName: String, minColumnWidth: CGFloat, endTasks: EndTasks,
+        columnsShown: @escaping (ProcessDetails) -> Void, style: (TaskOutlineView) -> Void
     ) -> NSScrollView {
         let table = TaskOutlineView()
         for column in Column.allCases {
@@ -71,7 +78,9 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
             tableColumn.headerCell.alignment = column.isNumeric ? .right : .left
             tableColumn.width = column.width
             tableColumn.minWidth = minColumnWidth
-            tableColumn.sortDescriptorPrototype = NSSortDescriptor(key: column.rawValue, ascending: !column.isNumeric)
+            tableColumn.sortDescriptorPrototype = NSSortDescriptor(
+                key: column.rawValue, ascending: !column.sortsLargestFirst)
+            tableColumn.isHidden = column.startsHidden
             table.addTableColumn(tableColumn)
             if column == .name { table.outlineTableColumn = tableColumn }
         }
@@ -94,6 +103,10 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
         let rowMenu = NSMenu()
         rowMenu.delegate = self
         table.menu = rowMenu
+        // Right-click the header to show or hide columns (all but Name); the autosave keeps the choice.
+        let headerMenu = NSMenu()
+        headerMenu.delegate = self
+        table.headerView?.menu = headerMenu
         table.userOpens = { [weak self] item, open, all in self?.userOpens(item, open, all: all) }
         table.endKeys.end = { [weak endTasks] in endTasks?.end($0, fromKeys: true) }
         self.table = table
@@ -102,6 +115,8 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
         ProcessIcons.shared.observe(self) { [weak self] in self?.redrawRows { _ in true } }
         updateTitles()
         adoptSort()
+        self.columnsShown = columnsShown
+        reportColumns()
 
         let scroll = NSScrollView()
         scroll.documentView = table
@@ -347,6 +362,22 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
     }
 
     // MARK: Menus
+
+    private func addHeaderCommands(to menu: NSMenu) {
+        for column in table?.tableColumns ?? [] where column.identifier.rawValue != Column.name.rawValue {
+            menu.addItem(
+                ActionMenuItem(column.title, state: column.isHidden ? .off : .on) { [weak self] in
+                    column.isHidden.toggle()
+                    self?.reportColumns()
+                })
+        }
+    }
+
+    private func reportColumns() {
+        let shown = (table?.tableColumns ?? []).filter { !$0.isHidden }
+        columnsShown(
+            shown.reduce(into: []) { $0.formUnion(Column(rawValue: $1.identifier.rawValue)?.details ?? []) })
+    }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()

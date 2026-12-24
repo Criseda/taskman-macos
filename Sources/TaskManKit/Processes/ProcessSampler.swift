@@ -29,16 +29,23 @@ public final class ProcessSampler {
         var responsiblePID: pid_t?
         /// From `proc_pid_rusage`, for the current user's processes: a different start time means a reused pid.
         var startTime: UInt64?
+        // Read when first asked for, and again every `detailsPeriod` passes: `exec` changes them, and can keep the name.
+        var commandLine: String?
+        var isTranslated: Bool?
     }
 
     /// Re-reads each cached process every `recheckPeriod` passes (see the type's comment).
     static let recheckPeriod: UInt32 = 10
+    /// Once a minute at Normal, a multiple of `recheckPeriod`. At every recheck, reading command lines and kinds again added
+    /// 1.6 ms to a pass (2026-12-24, 504 processes).
+    static let detailsPeriod: UInt32 = 60
 
     private var pidBuffer: [pid_t] = []
     private var pidCount = 0
     private var cache: [pid_t: StaticInfo] = [:]
     private let currentUID = getuid()
     private var pass: UInt32 = 0
+    private let responsiveness = AppResponsiveness()
 
     public init() {}
 
@@ -48,8 +55,13 @@ public final class ProcessSampler {
         cache.removeAll(keepingCapacity: true)
     }
 
-    /// Reads every process. `threadCounts: false` skips the call that counts threads, for when no one shows them.
-    public func sample(threadCounts: Bool = true) -> [ProcessSample] {
+    /// Reads every process.
+    /// - details: what to read beyond the numbers every list shows.
+    /// - apps: the apps with a Dock icon, the ones that can be "not responding".
+    public func sample(details: ProcessDetails = .threadCounts, apps: Set<pid_t> = []) -> [ProcessSample] {
+        let threadCounts = details.contains(.threadCounts)
+        let awake = details.contains(.sleepPrevention) ? SleepPrevention.pids() : nil
+        let hung = details.contains(.state) ? responsiveness.notResponding(among: apps) : []
         listPids()
         pass &+= 1
         var out: [ProcessSample] = []
@@ -75,12 +87,28 @@ public final class ProcessSampler {
                     cache[pid] = info
                 }
             }
+            if details.contains(.commandLine), info.uid == currentUID, info.commandLine == nil {
+                info.commandLine = CommandLines.read(pid)
+                cache[pid] = info
+            }
+            if details.contains(.translation), info.isTranslated == nil {
+                info.isTranslated = Self.isTranslated(pid)
+                cache[pid] = info
+            }
             seen.insert(pid)
-            out.append(
-                ProcessSample(
-                    pid: pid, ppid: info.ppid, uid: info.uid, name: info.name, path: info.path,
-                    coalitionID: info.coalitionID, responsiblePID: info.responsiblePID,
-                    usage: info.uid == currentUID ? usage : nil))
+            var sample = ProcessSample(
+                pid: pid, ppid: info.ppid, uid: info.uid, name: info.name, path: info.path,
+                coalitionID: info.coalitionID, responsiblePID: info.responsiblePID,
+                usage: info.uid == currentUID ? usage : nil)
+            if details.contains(.state) {
+                sample.state = Self.state(pid)
+                // An app that is stopped cannot respond either: "Suspended" says why.
+                if sample.state == .running, hung.contains(pid) { sample.state = .notResponding }
+            }
+            if details.contains(.commandLine) { sample.commandLine = info.commandLine }
+            if details.contains(.translation) { sample.isTranslated = info.isTranslated }
+            sample.preventsSleep = awake?.contains(pid)
+            out.append(sample)
         }
         if cache.count > seen.count { cache = cache.filter { seen.contains($0.key) } }
         return out
@@ -103,6 +131,24 @@ public final class ProcessSampler {
         }
     }
 
+    /// Nil when it has exited.
+    private static func state(_ pid: pid_t) -> ProcessState? {
+        var info = proc_bsdshortinfo()
+        guard
+            proc_pidinfo(pid, PROC_PIDT_SHORTBSDINFO, 0, &info, Int32(MemoryLayout<proc_bsdshortinfo>.size)) > 0
+        else { return nil }
+        return info.pbsi_status == UInt32(SSTOP) ? .suspended : .running
+    }
+
+    /// From the flags `ps` shows; for processes of every user.
+    static func isTranslated(_ pid: pid_t) -> Bool? {
+        var name = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.stride
+        guard sysctl(&name, 4, &info, &size, nil, 0) == 0, size > 0 else { return nil }
+        return info.kp_proc.p_flag & P_TRANSLATED != 0
+    }
+
     private func staticInfo(_ pid: pid_t) -> StaticInfo? {
         var sbi = proc_bsdshortinfo()
         guard proc_pidinfo(pid, PROC_PIDT_SHORTBSDINFO, 0, &sbi, Int32(MemoryLayout<proc_bsdshortinfo>.size)) > 0 else {
@@ -116,6 +162,14 @@ public final class ProcessSampler {
             // Reads that failed once are retried at each recheck, so a row does not keep a cut-down name or miss
             // its coalition.
             var changed = false
+            // `exec` can keep all of the above.
+            if (UInt32(bitPattern: pid) &+ pass) % Self.detailsPeriod == 0,
+                cached.commandLine != nil || cached.isTranslated != nil
+            {
+                cached.commandLine = nil
+                cached.isTranslated = nil
+                changed = true
+            }
             if cached.path == nil, let path = Self.path(pid) {
                 cached.path = path
                 cached.name = Self.name(path: path, comm: sbi.pbsi_comm)

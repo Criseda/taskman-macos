@@ -55,8 +55,6 @@ struct PageView: View {
     let endTasks: EndTasks
     let background: BackgroundMode
     @State private var login = LoginItem()
-    /// Whether the Details page's Threads column is shown; thread counts cost the sampler a call per process.
-    @State private var threadsShown = true
 
     var body: some View {
         VStack(spacing: 0) {
@@ -70,7 +68,7 @@ struct PageView: View {
             BenchMode.contentAppeared()
         }
         .onDisappear { model.setVisible(false) }
-        .onChange(of: window.page) { _, page in model.show(page, threadCounts: threadsShown) }
+        .onChange(of: window.page) { _, page in model.show(page) }
     }
 
     /// Each page is its own view, so a new snapshot re-evaluates only the page.
@@ -80,11 +78,7 @@ struct PageView: View {
             ProcessesPage(model: model, window: window, endTasks: endTasks)
         case .details:
             DetailsPage(
-                model: model, window: window, endTasks: endTasks,
-                threadsShown: { shown in
-                    threadsShown = shown
-                    model.show(.details, threadCounts: shown)
-                })
+                model: model, window: window, endTasks: endTasks)
         case .performance:
             PerformancePage(model: model, window: window)
         case .startupApps:
@@ -126,7 +120,8 @@ struct ProcessesPage: View {
             snapshot: model.snapshot, apps: model.apps, query: window.query,
             keepFrom: window.freeze.isOn ? model.completeSince : nil,
             endTasks: endTasks,
-            goToDetails: { window.goToDetails($0) })
+            goToDetails: { window.goToDetails($0) },
+            columnsShown: { model.show(.processes, details: $0) })
     }
 }
 
@@ -135,7 +130,6 @@ struct DetailsPage: View {
     let model: LiveModel
     let window: WindowModel
     let endTasks: EndTasks
-    let threadsShown: (Bool) -> Void
     @AppStorage(ProcessListMode.defaultsKey) private var mode: ProcessListMode = .flat
 
     var body: some View {
@@ -144,6 +138,6 @@ struct DetailsPage: View {
             keepFrom: window.freeze.isOn ? model.completeSince : nil, endTasks: endTasks,
             select: window.detailsSelection,
             selected: { window.detailsSelection = nil }, hiddenBySearch: { window.query = "" },
-            threadsShown: threadsShown)
+            columnsShown: { model.show(.details, details: $0) })
     }
 }

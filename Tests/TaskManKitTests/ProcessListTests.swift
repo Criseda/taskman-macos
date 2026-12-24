@@ -37,7 +37,7 @@ struct ProcessListTests {
         process(400, "WindowServer", uid: 88),
     ]
 
-    @Test("other users' processes show — for CPU %, Memory, Threads and Disk, with the admin-helper tooltip text")
+    @Test("other users' processes show — for what macOS refuses, with the admin-helper tooltip text")
     func unavailable() {
         let root = Self.process(400, "WindowServer", uid: 88)
         for column in ProcessColumn.allCases {
@@ -47,11 +47,53 @@ struct ProcessListTests {
         #expect(ProcessFormat.text(.user, of: root, userName: Self.names, cores: 1) == "_88")
         #expect(ProcessFormat.text(.name, of: root, userName: Self.names, cores: 1) == "WindowServer")
         #expect(ProcessFormat.unavailableHelp == "Needs admin helper (v1.1)")
-        let mine = Self.process(201, "yes", cpu: 99.04, memory: 3_355_443, threads: 1)
+        var mine = Self.process(201, "yes", cpu: 99.04, memory: 3_355_443, threads: 1)
+        mine.usage?.cpuTimeNanos = 3_725_900_000_000
+        mine.state = .suspended
+        mine.commandLine = "yes\nno"
+        mine.isTranslated = true
+        mine.preventsSleep = true
         #expect(
-            ProcessColumn.allCases.map { ProcessFormat.text($0, of: mine, userName: Self.names, cores: 1) } == [
-                "yes", "201", "alice", "99.0", "3.2 MB", "1", "2.5 KB/s", "0 B/s",
+            ProcessColumn.allCases.map {
+                ProcessFormat.text($0, of: mine, userName: Self.names, publisher: { _ in "Unsigned" }, cores: 1)
+            } == [
+                "yes", "201", "Suspended", "alice", "99.0", "3.2 MB", "1", "2.5 KB/s", "0 B/s", "1:02:05", "yes no",
+                "Intel", "Unsigned", "Yes",
             ])
+    }
+
+    @Test("columns that were not read are blank")
+    func notRead() {
+        let mine = Self.process(201, "yes", cpu: 1)
+        for column in [ProcessColumn.status, .commandLine, .kind, .publisher, .preventsSleep] {
+            #expect(ProcessFormat.text(column, of: mine, userName: Self.names, cores: 1) == "", "\(column)")
+        }
+    }
+
+    @Test("sorting by the added columns")
+    func sortsAddedColumns() {
+        var processes = Self.tree.filter { [100, 101, 200].contains($0.pid) }  // Safari, WebContent, zsh
+        processes[0].preventsSleep = false
+        processes[1].preventsSleep = true
+        processes[2].preventsSleep = false
+        processes[0].state = .running
+        processes[1].state = .notResponding
+        processes[2].state = .suspended
+        processes[0].commandLine = "b"
+        processes[1].commandLine = "C"
+        processes[2].commandLine = "a"
+        processes[0].usage?.cpuTimeNanos = 1
+        processes[2].usage?.cpuTimeNanos = 2
+        func sorted(_ column: ProcessColumn, _ ascending: Bool) -> [pid_t] {
+            ProcessListing.sorted(
+                processes, by: ProcessSort(column: column, ascending: ascending), userName: Self.names,
+                publisher: { $0.name })
+        }
+        #expect(sorted(.preventsSleep, false) == [101, 100, 200])
+        #expect(sorted(.status, true) == [101, 100, 200])
+        #expect(sorted(.commandLine, true) == [200, 100, 101])
+        #expect(sorted(.cpuTime, false) == [200, 100, 101])
+        #expect(sorted(.publisher, true) == [101, 100, 200])
     }
 
     @Test("CPU % is a share of the whole machine: the per-core figure over the logical cores")

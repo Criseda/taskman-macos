@@ -17,8 +17,8 @@ struct ProcessTable: NSViewRepresentable {
     let selected: @MainActor () -> Void
     /// Called instead when the search hides that process, so the search can be cleared.
     let hiddenBySearch: @MainActor () -> Void
-    /// Called with whether the Threads column is shown: thread counts cost the sampler a call per process.
-    let threadsShown: (Bool) -> Void
+    /// Called with what the shown columns need the sampler to read.
+    let columnsShown: (ProcessDetails) -> Void
 
     func makeCoordinator() -> ProcessTableCoordinator { ProcessTableCoordinator() }
 
@@ -28,17 +28,13 @@ struct ProcessTable: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSScrollView {
         let coordinator = context.coordinator
-        let scroll = coordinator.makeTable(autosaveName: "processes", minColumnWidth: 40, endTasks: endTasks) { table in
-            table.usesAlternatingRowBackgroundColors = true
-            // Right-click the header to show or hide columns (all but Name); the autosave keeps the choice.
-            let menu = NSMenu()
-            menu.delegate = coordinator
-            table.headerView?.menu = menu
-        }
-        UserNames.shared.lookup.observe(coordinator) { [weak coordinator] in coordinator?.userNamesArrived() }
+        // "processes" until 0.1.0: its saved layouts would put Status, a default column since, last.
+        let scroll = coordinator.makeTable(
+            autosaveName: "details", minColumnWidth: 40, endTasks: endTasks, columnsShown: columnsShown
+        ) { $0.usesAlternatingRowBackgroundColors = true }
+        UserNames.shared.lookup.observe(coordinator) { [weak coordinator] in coordinator?.answersArrived() }
+        Publishers.names.observe(coordinator) { [weak coordinator] in coordinator?.answersArrived() }
         BundleIDs.shared.lookup.observe(coordinator) { [weak coordinator] in coordinator?.bundleIDsArrived() }
-        coordinator.threadsShown = threadsShown
-        coordinator.reportThreadsShown()
         return scroll
     }
 
@@ -65,22 +61,28 @@ struct ProcessTable: NSViewRepresentable {
 }
 
 extension ProcessColumn: TaskColumn {
+    /// The columns shown at first are 800 points together, with the space between them: the default window's list.
     var width: CGFloat {
         switch self {
-        case .name: 240
-        case .pid: 60
+        case .name: 184
+        case .pid: 50
         case .user: 90
         case .cpu: 60
-        case .memory: 80
+        case .memory: 78
         case .threads: 60
         case .diskRead, .diskWrite: 90
+        case .status: 100
+        case .cpuTime: 80
+        case .commandLine: 320
+        case .kind: 95
+        case .publisher: 190
+        case .preventsSleep: 115
         }
     }
 }
 
 @MainActor
 final class ProcessTableCoordinator: TaskOutlineCoordinator<pid_t, ProcessColumn> {
-    var threadsShown: (Bool) -> Void = { _ in }
     private let stability = SortStability(cores: ProcessInfo.processInfo.activeProcessorCount)
     private var snapshot: Snapshot?
     private var mode = ProcessListMode.flat
@@ -92,14 +94,16 @@ final class ProcessTableCoordinator: TaskOutlineCoordinator<pid_t, ProcessColumn
     private var byPID: [pid_t: ProcessSample] = [:]
     /// Rows the user collapsed in tree mode; every other row is expanded.
     private var collapsed = Set<pid_t>()
-    /// Set when user names arrive: every User cell on hand is drawn again.
-    private var userNamesChanged = false
+    /// Set when user names or publishers arrive: every cell on hand is looked at again.
+    private var answersChanged = false
     /// Processes the search may still find: their bundle IDs were not read yet when the rows were made.
     private var unreadBundleIDs = Set<pid_t>()
     /// Tries Go to Details again, while it waits for a bundle ID.
     var retryReveal: (() -> Void)?
     /// Blank until the name is looked up, a moment after a user is first seen.
     private let userName: (uid_t) -> String = { UserNames.shared.known($0) ?? "" }
+    /// Likewise.
+    private let publisher: (ProcessSample) -> String = { $0.path.flatMap(Publishers.names.known) ?? "" }
     private let cores = ProcessInfo.processInfo.activeProcessorCount
 
     func update(snapshot new: Snapshot?, mode: ProcessListMode, query: String, keepFrom: UInt64?) {
@@ -126,6 +130,7 @@ final class ProcessTableCoordinator: TaskOutlineCoordinator<pid_t, ProcessColumn
         var unread = Set<pid_t>()
         let listing = ProcessListing(
             processes: snapshot.processes, mode: mode, sort: sort, query: query, userName: userName,
+            publisher: publisher,
             bundleID: { p in
                 if let id = BundleIDs.shared.known(of: p) { return id }
                 unread.insert(p.pid)
@@ -135,8 +140,8 @@ final class ProcessTableCoordinator: TaskOutlineCoordinator<pid_t, ProcessColumn
         self.listing = listing
         let rows = listing.rows(collapsed: mode == .tree ? collapsed : [])
         let parents = Set(rows.lazy.filter(\.hasChildren).map(\.pid))
-        let redrawAll = userNamesChanged
-        userNamesChanged = false
+        let redrawAll = answersChanged
+        answersChanged = false
         let modeChanged = mode != shownMode
         shownMode = mode
         show(
@@ -145,6 +150,8 @@ final class ProcessTableCoordinator: TaskOutlineCoordinator<pid_t, ProcessColumn
             changed: { pid in
                 guard !redrawAll, let now = byPID[pid], let then = previous[pid] else { return true }
                 return then.usage != now.usage || then.rates != now.rates || then.name != now.name
+                    || then.state != now.state || then.preventsSleep != now.preventsSleep
+                    || then.commandLine != now.commandLine || then.isTranslated != now.isTranslated
             })
     }
 
@@ -193,34 +200,21 @@ final class ProcessTableCoordinator: TaskOutlineCoordinator<pid_t, ProcessColumn
         RowMenu.addShowInFinder(to: menu, paths: selectedIDs().compactMap { byPID[$0]?.path })
     }
 
-    override func addHeaderCommands(to menu: NSMenu) {
-        for column in table?.tableColumns ?? [] where column.identifier.rawValue != ProcessColumn.name.rawValue {
-            menu.addItem(
-                ActionMenuItem(column.title, state: column.isHidden ? .off : .on) { [weak self] in
-                    column.isHidden.toggle()
-                    if column.identifier.rawValue == ProcessColumn.threads.rawValue { self?.reportThreadsShown() }
-                })
-        }
-    }
-
-    func reportThreadsShown() {
-        let column = table?.tableColumn(withIdentifier: NSUserInterfaceItemIdentifier(ProcessColumn.threads.rawValue))
-        threadsShown(column.map { !$0.isHidden } ?? false)
-    }
-
     // MARK: Cells
 
     override func name(of pid: pid_t) -> String? { byPID[pid]?.name }
 
     override func configure(_ cell: TableCell, column: ProcessColumn, id pid: pid_t) {
         guard let process = byPID[pid] else { return }
-        cell.show(ProcessFormat.text(column, of: process, userName: userName, cores: cores))
+        cell.show(
+            ProcessFormat.text(column, of: process, userName: userName, publisher: publisher, cores: cores),
+            full: column == .commandLine ? process.commandLine : nil)
         if column == .name { cell.showIcon(ProcessIcons.shared.icon(forPID: pid), reserve: true) }
     }
 
-    /// User names were looked up in the background: shows them, and sorts by them if the list is sorted by user.
-    func userNamesArrived() {
-        userNamesChanged = true
+    /// User names or publishers were looked up in the background: shows them, and sorts by them if the list is.
+    func answersArrived() {
+        answersChanged = true
         refresh()
     }
 

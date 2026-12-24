@@ -11,7 +11,8 @@
 //       stdout as one bench.json result object (scripts/bench.sh collects it) and the text report goes to stderr.
 //       --needs sets what each pass reads (`SamplingNeeds`): all (the default, and P5's definition), processes
 //       (the Processes tab: processes with thread counts, no coalition totals), processes-no-threads (the same
-//       with the Threads column hidden), system (the Performance tab). P5 is judged only with all.
+//       with the Threads column hidden), system (the Performance tab), a Details column's name in `ProcessColumn`
+//       (all, and what that column needs), every-column. P5 is judged only with all.
 //
 //   taskman-bench coalitions <process-name>...
 //       Prints the coalition totals of the named processes, for the manual Activity Monitor check
@@ -73,9 +74,16 @@ args.removeAll { $0.hasPrefix("--needs=") }
 let needs: SamplingNeeds
 switch needsName {
 case "all": needs = .everything
-case "processes": needs = SamplingNeeds(processes: true, threadCounts: true, coalitions: .none)
-case "processes-no-threads": needs = SamplingNeeds(processes: true, threadCounts: false, coalitions: .none)
+case "processes": needs = SamplingNeeds(processes: true, details: .threadCounts, coalitions: .none)
+case "processes-no-threads": needs = SamplingNeeds(processes: true, coalitions: .none)
 case "system": needs = .systemOnly
+case "every-column":
+    needs = SamplingNeeds(
+        processes: true, details: ProcessColumn.allCases.reduce(into: []) { $0.formUnion($1.details) },
+        coalitions: .all)
+case let name where ProcessColumn(rawValue: name) != nil:
+    needs = SamplingNeeds(
+        processes: true, details: ProcessColumn(rawValue: name)!.details.union(.threadCounts), coalitions: .all)
 default:
     FileHandle.standardError.write(Data("unknown --needs value: \(needsName)\n".utf8))
     exit(2)

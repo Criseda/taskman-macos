@@ -19,10 +19,11 @@ public enum PrivateAPI {
             (responsibleSymbol, "grouping step 1: responsible pid"),
             (coalitionUsageSymbol, "coalition totals on Apps-tab rows"),
         ] + IOReport.symbols.map { ($0, "clock speed on the Performance page") }
+        + AppEvents.symbols.map { ($0, "Not responding in the Status column") }
 
     /// True when `name` can be found in the loaded system libraries.
     public static func resolves(_ name: String) -> Bool {
-        _ = IOReport.library
+        _ = (IOReport.library, AppEvents.library)
         return dlsym(rtldDefault, name) != nil
     }
 
@@ -124,6 +125,51 @@ public enum PrivateAPI {
             return Functions(
                 copyChannels: copyChannels, subscribe: subscribe, createSamples: createSamples,
                 channelName: channelName, stateCount: stateCount, stateName: stateName, stateResidency: residency)
+        }
+    }
+
+    // MARK: Apps that do not respond
+
+    /// What macOS asks before it shows the spinning cursor. Needs no privileges, but a login session. The process serial
+    /// numbers it takes are deprecated, with nothing in their place.
+    enum AppEvents {
+        /// Loaded in the app already; for the tests and the bench, which have no windows.
+        nonisolated(unsafe) fileprivate static let library = dlopen(
+            "/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices", RTLD_LAZY)
+        fileprivate static let symbols = ["CGSMainConnectionID", "GetProcessForPID", "CGSEventIsAppUnresponsive"]
+
+        /// `ProcessSerialNumber`.
+        struct Serial {
+            var high: UInt32 = 0
+            var low: UInt32 = 0
+        }
+        fileprivate typealias Connection = @convention(c) () -> Int32
+        fileprivate typealias SerialForPID = @convention(c) (pid_t, UnsafeMutableRawPointer) -> Int32
+        fileprivate typealias IsUnresponsive = @convention(c) (Int32, UnsafeRawPointer) -> Bool
+
+        struct Functions {
+            fileprivate let connection: Connection
+            fileprivate let serialForPID: SerialForPID
+            fileprivate let isUnresponsive: IsUnresponsive
+
+            /// Nil for a process that is not an app.
+            func serial(of pid: pid_t) -> Serial? {
+                var serial = Serial()
+                return serialForPID(pid, &serial) == 0 ? serial : nil
+            }
+
+            func isUnresponsive(_ serial: Serial) -> Bool {
+                withUnsafeBytes(of: serial) { isUnresponsive(connection(), $0.baseAddress!) }
+            }
+        }
+
+        /// Nil if macOS no longer has any one of them.
+        static func functions() -> Functions? {
+            guard library != nil, let connection: Connection = symbol(symbols[0]),
+                let serialForPID: SerialForPID = symbol(symbols[1]),
+                let isUnresponsive: IsUnresponsive = symbol(symbols[2])
+            else { return nil }
+            return Functions(connection: connection, serialForPID: serialForPID, isUnresponsive: isUnresponsive)
         }
     }
 

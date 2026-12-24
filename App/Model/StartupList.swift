@@ -132,6 +132,14 @@ private protocol LaunchdJobReading {
 enum Publishers {
     static let lookup = BackgroundLookup<ProgramFile, String?> { read($0.path) }
 
+    /// What the Details page's Publisher column shows, by the program's path (SPEC 4.2): blank when the program cannot be
+    /// read, which says nothing about its signature. Looked at again after a minute, as an update can replace the program;
+    /// its signature is read again only if it did.
+    static let names = BackgroundLookup<String, String>(lifetime: .seconds(60)) { path in
+        guard let file = ProgramFile(path), access(path, R_OK) == 0 else { return "" }
+        return lookup.value(file) ?? "Unsigned"
+    }
+
     /// Only a certificate Apple issued counts: anyone can make one that says "Microsoft". The program's own bytes are not
     /// checked, which would mean reading all of it; macOS does that when it runs.
     private static func read(_ program: String) -> String? {

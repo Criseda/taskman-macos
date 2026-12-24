@@ -9,7 +9,7 @@ public struct ProgramFile: Sendable, Hashable {
     private let changedNanos: Int
 
     /// Nil when there is no such file, or the path is not a full one.
-    init?(_ path: String) {
+    public init?(_ path: String) {
         var info = stat()
         guard path.hasPrefix("/"), stat(path, &info) == 0 else { return nil }
         self.path = path

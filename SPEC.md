@@ -70,14 +70,15 @@ The window follows Windows 11's Task Manager, whose sidebar, toolbar search and 
 ### 4.2 Details page
 Every process, one row each (Windows' Details page).
 - Flat list and tree view (toggle). (M)
-- Columns: Name, PID, Status, User, CPU %, Memory, Threads, Disk read/s, Disk write/s. Sortable. (M)
+- Columns: Name, PID, Status, CPU %, Memory, Disk read, Disk write. Sortable. They fit the default window without scrolling sideways (the maintainer's decision, 2026-12-24). (M)
 - More columns, hidden until chosen in the header's menu (the sampler reads a column's data only while it is shown):
+  - User and Threads. (T)
   - CPU time: the CPU time the process has used since it started, as in Windows' Details page. (T)
   - Command line: the program and its arguments, as in Windows' Details page, for the user's own processes; "—" for those of other users. The tooltip shows all of it. Arguments can hold passwords, so TaskMan never saves them, and never shows the environment variables that macOS returns with them (the maintainer's decision, 2026-12-23, issue #48). (T)
   - Kind: "Apple silicon", or "Intel" for a process running under Rosetta. (T)
   - Publisher: the developer named in the executable's code signature, "Apple" for Apple's, or "Unsigned"; read once per executable. (T)
   - Preventing sleep: Yes while the process holds a power assertion that keeps the Mac or its display awake (IOKit's `IOPMCopyAssertionsByProcess`). (T)
-- Status: "Running" or "Suspended" (stopped by a signal). "Not responding" for a hung app is added only if the ticket finds a way to detect it that obeys AGENTS.md's private-API rules; otherwise it moves to §9. (T)
+- Status: "Running", "Suspended" (stopped by a signal), or "Not responding" for an app with a Dock icon that has left a click or a key unanswered, as macOS judges it. (T; M for "Not responding")
 - Processes owned by other users show "—" for CPU %, Memory, Threads and Disk, with the tooltip "Needs admin helper (v1.1)". (T for the values, M for the tooltip)
 - Search filters by name, PID or bundle ID as you type. (T)
 
