@@ -27,14 +27,16 @@ final class WindowModel {
     var selection = ListSelection()
     /// The inspector is on screen, also while it slides away. Without this it would go on reading its process when closed.
     var isInspectorOpen = false
-    /// A Force click opened the inspector: the next ordinary click in the list or another page closes it, and a relaunch
-    /// does not bring it back.
-    @ObservationIgnored var isPeeking = false
+    /// The inspector shows what a Force click asked for, even if it was open before: the next ordinary click in the list or
+    /// another page closes it, and a relaunch does not bring it back.
+    @ObservationIgnored var isPeeking = false {
+        didSet { saveShowsInspector() }
+    }
     /// View → Show Inspector, kept after a relaunch. It shows beside the lists only.
     var showsInspector: Bool {
         didSet {
             if !showsInspector { isPeeking = false }
-            UserDefaults.standard.set(showsInspector && !isPeeking, forKey: Self.showsInspectorKey)
+            saveShowsInspector()
         }
     }
     /// The sidebar shows icons without names (`MainSplitViewController`).
@@ -60,6 +62,10 @@ final class WindowModel {
     private static let showsInspectorKey = "inspector.shown"
     private static let alwaysOnTopKey = "alwaysOnTop"
     private static let showsCoresKey = "performance.logicalProcessors"
+
+    private func saveShowsInspector() {
+        UserDefaults.standard.set(showsInspector && !isPeeking, forKey: Self.showsInspectorKey)
+    }
 
     init() {
         showsInspector = UserDefaults.standard.bool(forKey: Self.showsInspectorKey)

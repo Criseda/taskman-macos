@@ -98,17 +98,17 @@ final class MainSplitViewController: NSSplitViewController {
 
     /// A Force click on a row.
     @objc func peek(_ sender: Any?) {
-        guard !windowModel.showsInspector else { return }
+        guard canShowInspector else { return }
         windowModel.isPeeking = true
-        toggleInspector(sender)
+        if !windowModel.showsInspector { toggleInspector(sender) }
     }
 
-    /// A Force click on the row the inspector shows, if it is open.
+    /// A Force click on the row that was selected already: a second one closes what the first opened.
     @objc func togglePeek(_ sender: Any?) {
-        if windowModel.showsInspector { toggleInspector(sender) } else { peek(sender) }
+        if windowModel.isPeeking { toggleInspector(sender) } else { peek(sender) }
     }
 
-    /// An ordinary click in the list. An inspector opened with the button or the menu stays.
+    /// An ordinary click in the list. Without a Force click before it, an inspector opened with the button or menu stays.
     @objc func endPeek(_ sender: Any?) {
         if windowModel.isPeeking { toggleInspector(sender) }
     }

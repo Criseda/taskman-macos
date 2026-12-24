@@ -512,6 +512,8 @@ final class TaskOutlineView: NSOutlineView {
         RunLoop.current.add(pressure, forMode: .eventTracking)
         super.mouseDown(with: event)
         pressure.invalidate()
+        // What came since the timer last fired.
+        readPressure()
         pressed = nil
         // Known only now: a Force click starts as an ordinary one.
         if !wasForceClick { tryToPerform(#selector(MainSplitViewController.endPeek(_:)), with: self) }
@@ -529,7 +531,7 @@ final class TaskOutlineView: NSOutlineView {
         }
     }
 
-    /// Opens the inspector for the row, and closes it on the row it already shows.
+    /// Opens the inspector for the row, and closes it on the row that a Force click opened it for.
     private func forceClicked(_ item: Any, wasSelected: Bool) {
         let row = self.row(forItem: item)
         guard row >= 0 else { return }
