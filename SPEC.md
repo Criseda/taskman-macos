@@ -77,7 +77,7 @@ Every process, one row each (Windows' Details page).
   - Kind: "Apple silicon", or "Intel" for a process running under Rosetta. (T)
   - Publisher: the developer named in the executable's code signature, "Apple" for Apple's, or "Unsigned"; read once per executable. (T)
   - Preventing sleep: Yes while the process holds a power assertion that keeps the Mac or its display awake (IOKit's `IOPMCopyAssertionsByProcess`). (T)
-- Status: "Running" or "Suspended" (stopped by a signal). "Not responding" for a hung app is added only if the ticket finds a way to detect it that obeys AGENTS.md's private-API rules; otherwise it moves to §9. (T)
+- Status: "Running", "Suspended" (stopped by a signal), or "Not responding" for an app with a Dock icon that has left a click or a key unanswered, as macOS judges it. (T; M for "Not responding")
 - Processes owned by other users show "—" for CPU %, Memory, Threads and Disk, with the tooltip "Needs admin helper (v1.1)". (T for the values, M for the tooltip)
 - Search filters by name, PID or bundle ID as you type. (T)
 
