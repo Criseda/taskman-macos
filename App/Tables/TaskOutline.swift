@@ -489,29 +489,43 @@ final class TaskOutlineView: NSOutlineView {
     /// While the coordinator, not the user, opens and closes rows.
     var syncing = false
 
-    /// The row under the last click, and whether it alone was selected before: the click selects it before the trackpad is
-    /// pressed harder, and by then a new sample may have moved it.
-    private var pressed: (item: Any, wasSelected: Bool, location: NSPoint)?
+    /// The row under a click that may become a Force click, and whether it alone was selected before: the click selects it
+    /// before the trackpad is pressed harder, and by then a new sample may have moved it.
+    private var pressed: (item: Any, wasSelected: Bool)?
 
+    /// Follows the pressure while the button is down. AppKit's table reads the events itself until the button is up and
+    /// leaves those of the pressure in the queue, so neither `pressureChange` nor `quickLook` is called for a Force click
+    /// (logged with real presses, 2026-12-24, macOS 27.3).
     override func mouseDown(with event: NSEvent) {
         let row = self.row(at: convert(event.locationInWindow, from: nil))
-        pressed = item(atRow: row).map { ($0, selectedRowIndexes == [row], event.locationInWindow) }
+        guard event.modifierFlags.isDisjoint(with: [.command, .shift, .control]), let item = item(atRow: row),
+            delegate?.outlineView?(self, shouldSelectItem: item) ?? true
+        else { return super.mouseDown(with: event) }
+        pressed = (item, selectedRowIndexes == [row])
+        let pressure = Timer(timeInterval: 0.02, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.readPressure() }
+        }
+        RunLoop.current.add(pressure, forMode: .eventTracking)
         super.mouseDown(with: event)
+        pressure.invalidate()
+        pressed = nil
     }
 
-    /// A Force click, or a tap with three fingers, as System Settings says: opens the inspector for the row, and closes it
-    /// on the row it already shows.
-    override func quickLook(with event: NSEvent) {
-        let location = event.locationInWindow
-        var row = self.row(at: convert(location, from: nil))
-        var wasSelected = selectedRowIndexes == [row]
-        if let pressed, hypot(pressed.location.x - location.x, pressed.location.y - location.y) < 8,
-            NSEvent.pressedMouseButtons & 1 != 0
+    private func readPressure() {
+        while let event = NSApp.nextEvent(
+            matching: .pressure, until: .distantPast, inMode: .eventTracking, dequeue: true)
         {
-            row = self.row(forItem: pressed.item)
-            wasSelected = pressed.wasSelected
+            // Stage 2 is the second, deeper click. Once a press.
+            guard event.stage >= 2, let pressed else { continue }
+            self.pressed = nil
+            forceClicked(pressed.item, wasSelected: pressed.wasSelected)
         }
-        guard let item = item(atRow: row), delegate?.outlineView?(self, shouldSelectItem: item) ?? true else { return }
+    }
+
+    /// Opens the inspector for the row, and closes it on the row it already shows.
+    private func forceClicked(_ item: Any, wasSelected: Bool) {
+        let row = self.row(forItem: item)
+        guard row >= 0 else { return }
         if selectedRowIndexes != [row] { selectRowIndexes([row], byExtendingSelection: false) }
         let action =
             wasSelected
