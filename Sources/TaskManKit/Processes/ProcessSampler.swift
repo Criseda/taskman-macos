@@ -29,13 +29,16 @@ public final class ProcessSampler {
         var responsiblePID: pid_t?
         /// From `proc_pid_rusage`, for the current user's processes: a different start time means a reused pid.
         var startTime: UInt64?
-        // Read when first asked for, and after each recheck: `exec` changes them, and can keep the name.
+        // Read when first asked for, and again every `detailsPeriod` passes: `exec` changes them, and can keep the name.
         var commandLine: String?
         var isTranslated: Bool?
     }
 
     /// Re-reads each cached process every `recheckPeriod` passes (see the type's comment).
     static let recheckPeriod: UInt32 = 10
+    /// Once a minute at Normal, a multiple of `recheckPeriod`. At every recheck, reading command lines and kinds again added
+    /// 1.6 ms to a pass (2026-12-24, 504 processes).
+    static let detailsPeriod: UInt32 = 60
 
     private var pidBuffer: [pid_t] = []
     private var pidCount = 0
@@ -159,6 +162,14 @@ public final class ProcessSampler {
             // Reads that failed once are retried at each recheck, so a row does not keep a cut-down name or miss
             // its coalition.
             var changed = false
+            // `exec` can keep all of the above.
+            if (UInt32(bitPattern: pid) &+ pass) % Self.detailsPeriod == 0,
+                cached.commandLine != nil || cached.isTranslated != nil
+            {
+                cached.commandLine = nil
+                cached.isTranslated = nil
+                changed = true
+            }
             if cached.path == nil, let path = Self.path(pid) {
                 cached.path = path
                 cached.name = Self.name(path: path, comm: sbi.pbsi_comm)

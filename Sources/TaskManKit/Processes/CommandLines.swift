@@ -45,8 +45,11 @@ enum CommandLines {
         let program = String(decoding: strings[..<pathEnd], as: UTF8.self)
         if let first = arguments.first, name(first) != name(program) {
             // Some programs write a title over their arguments. One that fills their room leaves fewer strings than were
-            // counted, and the next ones are the environment's.
-            while arguments.count > 1, isVariable(arguments.last!) { arguments.removeLast() }
+            // counted, and the next ones are the environment's: nothing from the first that may be a variable is shown,
+            // even if that cuts off arguments of a program started under another name.
+            if let variable = arguments.dropFirst().firstIndex(where: isVariable) {
+                arguments.removeSubrange(variable...)
+            }
         }
         // What is left of the arguments after a shorter title.
         while arguments.count > 1, arguments.last!.isEmpty { arguments.removeLast() }
@@ -59,10 +62,10 @@ enum CommandLines {
         return name.first == "-" ? name.dropFirst() : name
     }
 
-    /// Whether it reads "NAME=value".
+    /// Whether it reads "NAME=value" and is no option ("--name=value"). Names can hold any character: exported bash
+    /// functions are "BASH_FUNC_name%%".
     private static func isVariable(_ text: String) -> Bool {
-        guard let equals = text.firstIndex(of: "="), equals > text.startIndex else { return false }
-        return text[..<equals].allSatisfy { $0.isLetter || $0.isNumber || $0 == "_" }
+        text.first != "-" && text.dropFirst().contains("=")
     }
 
     /// In quotation marks when it would otherwise read as several, or as none.

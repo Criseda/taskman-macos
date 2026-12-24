@@ -76,4 +76,55 @@ struct BackgroundLookupTests {
         #expect(lookup.value(1) == nil)
         #expect(count.withLock { $0 } == 1)
     }
+
+    @Test("an answer with a lifetime is looked up again, stands meanwhile, and is news only if it changed")
+    func lifetime() async {
+        let answers = Mutex(["old", "old", "new"])
+        let count = Mutex(0)
+        let lookup = BackgroundLookup<Int, String>(lifetime: .zero) { _ in
+            count.withLock { $0 += 1 }
+            return answers.withLock { $0.count > 1 ? $0.removeFirst() : $0[0] }
+        }
+        let watcher = Watcher()
+        let calls = Mutex(0)
+        lookup.observe(watcher) { [weak watcher] in
+            calls.withLock { $0 += 1 }
+            watcher?.called()
+        }
+        var iterator = watcher.calls.makeAsyncIterator()
+        #expect(lookup.known(1) == nil)
+        await iterator.next()
+        #expect(lookup.known(1) == "old")
+        while count.withLock({ $0 }) < 3 {
+            #expect(lookup.known(1) != nil)
+            await Task.yield()
+        }
+        await iterator.next()
+        #expect(lookup.known(1) == "new")
+        // The first answer and the changed one; the same again was none.
+        #expect(calls.withLock { $0 } == 2)
+    }
+
+    @Test("an answer that was found by waiting for it is still news to those who asked before")
+    func foundMeanwhile() async {
+        let gate = DispatchSemaphore(value: 0)
+        let isFirst = Mutex(true)
+        let lookup = BackgroundLookup<Int, Int> { key in
+            if isFirst.withLock({ first in
+                defer { first = false }; return first
+            }) {
+                gate.wait()
+            }
+            return key
+        }
+        let watcher = Watcher()
+        lookup.observe(watcher) { [weak watcher] in watcher?.called() }
+        #expect(lookup.known(1) == nil)
+        while isFirst.withLock({ $0 }) { await Task.yield() }
+        #expect(lookup.value(1) == 1)
+        gate.signal()
+        var iterator = watcher.calls.makeAsyncIterator()
+        await iterator.next()
+        #expect(lookup.known(1) == 1)
+    }
 }

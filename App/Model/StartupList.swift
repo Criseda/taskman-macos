@@ -133,8 +133,9 @@ enum Publishers {
     static let lookup = BackgroundLookup<ProgramFile, String?> { read($0.path) }
 
     /// What the Details page's Publisher column shows, by the program's path (SPEC 4.2): blank when the program cannot be
-    /// read, which says nothing about its signature.
-    static let names = BackgroundLookup<String, String> { path in
+    /// read, which says nothing about its signature. Looked at again after a minute, as an update can replace the program;
+    /// its signature is read again only if it did.
+    static let names = BackgroundLookup<String, String>(lifetime: .seconds(60)) { path in
         guard let file = ProgramFile(path), access(path, R_OK) == 0 else { return "" }
         return lookup.value(file) ?? "Unsigned"
     }

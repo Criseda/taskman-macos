@@ -5,9 +5,14 @@ import Synchronization
 /// Answers that take a system call and then stay the same (a user's name, a bundle's ID), looked up once each on a
 /// background queue so that the main thread never waits for one. A table asks with `known`, draws without the
 /// answers it does not have yet, and is told through `observe` when more have arrived.
-public final class BackgroundLookup<Key: Hashable & Sendable, Value: Sendable>: Sendable {
+///
+/// Answers that can change after all are looked up again once they are older than `lifetime`, when next asked for; until
+/// then, and if nothing changed, the old one stands.
+public final class BackgroundLookup<Key: Hashable & Sendable, Value: Sendable & Equatable>: Sendable {
     private struct State {
         var values: [Key: Value] = [:]
+        /// When each was looked up; kept only with a `lifetime`.
+        var times: [Key: ContinuousClock.Instant] = [:]
         /// Every key asked for, so each is looked up once.
         var asked = Set<Key>()
         var waiting: [Key] = []
@@ -24,24 +29,31 @@ public final class BackgroundLookup<Key: Hashable & Sendable, Value: Sendable>: 
     private let state = Mutex(State())
     private let queue = DispatchQueue(label: "BackgroundLookup", qos: .userInitiated)
     private let lookUp: @Sendable (Key) -> Value
+    private let lifetime: Duration?
     @MainActor private var observers: [ObjectIdentifier: Observer] = [:]
 
     /// The longest an answer waits to be shown together with others still being looked up: a slow one (a directory
     /// server that does not respond) does not hold back the rest.
     private static var patience: DispatchTimeInterval { .milliseconds(100) }
 
-    public init(_ lookUp: @escaping @Sendable (Key) -> Value) {
+    public init(lifetime: Duration? = nil, _ lookUp: @escaping @Sendable (Key) -> Value) {
+        self.lifetime = lifetime
         self.lookUp = lookUp
     }
 
     /// The answer, or nil until it is there; the first call for a key starts looking it up. Never waits for one.
     public func known(_ key: Key) -> Value? {
         let (value, start) = state.withLock { state -> (Value?, Bool) in
-            if let value = state.values[key] { return (value, false) }
-            guard state.asked.insert(key).inserted else { return (nil, false) }
+            let value = state.values[key]
+            if value != nil {
+                guard let lifetime, let time = state.times[key], ContinuousClock.now - time > lifetime else {
+                    return (value, false)
+                }
+            }
+            guard state.asked.insert(key).inserted else { return (value, false) }
             state.waiting.append(key)
             defer { state.loading = true }
-            return (nil, !state.loading)
+            return (value, !state.loading)
         }
         if start { queue.async { self.load() } }
         return value
@@ -74,7 +86,13 @@ public final class BackgroundLookup<Key: Hashable & Sendable, Value: Sendable>: 
             for key in batch {
                 let value = lookUp(key)
                 let first = state.withLock { state in
-                    state.values[key] = value
+                    var isAgain = false
+                    if lifetime != nil {
+                        isAgain = state.times.updateValue(.now, forKey: key) != nil
+                        state.asked.remove(key)
+                    }
+                    // The first answer is news even if `value(_:)` found it meanwhile: a table still waits for it.
+                    if state.values.updateValue(value, forKey: key) == value, isAgain { return false }
                     defer { state.news = true }
                     return !state.news
                 }

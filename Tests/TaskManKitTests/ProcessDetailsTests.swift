@@ -36,6 +36,12 @@ struct ProcessDetailsTests {
     func rewrittenArguments() {
         #expect(Self.parse(Self.reply(count: 3, ["My Backend", "", "", "SECRET=1"])) == "\"My Backend\"")
         #expect(Self.parse(Self.reply(count: 3, ["my server", "SECRET=1", "B=2", "C=3"])) == "\"my server\"")
+        // The environment can have names with any character, after others.
+        #expect(
+            Self.parse(Self.reply(count: 3, ["my server", "SECRET=1", "BASH_FUNC_which%%=() {", "C=3"]))
+                == "\"my server\"")
+        // Options are not variables, so those of a program started under another name stay.
+        #expect(Self.parse(Self.reply(count: 3, ["other", "--port=80", "-v", "SECRET=1"])) == "other --port=80 -v")
         // Arguments of that form stay when nothing was rewritten.
         #expect(Self.parse(Self.reply(count: 2, ["tool", "CC=clang", "SECRET=1"])) == "tool CC=clang")
         #expect(Self.parse(Self.reply(count: 2, path: "/bin/zsh", ["-zsh", "A=1", "SECRET=1"])) == "-zsh A=1")

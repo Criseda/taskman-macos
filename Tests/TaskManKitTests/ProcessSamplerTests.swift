@@ -174,4 +174,31 @@ struct ProcessSamplerTests {
         #expect(after.name == "sleep")
         #expect(after.path == "/bin/sleep")
     }
+
+    @Test(
+        "a program that starts itself again with other arguments shows them within `detailsPeriod` passes",
+        .timeLimit(.minutes(1)))
+    func execRefreshesCommandLine() async throws {
+        let sampler = ProcessSampler()
+        let child = Process()
+        child.executableURL = URL(fileURLWithPath: "/bin/bash")
+        child.arguments = ["-c", "read -r; exec /bin/bash -c 'read -r' again"]
+        let input = Pipe()
+        child.standardInput = input
+        try child.run()
+        defer { child.terminate() }
+        let pid = child.processIdentifier
+        // None for a moment while it starts: macOS refuses its arguments until `exec` is done.
+        func line(_ sampler: ProcessSampler) -> String? {
+            sampler.sample(details: .commandLine).first { $0.pid == pid }?.commandLine
+        }
+
+        while line(sampler) == nil { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(line(sampler)?.hasSuffix(" again") == false)
+        try input.fileHandleForWriting.write(contentsOf: Data("\n".utf8))
+        while line(ProcessSampler())?.hasSuffix(" again") != true { try await Task.sleep(for: .milliseconds(10)) }
+        var after = line(sampler)
+        for _ in 1..<ProcessSampler.detailsPeriod where after?.hasSuffix(" again") != true { after = line(sampler) }
+        #expect(after?.hasSuffix(" again") == true)
+    }
 }

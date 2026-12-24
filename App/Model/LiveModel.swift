@@ -39,7 +39,8 @@ final class LiveModel {
     @ObservationIgnored private var needs: SamplingNeeds
     /// What the shown columns of each list need; the lists report it when they open.
     @ObservationIgnored private var details: [Page: ProcessDetails] = [
-        .processes: LiveModel.initialDetails(GroupColumn.self), .details: LiveModel.initialDetails(ProcessColumn.self),
+        .processes: LiveModel.savedDetails(.processes) ?? LiveModel.initialDetails(GroupColumn.self),
+        .details: LiveModel.savedDetails(.details) ?? LiveModel.initialDetails(ProcessColumn.self),
     ]
     /// The last change of settings sent to the sampler. Each waits for the one before, so they arrive in order;
     /// they run off the main actor, so none waits for the main thread.
@@ -65,7 +66,14 @@ final class LiveModel {
         }
     }
 
-    /// Before a list reports its columns: those it shows at first.
+    /// What the list's columns needed when it last reported them, so that Refresh Now reads it for a page not opened yet.
+    private static func savedDetails(_ page: Page) -> ProcessDetails? {
+        (UserDefaults.standard.object(forKey: detailsKey(page)) as? Int).map(ProcessDetails.init(rawValue:))
+    }
+
+    private static func detailsKey(_ page: Page) -> String { "\(page.rawValue).columnsNeed" }
+
+    /// Before a list has ever reported its columns: those it shows at first.
     private static func initialDetails<Column: TaskColumn>(_: Column.Type) -> ProcessDetails {
         Column.allCases.reduce(into: []) { if !$1.startsHidden { $0.formUnion($1.details) } }
     }
@@ -85,7 +93,10 @@ final class LiveModel {
     /// Paused holds the numbers across pages: a snapshot with processes is never replaced, nor any by Performance, and
     /// such columns and the clock speeds stay blank if they were not read. Only without one does Paused sample, once, as at launch.
     func show(_ page: Page, details: ProcessDetails? = nil) {
-        if let details { self.details[page] = details }
+        if let details, details != self.details[page] || Self.savedDetails(page) == nil {
+            self.details[page] = details
+            UserDefaults.standard.set(details.rawValue, forKey: Self.detailsKey(page))
+        }
         let needs = page.needs(details: self.details[page] ?? [])
         guard needs != self.needs else { return }
         let gainsProcesses = needs.processes && !self.needs.processes
