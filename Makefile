@@ -4,6 +4,9 @@ SWIFT ?= swift
 CONFIGURATION ?= Release
 DERIVED_DATA := build/DerivedData
 APP := $(DERIVED_DATA)/Build/Products/$(CONFIGURATION)/TaskMan.app
+# Sparkle is public: without `netrc`, Xcode asks for the GitHub password in the keychain before it downloads it. Its
+# version comes from Package.resolved only.
+PACKAGES := -packageAuthorizationProvider netrc -onlyUsePackageVersionsFromResolvedFile
 LINT_PATHS := App Sources Tests Package.swift
 
 .PHONY: build run test lint format bench bench-1hz release clean
@@ -11,7 +14,8 @@ LINT_PATHS := App Sources Tests Package.swift
 ## The app, ad-hoc signed (CONFIGURATION=Debug for a debug build).
 build:
 	xcodebuild -project TaskMan.xcodeproj -scheme TaskMan -configuration $(CONFIGURATION) \
-		-destination 'platform=macOS,arch=arm64' -derivedDataPath $(DERIVED_DATA) build
+		-destination 'platform=macOS,arch=arm64' -derivedDataPath $(DERIVED_DATA) \
+		$(PACKAGES) build
 
 run: build
 	open "$(APP)"

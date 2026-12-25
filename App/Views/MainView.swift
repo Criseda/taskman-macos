@@ -54,6 +54,7 @@ struct PageView: View {
     let window: WindowModel
     let endTasks: EndTasks
     let background: BackgroundMode
+    let updates: Updates
     @State private var login = LoginItem()
 
     var body: some View {
@@ -84,7 +85,7 @@ struct PageView: View {
         case .startupApps:
             StartupPage(window: window)
         case .settings:
-            SettingsPage(background: background, login: login)
+            SettingsPage(background: background, login: login, updates: updates)
         }
     }
 }

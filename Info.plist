@@ -11,5 +11,20 @@
 		<key>MallocSpaceEfficient</key>
 		<string>1</string>
 	</dict>
+	<!-- Updates (SPEC 4.8). Each GitHub release carries the list of versions, so the newest release's is the one read. -->
+	<key>SUFeedURL</key>
+	<string>https://github.com/Criseda/taskman-macos/releases/latest/download/appcast.xml</string>
+	<!-- `Updates` decides when to check: Sparkle's own schedule is a timer that also runs with the window closed. -->
+	<key>SUEnableAutomaticChecks</key>
+	<false/>
+	<key>SUAllowsAutomaticUpdates</key>
+	<false/>
+	<!-- The list and the zip must both carry the maintainer's signature, checked before the zip is opened. -->
+	<key>SUVerifyUpdateBeforeExtraction</key>
+	<true/>
+	<key>SURequireSignedFeed</key>
+	<true/>
+	<key>SUAllowsPackageUpdates</key>
+	<false/>
 </dict>
 </plist>

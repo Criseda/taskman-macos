@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		7A5C00000000000000000021 /* TaskManKit in Frameworks */ = {isa = PBXBuildFile; productRef = 7A5C00000000000000000020 /* TaskManKit */; };
+		7A5C00000000000000000023 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = 7A5C00000000000000000022 /* Sparkle */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -28,6 +29,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				7A5C00000000000000000021 /* TaskManKit in Frameworks */,
+				7A5C00000000000000000023 /* Sparkle in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -71,6 +73,7 @@
 			name = TaskMan;
 			packageProductDependencies = (
 				7A5C00000000000000000020 /* TaskManKit */,
+				7A5C00000000000000000022 /* Sparkle */,
 			);
 			productName = TaskMan;
 			productReference = 7A5C00000000000000000010 /* TaskMan.app */;
@@ -102,6 +105,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				7A5C00000000000000000005 /* XCLocalSwiftPackageReference "." */,
+				7A5C00000000000000000006 /* XCRemoteSwiftPackageReference "Sparkle" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 7A5C00000000000000000004 /* Products */;
@@ -252,10 +256,26 @@
 		};
 /* End XCLocalSwiftPackageReference section */
 
+/* Begin XCRemoteSwiftPackageReference section */
+		7A5C00000000000000000006 /* XCRemoteSwiftPackageReference "Sparkle" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/sparkle-project/Sparkle";
+			requirement = {
+				kind = exactVersion;
+				version = 2.11.1;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
 /* Begin XCSwiftPackageProductDependency section */
 		7A5C00000000000000000020 /* TaskManKit */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = TaskManKit;
+		};
+		7A5C00000000000000000022 /* Sparkle */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 7A5C00000000000000000006 /* XCRemoteSwiftPackageReference "Sparkle" */;
+			productName = Sparkle;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

@@ -21,3 +21,15 @@ oldest macOS TaskMan supports, whose runners have no Xcode 27.
 
 The release app is archived (`xcodebuild archive`), not built: a plain build carries the `get-task-allow` entitlement,
 which lets other processes attach to TaskMan. The benches measure the plain build: the same code, with its symbols.
+
+## Updates (Sparkle)
+
+Sparkle is a package of the app target only, at an exact version. To update it, change the version in the Xcode project
+and run `xcodebuild -resolvePackageDependencies -project TaskMan.xcodeproj -packageAuthorizationProvider netrc`, which
+rewrites `Package.resolved`; the build takes the version from there. Its licence ships with the app
+(`App/Updates/Sparkle License.txt`): replace it with the new version's.
+
+The app installs only what the maintainer's EdDSA key has signed, both the list of versions and the zip. The private key
+is in the maintainer's login keychain and nowhere in the repository; the public one is `SUPublicEDKey` in `Info.plist`.
+TaskMan has no Developer ID, so the key cannot be replaced for apps already installed: if it is lost, their users must
+download a new version by hand. Keep a copy of it somewhere safe.

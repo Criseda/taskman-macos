@@ -17,7 +17,7 @@ Keep this file short: it is read in every session. Details go in the files above
 
 ## Repository layout
 
-- `App/`: the macOS app target, UI only. A folder-synchronised group in `TaskMan.xcodeproj`: new files need no project edit. `Model/` (snapshots, page, search), `Views/` (SwiftUI pages), `Tables/` (the one table both lists use), `Graphs/`, `Hotkey/` (hotkey, background mode, menu-bar item).
+- `App/`: the macOS app target, UI only. A folder-synchronised group in `TaskMan.xcodeproj`: new files need no project edit. `Model/` (snapshots, page, search), `Views/` (SwiftUI pages), `Tables/` (the one table both lists use), `Graphs/`, `Hotkey/` (hotkey, background mode, menu-bar item), `Updates/` (Sparkle).
 - `Sources/TaskManKit/`: all system data, no UI. `Sampler/`, `Processes/`, `System/`, `Grouping/`, `Control/` (ending tasks, Run New Task), `Startup/`, `Util/`. `PrivateAPI.swift` is the **only** place private symbols are declared.
 - `Sources/taskman-bench/`: the command-line tool behind the benchmarks and the grouping fixtures.
 - `Tests/TaskManKitTests/`, `scripts/`, `docs/`. `spikes/` holds the Phase 0 experiments, neither built nor shipped.
@@ -73,6 +73,8 @@ Name branches `ticket-<n>-<short-name>` (for example `ticket-1-scaffold`) and ad
 - Graphs are Core Animation layers (`GraphLines`), redrawn once per sample: they step, as Windows' and Activity Monitor's do. Smooth scrolling was built and looked odd to the maintainer (2026-12-22): do not bring it back.
   Not a `Canvas`: with the page's graphs in canvases the app's footprint was 146 MB, against 29 MB with layers, at the same 3.6 % CPU (2026-12-22, one 20 s run each).
 - `TaskManKit` must not import SwiftUI or AppKit (Foundation, Darwin and IOKit only), so it stays testable and benchmarkable on its own.
+- Updates (`Updates`, SPEC 4.8): Sparkle's own schedule stays off, as it is a timer that also runs with the window closed.
+  TaskMan checks when the window opens, at most once a day, and only then makes Sparkle's updater. Benches never check.
 - Ending a task never blocks the UI. Show errors inline.
 - **App shell (decision D3, revised 2026-12-20):** a plain AppKit application (`main.swift`) whose `AppDelegate` owns the window, the menus, the hotkey and the activation policy. SwiftUI draws the sidebar and the pages; tables are `NSOutlineView` through `NSViewRepresentable`.
   - The window is built as Apple's own apps build theirs: `NSSplitViewController` with a sidebar item, and a unified `NSToolbar` with the standard `NSSearchToolbarItem` (the maintainer's choice over a cheaper plain field). Not SwiftUI's `NavigationSplitView` and `.searchable` (slower to launch), nor a hand-drawn title bar (it hid its own controls).
@@ -155,15 +157,14 @@ file.
 
 ## What is left
 
-0.1.0, the first preview, is released (2026-12-22). For v1, in this order (the maintainer's decision, 2026-12-21):
+0.1.0, the first preview, is released (2026-12-22). For v1, in this order (the maintainer's decision, 2026-12-24):
 
 | # | Ticket | Area | Done when |
 |---|---|---|---|
-| 11 | Updates | new `App/Updates/` | SPEC 4.8 |
-| 14 | README + comparison table | docs | SPEC sections 7 and 8 |
 | 13 | The appcast (the zip, workflow and cask are done) | `scripts/release.sh` | SPEC 4.8, 8 |
+| 14 | README + comparison table | docs | SPEC sections 7 and 8 |
 
-Tickets 1–10, 12 and 15–19 are done: `gh pr list --state merged` has the details.
+Tickets 1–12 and 15–19 are done: `gh pr list --state merged` has the details.
 
 - For the Performance page, the maintainer also approved (2026-12-22, no version set): memory type and composition bar, load by core type, the top apps for a resource, reading a past value by pointing at the graph, and a notice when the Mac slows down against heat.
 - TaskMan stays ad-hoc signed: no Developer ID for now (the maintainer's decision, 2026-12-21).
