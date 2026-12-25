@@ -158,7 +158,7 @@ P5 is measured on back-to-back passes (warm caches); the cost of the app's real 
 | ID | Metric | Budget | Measured with |
 |---|---|---|---|
 | P1 | Background (window closed, hotkey on): CPU | < 0.1 % average over 60 s | `top -l` on the TaskMan PID |
-| P2 | Background: memory footprint | < 35 MB | `footprint` |
+| P2 | Background: memory footprint | < 40 MB | `footprint` |
 | P3 | Window open, 1 s sampling: CPU | < 2.5 %, median of 3 launches, each averaged over 60 s (6 launches near the budget) | CPU time used (`proc_pid_rusage`) |
 | P4 | Window open: memory footprint | < 80 MB, median of P3's launches, read after each one's 60 s | `footprint` |
 | P5 | One sampler pass (all processes + system) | < 5 ms p95 | `taskman-bench` (signposts) |
@@ -167,6 +167,8 @@ P5 is measured on back-to-back passes (warm caches); the cost of the app's real 
 | P8 | Scrolling 1,000 rows during live updates | no frame > 16 ms | Instruments, Hitches template (manual) |
 | P9 | Memory growth over 24 h with the window open | < 2 MB | `footprint` at start and end (manual soak) |
 | P10 | Release zip size | < 10 MB | CI artifact size |
+
+P2 was 35 MB until 2026-12-25, when the maintainer raised it to 40 MB: `main` was at 35.0 MB with the inspector and the added columns, and the two-line column headers brought it to 36.4 MB. Going lower would mean rebuilding the window each time it opens, which P7 leaves little time for.
 
 P3 was 1.5 % until ticket 5, when the maintainer raised it to 2.5 %: on the reference machine, Activity Monitor updating every 1 s used 4.5 % CPU, and 8.4 % counting `sysmond`, the daemon that gathers its data (two 5-minute runs with the same `top` method, quiet machine).
 
