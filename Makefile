@@ -9,7 +9,7 @@ APP := $(DERIVED_DATA)/Build/Products/$(CONFIGURATION)/TaskMan.app
 PACKAGES := -packageAuthorizationProvider netrc -onlyUsePackageVersionsFromResolvedFile
 LINT_PATHS := App Sources Tests Package.swift
 
-.PHONY: build run test lint format bench bench-1hz release clean
+.PHONY: build run test lint format bench bench-1hz release publish clean
 
 ## The app, ad-hoc signed (CONFIGURATION=Debug for a debug build).
 build:
@@ -46,6 +46,10 @@ bench-1hz:
 ## The release zip, its symbols and notes in dist/ (docs/releasing.md): make release VERSION=0.1.0
 release:
 	scripts/release.sh "$(VERSION)"
+
+## Signs and publishes the draft that the Release workflow made (docs/releasing.md): make publish VERSION=0.2.0
+publish:
+	scripts/publish.sh "$(VERSION)"
 
 clean:
 	$(SWIFT) package clean

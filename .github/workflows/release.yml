@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
-# Publishes a GitHub release when a version tag (v0.1.0, ...) is pushed: scripts/release.sh makes the ad-hoc
-# signed zip and takes the notes from CHANGELOG.md. The `taskman` cask in Criseda/homebrew-tap points at the
-# zip; the tap's daily Bump workflow opens the pull request for each new version (docs/releasing.md).
+# Drafts a GitHub release when a version tag (v0.1.0, ...) is pushed: scripts/release.sh makes the ad-hoc signed zip
+# and takes the notes from CHANGELOG.md. The maintainer then signs and publishes it with `make publish`, as the key for
+# updates is on their Mac only (docs/releasing.md).
 name: Release
 
 on:
@@ -39,11 +39,12 @@ jobs:
       - name: Build and package the app
         run: scripts/release.sh "${GITHUB_REF_NAME#v}"
 
-      - name: Publish the release
+      - name: Draft the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           version="${GITHUB_REF_NAME#v}"
           gh release create "$GITHUB_REF_NAME" \
             "dist/TaskMan-$version.zip" "dist/TaskMan-$version.dSYM.zip" \
-            --verify-tag --title "TaskMan $version" --notes-file dist/release-notes.md
+            --draft --verify-tag --title "TaskMan $version" --notes-file dist/release-notes.md
+          echo "::notice::TaskMan $version is a draft. To publish it, run: make publish VERSION=$version"
