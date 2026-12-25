@@ -150,6 +150,9 @@ file.
     longer slides the other columns aside. Film a whole drag. AppKit also copies header cells byte for byte, so a Swift
     value stored in one crashes. A new total redraws only its own line (`totalChanged`): measuring and drawing every
     title each second was a quarter of the app's CPU use;
+  - AppKit draws a large view (from 147,456 pixels) with the GPU, which costs about 93 MB: the two-line header took P4 from
+    35 to 140 MB in windows wider than about 1,000 points. `main.swift` turns that off with AppKit's own undocumented setting `NSViewCanUseGPUAcceleration`. If
+    P4 jumps after a macOS update, look there first: `footprint <pid>` shows it as "(graphics)";
   - a cell that draws any colour is kept in memory in full colour, and one with only grey text in far less: painting the
     lightest tint behind every number cost about 5 MB, so `TableCell` sets its tint as the layer's background.
 
