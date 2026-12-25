@@ -10,6 +10,10 @@ on:
 
 permissions: {}
 
+# One run at a time for a tag, so that two cannot draft it at once.
+concurrency:
+  group: release-${{ github.ref }}
+
 jobs:
   release:
     name: release
@@ -21,6 +25,9 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
     permissions:
       contents: write
+      # For the proof of which commit the zip was built from.
+      id-token: write
+      attestations: write
     steps:
       - name: Check out the repo
         uses: actions/checkout@v7
@@ -39,11 +46,22 @@ jobs:
       - name: Build and package the app
         run: scripts/release.sh "${GITHUB_REF_NAME#v}"
 
+      # `make publish` signs only a zip with this proof, for the tag on the maintainer's Mac.
+      - name: Attest the build
+        uses: actions/attest@v4
+        with:
+          subject-path: dist/TaskMan-*.zip
+
       - name: Draft the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           version="${GITHUB_REF_NAME#v}"
+          # GitHub allows several drafts for one tag: those of earlier runs go first.
+          while draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft 2>/dev/null); do
+            [ "$draft" = true ] || { echo "::error::$GITHUB_REF_NAME is already published"; exit 1; }
+            gh release delete "$GITHUB_REF_NAME" --yes
+          done
           gh release create "$GITHUB_REF_NAME" \
             "dist/TaskMan-$version.zip" "dist/TaskMan-$version.dSYM.zip" \
             --draft --verify-tag --title "TaskMan $version" --notes-file dist/release-notes.md

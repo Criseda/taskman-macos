@@ -10,11 +10,14 @@ oldest macOS TaskMan supports, whose runners have no Xcode 27.
 2. In a pull request: set `MARKETING_VERSION` in the Xcode project (Debug and Release; the build number follows it)
    and move CHANGELOG's "Unreleased" entries under `## X.Y.Z`, which becomes the release notes. Try it with
    `make release VERSION=X.Y.Z`.
-3. Once merged, tag that commit on `main` `vX.Y.Z` and push the tag. The Release workflow tests and packages it, and
-   makes a draft of the GitHub release; it refuses a tag that is not on `main` or does not match step 2.
-4. On the maintainer's Mac, once the workflow is done: `make publish VERSION=X.Y.Z`. It checks the draft's zip, signs the
-   list of versions (`appcast.xml`) with the key in the keychain, checks both signatures, adds the list and publishes.
-   macOS asks to let `generate_appcast` use the key. Until the last step nothing is public, and it can be run again.
+3. Once merged, tag that commit on `main` `vX.Y.Z`, on the maintainer's Mac, and push the tag. The Release workflow tests
+   and packages it, and makes a draft of the GitHub release; it refuses a tag that is not on `main` or does not match
+   step 2. Run again, it replaces its draft.
+4. On the maintainer's Mac, once the workflow is done: `make publish VERSION=X.Y.Z`. It checks that GitHub built the
+   draft's zip from the commit that the tag names on this Mac, and that the version is newer than the latest release.
+   Then it signs the list of versions (`appcast.xml`) with the key in the keychain (macOS asks to let
+   `generate_appcast` use it), checks both signatures, adds the list and publishes. Until the last step nothing is
+   public, and it can be run again.
    Published releases are immutable (a repository setting): the zip, the list and the tag cannot be replaced, so a
    mistake needs a new version. Never publish a draft by hand on GitHub: without its list, installed copies find no
    update until the next release.
@@ -39,6 +42,6 @@ TaskMan has no Developer ID, so the key cannot be replaced for apps already inst
 download a new version by hand. Keep a copy of it somewhere safe.
 
 Each release carries its own `appcast.xml`, with that version only, and `SUFeedURL` reads the newest release's: every older
-version updates straight to it. The key is not on GitHub, so that whoever got into the account could not make an update
-that installed copies accept. `make publish` does sign the zip that GitHub built: if a draft looks wrong or came
-unexpectedly, do not publish it.
+version updates straight to it. The key is not on GitHub, so whoever got into the account could not sign an update.
+Nor could they have `make publish` sign one, by swapping a draft's zip or adding a draft: it asks for GitHub's proof
+(an attestation) that the Release workflow built the zip from the tagged commit. Tag only a commit you have looked at.
