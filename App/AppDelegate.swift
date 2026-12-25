@@ -13,8 +13,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var mainWindow: MainWindowController?
     private var menu: MainMenu?
     private var firstShown: NSObjectProtocol?
+    private lazy var updates = Updates { [weak self] in
+        self?.mainWindow?.window.flatMap { $0.isVisible ? $0 : nil }
+    }
     private lazy var background = BackgroundMode(
-        show: { [weak self] in self?.showMainWindow() }, hide: { [weak self] in self?.hideMainWindow() },
+        updates: updates, show: { [weak self] in self?.showMainWindow() },
+        hide: { [weak self] in self?.hideMainWindow() },
         windowShown: { [weak self] in self?.mainWindow?.window?.isVisible == true })
 
     override init() {
@@ -54,7 +58,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // No window state restoration (`MainWindowController`): AppKit snapshots a restorable window's pixels each
         // time the app loses focus, and malloc kept the freed 8.5 MiB buffer dirty in the footprint (20.5 → 29 MiB,
         // seen 2026-12-18). The window keeps its size and position through its frame autosave.
-        let controller = MainWindowController(windowModel: windowModel, model: model, background: background)
+        let controller = MainWindowController(
+            windowModel: windowModel, model: model, background: background, updates: updates)
         mainWindow = controller
         // The menu bar is built once the window's first frame is on screen, so it does not delay it (budget P6).
         firstShown = NotificationCenter.default.addObserver(
@@ -78,16 +83,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controller.showWindow(nil)
         if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
         NSApp.activate()
+        updates.windowOpened()
     }
 
     /// From the menu-bar item, which works while a sheet is open: the sheet's question is answered with Cancel.
     private func hideMainWindow() {
         guard let window = mainWindow?.window else { return }
-        if let sheet = window.attachedSheet {
-            // Run New Task's Browse panel is a sheet on its sheet.
-            if let inner = sheet.attachedSheet { sheet.endSheet(inner, returnCode: .cancel) }
-            window.endSheet(sheet, returnCode: .cancel)
-        }
+        window.cancelSheets()
         window.close()
     }
 
@@ -107,7 +109,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         firstShown = nil
         guard menu == nil else { return }
         let menu = MainMenu(
-            window: windowModel, model: model, findSearch: { [weak self] in self?.focusSearch() },
+            window: windowModel, model: model, updates: updates, findSearch: { [weak self] in self?.focusSearch() },
             showSettings: { [weak self] in self?.showSettings() }, runNewTask: { [weak self] in self?.runNewTask() })
         self.menu = menu
         // After this turn of the run loop, so the bench's own `windowVisible` and first-frame marks come first.
@@ -117,6 +119,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             background.start()
             windowModel.freeze.start()
             askAboutHotkey()
+            updates.windowOpened()
         }
     }
 
@@ -165,5 +168,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// An End task that is still running finishes first, within seconds (`EndTasks`).
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         mainWindow?.endTasks.finishesBeforeQuit() == true ? .terminateLater : .terminateNow
+    }
+}
+
+extension NSWindow {
+    /// Answers the question of an open sheet with Cancel.
+    func cancelSheets() {
+        guard let sheet = attachedSheet else { return }
+        // Run New Task's Browse panel is a sheet on its sheet.
+        sheet.cancelSheets()
+        endSheet(sheet, returnCode: .cancel)
     }
 }

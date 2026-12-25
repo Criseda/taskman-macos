@@ -9,16 +9,18 @@ import TaskManKit
 final class MainMenu: NSObject, NSMenuItemValidation {
     private let window: WindowModel
     private let model: LiveModel
+    private let updates: Updates
     private let findSearch: () -> Void
     private let showSettings: () -> Void
     private let runNewTask: () -> Void
 
     init(
-        window: WindowModel, model: LiveModel, findSearch: @escaping () -> Void, showSettings: @escaping () -> Void,
-        runNewTask: @escaping () -> Void
+        window: WindowModel, model: LiveModel, updates: Updates, findSearch: @escaping () -> Void,
+        showSettings: @escaping () -> Void, runNewTask: @escaping () -> Void
     ) {
         self.window = window
         self.model = model
+        self.updates = updates
         self.findSearch = findSearch
         self.showSettings = showSettings
         self.runNewTask = runNewTask
@@ -47,6 +49,7 @@ final class MainMenu: NSObject, NSMenuItemValidation {
         menu.addItem(
             withTitle: "About \(name)", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
             keyEquivalent: "")
+        menu.addItem(item("Check for Updates…", #selector(checkForUpdates(_:)), ""))
         menu.addItem(.separator())
         menu.addItem(item("Settings…", #selector(settings(_:)), ","))
         menu.addItem(.separator())
@@ -171,6 +174,7 @@ final class MainMenu: NSObject, NSMenuItemValidation {
 
     @objc private func find(_ sender: Any?) { findSearch() }
     @objc private func settings(_ sender: Any?) { showSettings() }
+    @objc private func checkForUpdates(_ sender: Any?) { updates.check() }
     @objc private func runTask(_ sender: Any?) { runNewTask() }
 
     @objc private func showPage(_ sender: NSMenuItem) {
@@ -207,6 +211,8 @@ final class MainMenu: NSObject, NSMenuItemValidation {
     /// Check marks and enabled states, read when a menu opens or a key equivalent is pressed.
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
+        case #selector(checkForUpdates(_:)):
+            return updates.canCheck
         case #selector(showPage(_:)):
             item.state = (item.representedObject as? String) == window.page.rawValue ? .on : .off
         case #selector(setSpeed(_:)):

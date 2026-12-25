@@ -18,6 +18,10 @@
 - **Inspector** (⌥⌘I, the button at the right end of the toolbar, or the View menu): a panel beside the lists with
   everything about the selected process, such as its full command line, its program and what started it.
   On a Force Touch trackpad, pressing a row harder opens it too, until the next ordinary click in the list.
+- **Updates.** TaskMan looks for a new version once a day, when you open it, and shows a button in the toolbar and an
+  entry in its menu-bar menu: one click installs it and opens TaskMan again. TaskMan → Check for Updates… looks at once and
+  shows what is new. If you installed TaskMan with Homebrew, it gives you the command to run instead. Settings has a switch
+  to turn the daily check off.
 - **End Process Tree**, in a row's menu on the Details page: ends a process and everything it started, after asking.
 - **Restart** in place of End Task and Force End for Finder, the Dock and the other macOS processes that start again by themselves.
 - **Run New Task** (⌘N, and in the toolbar) opens an app, file or folder by name or path.

@@ -1,16 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import AppKit
 
-/// The menu-bar item (SPEC 4.7): shows or hides the window, and quits. No live figures, so it costs nothing while the
-/// window is closed.
+/// The menu-bar item (SPEC 4.7): shows or hides the window, installs an update that was found, and quits. No live
+/// figures, so it costs nothing while the window is closed.
 @MainActor
 final class MenuBarItem: NSObject, NSMenuDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    private let updates: Updates
     private let show: () -> Void
     private let hide: () -> Void
     private let windowShown: () -> Bool
 
-    init(show: @escaping () -> Void, hide: @escaping () -> Void, windowShown: @escaping () -> Bool) {
+    init(
+        updates: Updates, show: @escaping () -> Void, hide: @escaping () -> Void, windowShown: @escaping () -> Bool
+    ) {
+        self.updates = updates
         self.show = show
         self.hide = hide
         self.windowShown = windowShown
@@ -35,6 +39,10 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
             item.keyEquivalent = "\u{1b}"
             item.keyEquivalentModifierMask = [.control, .shift]
             menu.addItem(item)
+        }
+        if let notice = updates.noticeTitle {
+            menu.addItem(.separator())
+            menu.addItem(ActionMenuItem(notice, enabled: updates.canCheck, handler: updates.install))
         }
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit TaskMan", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")

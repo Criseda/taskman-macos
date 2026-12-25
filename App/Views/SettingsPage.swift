@@ -8,6 +8,7 @@ import SwiftUI
 struct SettingsPage: View {
     let background: BackgroundMode
     let login: LoginItem
+    let updates: Updates
 
     var body: some View {
         Form {
@@ -31,6 +32,12 @@ struct SettingsPage: View {
                     }
                 }
                 if let problem = login.problem { ProblemText(problem) }
+            }
+            Section {
+                Toggle(isOn: Binding(get: { updates.isAutomatic }, set: { updates.setAutomatic($0) })) {
+                    Text("Check for updates automatically")
+                    Text("Once a day, when you open TaskMan. Nothing about you or your Mac is sent.")
+                }
             }
         }
         .formStyle(.grouped)

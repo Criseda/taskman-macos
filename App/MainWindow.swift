@@ -16,6 +16,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
 {
     private let windowModel: WindowModel
     private let model: LiveModel
+    private let updates: Updates
     let endTasks = EndTasks()
     private let runTask = RunTask()
     private let splitViewController: MainSplitViewController
@@ -31,10 +32,12 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
     private static let searchItem = NSToolbarItem.Identifier("search")
     private static let endTaskItem = NSToolbarItem.Identifier("endTask")
     private static let runTaskItem = NSToolbarItem.Identifier("runTask")
+    private static let updateItem = NSToolbarItem.Identifier("update")
     private static let inspectorItem = NSToolbarItem.Identifier("inspector")
 
-    init(windowModel: WindowModel, model: LiveModel, background: BackgroundMode) {
+    init(windowModel: WindowModel, model: LiveModel, background: BackgroundMode, updates: Updates) {
         self.windowModel = windowModel
+        self.updates = updates
         self.model = model
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 960, height: 640),
@@ -49,7 +52,8 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
         let opened = window.setFrameUsingName("main") ? window.frame.width : size.width
         splitViewController = MainSplitViewController(
             windowModel: windowModel,
-            page: PageView(model: model, window: windowModel, endTasks: endTasks, background: background),
+            page: PageView(
+                model: model, window: windowModel, endTasks: endTasks, background: background, updates: updates),
             inspector: ProcessInspector(model: model, window: windowModel), width: opened)
         super.init(window: window)
         endTasks.window = window
@@ -97,7 +101,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
             if let searchField, searchField.stringValue != windowModel.query {
                 searchField.stringValue = windowModel.query
             }
-            let level: NSWindow.Level = windowModel.alwaysOnTop ? .floating : .normal
+            let level: NSWindow.Level = windowModel.alwaysOnTop && !updates.isShowing ? .floating : .normal
             if window?.level != level { window?.level = level }
         } onChange: { [weak self] in
             Task { @MainActor in self?.follow() }
@@ -176,7 +180,9 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        toolbarDefaultItemIdentifiers(toolbar) + [Self.runTaskItem, Self.endTaskItem, Self.inspectorItem]
+        toolbarDefaultItemIdentifiers(toolbar) + [
+            Self.updateItem, Self.runTaskItem, Self.endTaskItem, Self.inspectorItem,
+        ]
     }
 
     func toolbar(
@@ -184,6 +190,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
         willBeInsertedIntoToolbar flag: Bool
     ) -> NSToolbarItem? {
         if identifier == Self.endTaskItem { return endTaskToolbarItem() }
+        if identifier == Self.updateItem { return updateToolbarItem() }
         if identifier == Self.runTaskItem { return runTaskToolbarItem() }
         if identifier == Self.inspectorItem { return inspectorToolbarItem() }
         guard identifier == Self.searchItem else { return nil }
@@ -221,7 +228,47 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
         toolbar.insertItem(withItemIdentifier: Self.inspectorItem, at: toolbar.items.count)
         splitViewController.windowShown()
         endTasks.readRestartedPrograms()
+        followUpdates()
     }
+
+    /// Shows the notice of a new version (SPEC 4.8) while there is one.
+    private func followUpdates() {
+        withObservationTracking {
+            guard let toolbar = window?.toolbar else { return }
+            let index = toolbar.items.firstIndex { $0.itemIdentifier == Self.updateItem }
+            if let title = updates.noticeTitle {
+                if index == nil {
+                    let first = toolbar.items.firstIndex { $0.itemIdentifier == Self.runTaskItem }
+                    toolbar.insertItem(withItemIdentifier: Self.updateItem, at: first ?? toolbar.items.count)
+                }
+                let item = toolbar.items.first { $0.itemIdentifier == Self.updateItem }
+                item?.title = title
+                item?.label = title
+            } else if let index {
+                toolbar.removeItem(at: index)
+            }
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.followUpdates() }
+        }
+    }
+
+    /// In the accent colour, as it is there only while there is a new version.
+    private func updateToolbarItem() -> NSToolbarItem {
+        let item = NSToolbarItem(itemIdentifier: Self.updateItem)
+        item.toolTip =
+            UpdateInstaller() == .homebrew
+            ? "Shows how to update TaskMan with Homebrew"
+            : "Downloads and installs the new version, and opens TaskMan again"
+        item.isBordered = true
+        item.style = .prominent
+        // In a narrow window End Task stays, and the notice goes behind the arrows with Run New Task.
+        item.visibilityPriority = .low
+        item.target = self
+        item.action = #selector(installUpdate(_:))
+        return item
+    }
+
+    @objc private func installUpdate(_ sender: Any?) { updates.install() }
 
     /// Run new task, left of End task as in Windows 11. In a narrow window it is the first to go: ⌘N stays.
     private func runTaskToolbarItem() -> NSToolbarItem {

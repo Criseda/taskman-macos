@@ -28,6 +28,8 @@ notes=$(awk -v version="$version" '
     /^## / { found = ($2 == version); next }
     found' CHANGELOG.md)
 [[ $notes == *[![:space:]]* ]] || fail "CHANGELOG.md has no \"## $version\" section, or it is empty"
+# Without it the released app could never install an update: Sparkle refuses to start (docs/releasing.md, "Updates").
+/usr/libexec/PlistBuddy -c "Print :SUPublicEDKey" Info.plist >/dev/null 2>&1 || fail "Info.plist has no SUPublicEDKey"
 
 work=build/release
 zip=dist/TaskMan-$version.zip
@@ -38,6 +40,7 @@ rm -f "$zip" "dist/TaskMan-$version.dSYM.zip" dist/release-notes.md
 echo "release: archiving TaskMan $version" >&2
 xcodebuild -project TaskMan.xcodeproj -scheme TaskMan -configuration Release \
     -destination 'generic/platform=macOS' -derivedDataPath build/DerivedData \
+    -packageAuthorizationProvider netrc -onlyUsePackageVersionsFromResolvedFile \
     -archivePath "$work/TaskMan.xcarchive" archive >"$work/xcodebuild.log" 2>&1 ||
     { tail -20 "$work/xcodebuild.log" >&2; fail "the app did not build"; }
 

@@ -16,13 +16,17 @@ final class BackgroundMode {
     /// Why the hotkey could not be turned on, for Settings.
     private(set) var problem: String?
 
+    @ObservationIgnored private let updates: Updates
     @ObservationIgnored private let show: () -> Void
     @ObservationIgnored private let hide: () -> Void
     @ObservationIgnored private let windowShown: () -> Bool
     @ObservationIgnored private var hotKey: HotKey?
     @ObservationIgnored private var menuBarItem: MenuBarItem?
 
-    init(show: @escaping () -> Void, hide: @escaping () -> Void, windowShown: @escaping () -> Bool) {
+    init(
+        updates: Updates, show: @escaping () -> Void, hide: @escaping () -> Void, windowShown: @escaping () -> Bool
+    ) {
+        self.updates = updates
         self.show = show
         self.hide = hide
         self.windowShown = windowShown
@@ -55,7 +59,7 @@ final class BackgroundMode {
         }
         problem = nil
         self.hotKey = hotKey
-        menuBarItem = MenuBarItem(show: show, hide: hide, windowShown: windowShown)
+        menuBarItem = MenuBarItem(updates: updates, show: show, hide: hide, windowShown: windowShown)
         isOn = true
     }
 
