@@ -36,7 +36,7 @@
 //       the terminal; without it, exits 2 and posts nothing.
 //
 //   taskman-bench cputime <pid>
-//       Prints "<cpu-ns> <clock-ns>": the CPU time the process has used (user + system, from proc_pid_rusage) and
+//       Prints "<cpu-ns> <clock-ns>": the CPU time the process and its children (`nettop`) have used (user + system) and
 //       the time on `BenchClock`. Two readings give P1 and P3: CPU used over time elapsed, exactly, where top's
 //       1 s samples round and drift against the app's 1 s tick. Exits 1 if the process is gone.
 import ApplicationServices
@@ -168,18 +168,25 @@ if args.first == "cputime" {
         FileHandle.standardError.write(Data("usage: taskman-bench cputime <pid>\n".utf8))
         exit(1)
     }
-    var usage = rusage_info_v2()
-    let status = withUnsafeMutablePointer(to: &usage) {
-        $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V2, $0) }
+    /// Of the process and of its children that have ended (`ri_child_…`), in Mach ticks (docs/system-apis.md "CPU time units").
+    func ticks(_ pid: pid_t) -> UInt64? {
+        var usage = rusage_info_v2()
+        let status = withUnsafeMutablePointer(to: &usage) {
+            $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V2, $0) }
+        }
+        guard status == 0 else { return nil }
+        return usage.ri_user_time + usage.ri_system_time + usage.ri_child_user_time + usage.ri_child_system_time
     }
-    guard status == 0 else { exit(1) }
+    guard let own = ticks(pid) else { exit(1) }
+    // `nettop`, which TaskMan runs for the Network columns, is part of what TaskMan costs.
+    var children = [pid_t](repeating: 0, count: 64)
+    let count = Int(proc_listchildpids(pid, &children, Int32(children.count * MemoryLayout<pid_t>.size)))
+    let all = own + children.prefix(max(0, count)).compactMap(ticks).reduce(0, +)
     var timebase = mach_timebase_info_data_t()
     mach_timebase_info(&timebase)
-    // Mach ticks on Apple Silicon (docs/system-apis.md "CPU time units").
-    let ticks = usage.ri_user_time + usage.ri_system_time
     let cpu =
-        ticks / UInt64(timebase.denom) * UInt64(timebase.numer)
-        + ticks % UInt64(timebase.denom) * UInt64(timebase.numer) / UInt64(timebase.denom)
+        all / UInt64(timebase.denom) * UInt64(timebase.numer)
+        + all % UInt64(timebase.denom) * UInt64(timebase.numer) / UInt64(timebase.denom)
     print("\(cpu) \(BenchClock.now())")
     exit(0)
 }

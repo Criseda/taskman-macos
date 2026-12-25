@@ -86,7 +86,7 @@ Name branches `ticket-<n>-<short-name>` (for example `ticket-1-scaffold`) and ad
   - The inspector (SPEC 4.10) is a split view item made when first shown (P6). It reads its process through `Sampler.inspect`,
     not through the columns' needs.
 - **Other users' processes (decision D1):** they get identity (name, PID, user, path, coalition) but no per-process numbers. The Details page shows "—" (SPEC 4.2).
-  GPU is the exception (SPEC 4.9): macOS gives it for every process.
+  GPU and Network are the exceptions (SPEC 4.9): macOS gives them for every process, Network through its own `nettop`.
   Coalition totals appear only on Processes-page rows where SPEC 4.1 allows them. Each tick, check that a single-process row's coalition still has exactly that one process.
 
 ## macOS traps

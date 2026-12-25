@@ -61,7 +61,7 @@ public struct Snapshot: Sendable {
                     cpu: (now.cpuTimeNanos, then.cpuTimeNanos), read: (now.diskBytesRead, then.diskBytesRead),
                     written: (now.diskBytesWritten, then.diskBytesWritten), intervalNanos: interval)
             }
-            Self.addOptionalLoads(to: &processes, previous: previous.processes, intervalNanos: interval)
+            Self.addGPU(to: &processes, previous: previous.processes, intervalNanos: interval)
         }
         self.processes = processes
         let gpu = processes.lazy.compactMap(\.gpu.value)
@@ -90,14 +90,14 @@ public struct Snapshot: Sendable {
         return totals
     }
 
-    /// GPU and network, for the processes both snapshots read them of.
-    private static func addOptionalLoads(
+    /// GPU use, for the processes both snapshots read it of.
+    private static func addGPU(
         to processes: inout [ProcessSample], previous: [ProcessSample], intervalNanos: UInt64
     ) {
-        guard processes.contains(where: { $0.gpuNanos != nil || $0.networkBytes != nil }) else { return }
+        guard processes.contains(where: { $0.gpuNanos != nil }) else { return }
         var before: [pid_t: ProcessSample] = [:]
         before.reserveCapacity(previous.count)
-        for p in previous where p.gpuNanos != nil || p.networkBytes != nil { before[p.pid] = p }
+        for p in previous where p.gpuNanos != nil { before[p.pid] = p }
         for i in processes.indices {
             let now = processes[i]
             guard let then = before[now.pid], then.usage?.startTime == now.usage?.startTime else { continue }
@@ -105,9 +105,6 @@ public struct Snapshot: Sendable {
             if let a = then.gpuNanos, let b = now.gpuNanos, b >= a {
                 // A long piece of work is counted when it ends, and may have begun before this interval.
                 processes[i].gpu = .value(min(100, Double(b - a) / Double(intervalNanos) * 100))
-            }
-            if let a = then.networkBytes, let b = now.networkBytes, b >= a {
-                processes[i].network = .value(Double(b - a) / (Double(intervalNanos) / 1e9))
             }
         }
     }

@@ -48,13 +48,13 @@ public final class ProcessSampler {
     private let responsiveness = AppResponsiveness()
     /// Made when a column first shows them.
     private var gpuTime: GPUTime?
-    private var connectionBytes: ConnectionBytes?
+    private var networkUse: NetworkUse?
 
     public init() {}
 
-    /// Between streams of snapshots nothing may run, and following connections costs time for each one.
-    func stopFollowingConnections() {
-        connectionBytes = nil
+    /// Between streams of snapshots nothing may run, `nettop` included.
+    func stopReadingNetwork() {
+        networkUse = nil
     }
 
     /// Drops what is known about every pid. Call after a gap in sampling: pids freed during the gap may
@@ -71,12 +71,10 @@ public final class ProcessSampler {
         let awake = details.contains(.sleepPrevention) ? SleepPrevention.pids() : nil
         let hung = details.contains(.state) ? responsiveness.notResponding(among: apps) : []
         if !details.contains(.network) {
-            connectionBytes = nil
-        } else if connectionBytes == nil {
-            connectionBytes = ConnectionBytes()
+            networkUse = nil
+        } else if networkUse == nil {
+            networkUse = NetworkUse()
         }
-        // Answered while the processes are read.
-        connectionBytes?.ask()
         listPids()
         pass &+= 1
         var out: [ProcessSample] = []
@@ -127,7 +125,7 @@ public final class ProcessSampler {
         }
         if cache.count > seen.count { cache = cache.filter { seen.contains($0.key) } }
         if details.contains(.gpu) { addGPU(to: &out, alive: seen) } else { gpuTime = nil }
-        if details.contains(.network) { addNetwork(to: &out, alive: seen) }
+        if details.contains(.network) { addNetwork(to: &out) }
         return out
     }
 
@@ -142,15 +140,11 @@ public final class ProcessSampler {
         }
     }
 
-    /// macOS tells only of the current user's connections.
-    private func addNetwork(to samples: inout [ProcessSample], alive: Set<pid_t>) {
-        let bytes = connectionBytes?.read(alive: alive)
-        for i in samples.indices {
-            if let bytes, samples[i].uid == currentUID {
-                samples[i].networkBytes = bytes[samples[i].pid] ?? 0
-            } else {
-                samples[i].network = .unavailable
-            }
+    private func addNetwork(to samples: inout [ProcessSample]) {
+        switch networkUse?.read() {
+        case .notYet, nil: break
+        case .rates(let rates): for i in samples.indices { samples[i].network = .value(rates[samples[i].pid] ?? 0) }
+        case .unavailable: for i in samples.indices { samples[i].network = .unavailable }
         }
     }
 

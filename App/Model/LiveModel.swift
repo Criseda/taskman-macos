@@ -161,6 +161,12 @@ final class LiveModel {
         if visible && !paused { start() } else { stop() }
     }
 
+    /// Whether a shown column still waits for `nettop`'s second answer.
+    private func awaitsNetwork(_ snapshot: Snapshot) -> Bool {
+        let isRead = refreshing ? details.values.contains { $0.contains(.network) } : needs.details.contains(.network)
+        return isRead && !snapshot.processes.isEmpty && snapshot.processes.allSatisfy { $0.network == .notRead }
+    }
+
     private func configureSampler(_ change: @escaping @Sendable (Sampler) async -> Void) {
         let sampler = sampler
         let previous = samplerUpdate
@@ -194,6 +200,8 @@ final class LiveModel {
                         if self.speed != .paused || self.refreshing || self.history.points.isEmpty {
                             self.history.append(snapshot, updateInterval: self.speed.interval ?? .seconds(1))
                         }
+                        // One sample is for Paused, and it has the network figures too, which take a second.
+                        if self.speed == .paused, self.awaitsNetwork(snapshot) { return true }
                         self.awaitingData = false
                         if self.completeSince == .max { self.completeSince = snapshot.timeNanos }
                         if self.refreshing {

@@ -11,8 +11,8 @@
   Publisher and Preventing sleep. The Processes page has that menu too, with Preventing sleep. User and Threads are
   hidden at first, so that the list fits the window. The Details page's column widths, order and sort start afresh once.
 - **GPU and Network columns** on Processes and Details. Processes shows Network from the start, as Windows does; right-click
-  the header for the others. GPU covers every process,
-  macOS's own included; Network covers yours, and leaves out traffic between programs on the same Mac.
+  the header for the others. Both cover every
+  process, macOS's own included; Network leaves out traffic between programs on the same Mac.
 - **GPU on the Performance page:** how busy the graphics processor is, how much of that is drawing, its clock speed and
   the memory it uses.
 - **Inspector** (⌥⌘I, the button at the right end of the toolbar, or the View menu): a panel beside the lists with

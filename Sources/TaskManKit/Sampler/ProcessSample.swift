@@ -90,12 +90,11 @@ public struct ProcessSample: Sendable {
     public var isTranslated: Bool? = nil
     /// Whether it keeps the Mac or its display awake.
     public var preventsSleep: Bool? = nil
-    /// Counters of which only the difference between two snapshots means anything. The loads below come from them.
+    /// A counter of which only the difference between two snapshots means anything. `gpu` comes from it.
     var gpuNanos: UInt64? = nil
-    var networkBytes: UInt64? = nil
     /// Percent of the GPU's time since the previous snapshot. Known for processes of every user.
     public var gpu: OptionalLoad = .notRead
-    /// Bytes sent and received per second. Known for the current user's processes only.
+    /// Bytes sent and received per second. Known for processes of every user, from a second after the first pass on.
     public var network: OptionalLoad = .notRead
 }
 
