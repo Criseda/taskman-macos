@@ -64,7 +64,7 @@ Filled in as features land (Phases 1–5).
 | §4.6 | The hotkey needs no Accessibility permission, and shows the window | T (reference machine) | `scripts/bench.sh P7` | see the ticket 10 pull request |
 | §4.6, §4.7 | The question, closing to the background with sampling stopped, the hotkey, Settings, the menu-bar item, Open at login | M | "Hotkey and background" below | partly, 2026-12-22, driven from inside the app: steps 1–4, 6, 8 and 9 passed; step 5 not run yet; step 7 only with a simulated login launch |
 | §4.8 | Homebrew's copy is never updated by TaskMan; at most one check a day; versions compared by number | T | `UpdateRulesTests` | pass, 2026-12-24, M3 Pro, macOS 27.3 |
-| §4.8 | The daily check, the notices, installing with one click, Homebrew's command, and what must be refused | M | "Updates" below | partly, 2026-12-24, M3 Pro, macOS 27.3, driven from inside a test copy with a local list and a test key: steps 1–6 passed, except the click on Copy Command; not run yet: VoiceOver, and an update from GitHub |
+| §4.8 | The daily check, the notices, installing with one click, Homebrew's command, and what must be refused | M | "Updates" below | partly, 2026-12-25, M3 Pro, macOS 27.3, driven from inside a test copy with a local list and a test key: steps 1–6 and 8–11 passed, except the click on Copy Command; not run yet: VoiceOver, and an update from GitHub |
 | §4.1 (D4) | Coalition memory matches Activity Monitor | M | "Coalitions vs Activity Monitor" below | not run yet |
 | §4.3 | Memory numbers match Activity Monitor's Memory tab | M | "System numbers vs Activity Monitor" below | not run yet |
 | §4.3 | Uptime and swap equal `sysctl`'s, process and thread counts agree with `top`'s, interface addresses equal `ifconfig`'s | T | `PerformanceTests` "up time and swap …", "process and thread counts …", "addresses equal …" | pass, 2026-12-22, M3 Pro, macOS 27.3 |
@@ -216,6 +216,10 @@ needed: `defaults delete <bundle id> updates.lastCheck` makes the next opening c
 5. Without the server: nothing at launch, a message from the menu, and the next opening tries again. With a server that has no list, the next try is a day later.
 6. With `/opt/homebrew/Caskroom/taskman`: the notice ends in "…" and opens a sheet with `brew upgrade --cask taskman`; Copy Command copies it. Nothing is downloaded, also from the menu.
 7. Settings: with the switch off, opening TaskMan sends no request. VoiceOver reads the notice, the sheet and the switch.
+8. With a server that answers after 7 s, click the notice during the day's check: "Checking for updates…" opens at once, and the update follows. Cancel there installs nothing.
+9. Click the notice in the menu-bar item with Run New Task open: its sheet closes and the update goes through.
+10. With Always on Top, TaskMan → Check for Updates…: Sparkle's window is in front, and the main window is on top again once it closes.
+11. A list with a bad signature is still refused when `SUInitialFailedFeedSigningValidationDate` in the app's defaults is more than 20 days old.
 
 ### Details page (§4.2)
 

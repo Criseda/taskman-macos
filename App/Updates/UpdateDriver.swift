@@ -12,8 +12,13 @@ final class UpdateDriver: NSObject, SPUUserDriver {
 
     private let standard = SPUStandardUserDriver(hostBundle: .main, delegate: nil)
     private let showHomebrew: (String) -> Void
+    private let willQuit: () -> Void
 
-    init(showHomebrew: @escaping (String) -> Void) { self.showHomebrew = showHomebrew }
+    /// - willQuit: called just before Sparkle asks TaskMan to quit for the new version.
+    init(showHomebrew: @escaping (String) -> Void, willQuit: @escaping () -> Void) {
+        self.showHomebrew = showHomebrew
+        self.willQuit = willQuit
+    }
 
     func showUpdateFound(
         with appcastItem: SUAppcastItem, state: SPUUserUpdateState, reply: @escaping (SPUUserUpdateChoice) -> Void
@@ -33,7 +38,10 @@ final class UpdateDriver: NSObject, SPUUserDriver {
     }
 
     /// The user has already chosen to install it, in a notice or in Sparkle's window: no second question.
-    func showReady(toInstallAndRelaunch reply: @escaping (SPUUserUpdateChoice) -> Void) { reply(.install) }
+    func showReady(toInstallAndRelaunch reply: @escaping (SPUUserUpdateChoice) -> Void) {
+        willQuit()
+        reply(.install)
+    }
 
     /// Never asked: `SUEnableAutomaticChecks` is set, and TaskMan has its own switch in Settings.
     func show(_ request: SPUUpdatePermissionRequest, reply: @escaping (SUUpdatePermissionResponse) -> Void) {

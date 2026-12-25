@@ -101,7 +101,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
             if let searchField, searchField.stringValue != windowModel.query {
                 searchField.stringValue = windowModel.query
             }
-            let level: NSWindow.Level = windowModel.alwaysOnTop ? .floating : .normal
+            let level: NSWindow.Level = windowModel.alwaysOnTop && !updates.isShowing ? .floating : .normal
             if window?.level != level { window?.level = level }
         } onChange: { [weak self] in
             Task { @MainActor in self?.follow() }

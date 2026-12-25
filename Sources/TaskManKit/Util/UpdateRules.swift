@@ -23,7 +23,7 @@ public enum UpdateInstaller: Sendable, Equatable {
 public enum UpdateRules {
     /// Off only by the user's choice.
     public static let automaticKey = "updates.automatic"
-    /// When the last check was made that counts (`counts(checkEndedWith:)`).
+    /// When a server last answered a check, with the list or without (`counts(failure:)`).
     public static let lastCheckKey = "updates.lastCheck"
     /// The new version the last check found, so that its notice is still there after a relaunch on the same day.
     public static let foundKey = "updates.found"
@@ -35,9 +35,13 @@ public enum UpdateRules {
         return age < 0 || age >= 24 * 60 * 60
     }
 
-    /// Every check counts as the day's one, except one that reached no server: offline, the next opening tries again.
-    public static func counts(checkEndedWith error: (any Error)?) -> Bool {
-        var next = error as NSError?
+    /// Whether a check that failed counts as the day's one: when the server answered, but with no list or a bad one. When
+    /// none was reached, or Sparkle did not ask (TaskMan still on its disk image, say), the next opening tries again.
+    public static func counts(failure: any Error) -> Bool {
+        let failure = failure as NSError
+        // Sparkle's `SUAppcastParseError` and `SUDownloadError`.
+        guard failure.domain == "SUSparkleErrorDomain", [1000, 2001].contains(failure.code) else { return false }
+        var next: NSError? = failure
         while let error = next {
             if error.domain == NSURLErrorDomain { return false }
             next = error.userInfo[NSUnderlyingErrorKey] as? NSError

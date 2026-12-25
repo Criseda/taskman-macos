@@ -26,6 +26,9 @@
 	<true/>
 	<key>SURequireSignedFeed</key>
 	<true/>
+	<!-- Never: by default Sparkle accepts a list with a bad signature once the check has failed for 20 days. -->
+	<key>SUSignedFeedFailureExpirationInterval</key>
+	<integer>0</integer>
 	<key>SUAllowsPackageUpdates</key>
 	<false/>
 </dict>

@@ -36,14 +36,17 @@ struct UpdateRulesTests {
         #expect(UpdateRules.isDue(last: now + 60, now: now))
     }
 
-    @Test("a check that reached no server does not count as the day's one; any other does")
+    @Test("a failed check counts as the day's one only when a server answered it")
     func counts() {
+        func sparkle(_ code: Int) -> NSError { NSError(domain: "SUSparkleErrorDomain", code: code) }
         let offline = NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet)
         let wrapped = NSError(domain: "SUSparkleErrorDomain", code: 2001, userInfo: [NSUnderlyingErrorKey: offline])
-        #expect(!UpdateRules.counts(checkEndedWith: offline))
-        #expect(!UpdateRules.counts(checkEndedWith: wrapped))
-        #expect(UpdateRules.counts(checkEndedWith: nil))
-        #expect(UpdateRules.counts(checkEndedWith: NSError(domain: "SUSparkleErrorDomain", code: 1001)))
+        #expect(!UpdateRules.counts(failure: offline))
+        #expect(!UpdateRules.counts(failure: wrapped))
+        #expect(UpdateRules.counts(failure: sparkle(2001)), "a server without a list")
+        #expect(UpdateRules.counts(failure: sparkle(1000)), "a list with a bad signature")
+        #expect(!UpdateRules.counts(failure: sparkle(1003)), "run from a disk image")
+        #expect(!UpdateRules.counts(failure: sparkle(1005)), "translocated by macOS")
     }
 
     @Test("versions are compared number by number")

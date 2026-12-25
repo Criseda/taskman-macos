@@ -89,11 +89,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// From the menu-bar item, which works while a sheet is open: the sheet's question is answered with Cancel.
     private func hideMainWindow() {
         guard let window = mainWindow?.window else { return }
-        if let sheet = window.attachedSheet {
-            // Run New Task's Browse panel is a sheet on its sheet.
-            if let inner = sheet.attachedSheet { sheet.endSheet(inner, returnCode: .cancel) }
-            window.endSheet(sheet, returnCode: .cancel)
-        }
+        window.cancelSheets()
         window.close()
     }
 
@@ -172,5 +168,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// An End task that is still running finishes first, within seconds (`EndTasks`).
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         mainWindow?.endTasks.finishesBeforeQuit() == true ? .terminateLater : .terminateNow
+    }
+}
+
+extension NSWindow {
+    /// Answers the question of an open sheet with Cancel.
+    func cancelSheets() {
+        guard let sheet = attachedSheet else { return }
+        // Run New Task's Browse panel is a sheet on its sheet.
+        sheet.cancelSheets()
+        endSheet(sheet, returnCode: .cancel)
     }
 }

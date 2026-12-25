@@ -18,10 +18,21 @@ final class Updates: NSObject {
     /// Whether TaskMan looks for new versions by itself (Settings).
     private(set) var isAutomatic = UserDefaults.standard.object(forKey: UpdateRules.automaticKey) as? Bool ?? true
 
+    /// A check or an update that the user started is under way, in Sparkle's windows. They have the normal level, so the
+    /// main window gives up Always on Top for as long.
+    private(set) var isShowing = false
+
     @ObservationIgnored private let window: () -> NSWindow?
     @ObservationIgnored private var updater: SPUUpdater?
     @ObservationIgnored private var waiting: Task<Void, Never>?
-    @ObservationIgnored private lazy var driver = UpdateDriver { [weak self] in self?.showHomebrew(version: $0) }
+    /// The day's check is under way.
+    @ObservationIgnored private var isLooking = false
+    /// What the user asked for during the day's check, done when that ends: whether to install at once.
+    @ObservationIgnored private var asked: Bool?
+    @ObservationIgnored private lazy var driver = UpdateDriver(
+        showHomebrew: { [weak self] in self?.showHomebrew(version: $0) },
+        // A sheet would keep TaskMan from quitting, and the update would stop without a word.
+        willQuit: { [weak self] in self?.window()?.cancelSheets() })
 
     /// - window: the main window while it is on screen, for a sheet.
     init(window: @escaping () -> NSWindow?) {
@@ -41,8 +52,10 @@ final class Updates: NSObject {
         found.map { "Update to \($0)" + (UpdateInstaller() == .homebrew ? "…" : "") }
     }
 
-    /// False while a check or an update is under way.
-    var canCheck: Bool { updater?.canCheckForUpdates ?? true }
+    /// False while a check or an update that the user started is under way.
+    var canCheck: Bool { isLooking || isIdle }
+
+    private var isIdle: Bool { updater?.canCheckForUpdates ?? true }
 
     func setAutomatic(_ on: Bool) {
         isAutomatic = on
@@ -57,8 +70,9 @@ final class Updates: NSObject {
         waiting = Task {
             try? await Task.sleep(for: .seconds(3))
             waiting = nil
-            guard isDue, canCheck, (try? started()) != nil else { return }
-            updater?.checkForUpdatesInBackground()
+            guard isDue, let updater = try? started(), !updater.sessionInProgress else { return }
+            isLooking = true
+            updater.checkForUpdatesInBackground()
         }
     }
 
@@ -77,14 +91,29 @@ final class Updates: NSObject {
     }
 
     private func check(installing: Bool) {
-        guard canCheck else { return }
+        if isLooking {
+            // Sparkle makes one check at a time. Its window says so at once, and the user can cancel there.
+            if asked == nil { driver.showUserInitiatedUpdateCheck { [weak self] in self?.forget() } }
+            asked = installing
+            isShowing = true
+            return
+        }
+        guard isIdle else { return driver.showUpdateInFocus() }
         do {
             let updater = try started()
             driver.installsAtOnce = installing
+            isShowing = true
             updater.checkForUpdates()
         } catch {
+            isShowing = false
             show(NSAlert(error: error)) { _ in }
         }
+    }
+
+    /// Cancel, while the day's check was still under way.
+    private func forget() {
+        asked = nil
+        isShowing = false
     }
 
     private func started() throws -> SPUUpdater {
@@ -129,12 +158,21 @@ final class Updates: NSObject {
 }
 
 extension Updates: SPUUpdaterDelegate {
+    func updater(_ updater: SPUUpdater, didFinishLoading appcast: SUAppcast) { countCheck() }
+
     func updater(
         _ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: (any Error)?
     ) {
-        guard UpdateRules.counts(checkEndedWith: error) else { return }
-        UserDefaults.standard.set(Date.now, forKey: UpdateRules.lastCheckKey)
+        if let error, UpdateRules.counts(failure: error) { countCheck() }
+        isLooking = false
+        isShowing = false
+        guard let installing = asked else { return }
+        asked = nil
+        driver.dismissUpdateInstallation()  // the window that `check(installing:)` opened
+        check(installing: installing)
     }
+
+    private func countCheck() { UserDefaults.standard.set(Date.now, forKey: UpdateRules.lastCheckKey) }
 
     func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) { setFound(item.displayVersionString) }
 
