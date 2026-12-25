@@ -127,7 +127,7 @@ must stay under fixed limits on a reference Mac:
 | | CPU | Memory |
 |---|---|---|
 | Window open | under 2.5 % | under 80 MB |
-| In the background | under 0.1 % | under 35 MB |
+| In the background | under 0.1 % | under 40 MB |
 
 All ten budgets are in [SPEC.md §5](SPEC.md#5-performance-budgets).
 
