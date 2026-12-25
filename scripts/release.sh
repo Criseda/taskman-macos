@@ -6,8 +6,8 @@
 # Usage: scripts/release.sh X.Y.Z   (or make release VERSION=X.Y.Z)
 #
 # X.Y.Z must be the version the app reports (MARKETING_VERSION in the Xcode project) and have a "## X.Y.Z"
-# section in CHANGELOG.md, which becomes the notes. Publishes nothing: .github/workflows/release.yml does that
-# when the tag vX.Y.Z is pushed (docs/releasing.md).
+# section in CHANGELOG.md, which becomes the notes. Publishes nothing: .github/workflows/release.yml drafts the
+# release when the tag vX.Y.Z is pushed, and scripts/publish.sh publishes it (docs/releasing.md).
 #
 # The app is archived, not just built: a plain build carries the get-task-allow entitlement, which lets any
 # process of the user attach to TaskMan, and keeps its symbols, which double the binary.
