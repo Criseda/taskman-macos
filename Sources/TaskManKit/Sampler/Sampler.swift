@@ -39,6 +39,7 @@ public actor Sampler {
         self.interval = interval
         self.needs = needs
         self.clock = clock
+        processSampler.whenNetworkKnown = { [weak self] in Task { await self?.networkIsKnown() } }
     }
 
     /// Whether coalition totals passed the startup layout check. When false, `Snapshot.coalitions` is empty.
@@ -128,6 +129,12 @@ public actor Sampler {
         stream.yield(snapshot())
         // Never sooner than the loop wakes: it still sleeps the old interval out after a change from Low to a faster one.
         nextTick = max(tick, clock.now + interval)
+    }
+
+    /// `nettop` needs a second for its first rates, so a stream's first snapshot has none. At High and Normal the next
+    /// one is soon enough; at Low the Network column would stay blank for 4 s.
+    func networkIsKnown() async {
+        if interval > .seconds(1) { await refresh() }
     }
 
     /// After a gap (window closed, Mac asleep): rates across it would average the gap, since CPU counters stop

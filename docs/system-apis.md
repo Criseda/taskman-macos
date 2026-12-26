@@ -28,7 +28,10 @@ Measured on the reference machine (SPEC.md §5). `docs/spikes.md` has the first 
   - at the end of its standard input it spins on a whole core, so `/dev/null` is no input for it, and a pipe must not close when TaskMan crashes: it holds both ends itself;
   - into a pipe it writes only when several answers are together, so its output is a pseudo-terminal;
   - it does not end with its parent: `-L 60` ends a forgotten one within a minute;
-  - `-s` takes whole seconds only, so rates are over the time between its answers, and at High every other pass repeats one.
+  - `-s` takes whole seconds only, so rates are over the time between its answers, and at High every other pass repeats one;
+  - each answer starts with a line of titles. Silence ends an answer, but on a busy Mac `nettop` can also pause within one: what comes without titles belongs to the answer before. Taken as an answer of its own, it showed all earlier traffic as if it were new;
+  - one that ends before its second answer is started again, up to three times in a row, before the column says "—": the user may have ended it.
+  Its first rates come a second or two after it starts. At Low the sampler then takes a snapshot at once; while Paused only the Network figures are added to the one shown (`Snapshot.withNetwork`).
   Each answer costs it about 8 ms for some 100 connections, spent on describing each one. `-t external` leaves out those within the Mac and those on no network, about 0.4 points of CPU. Connections through a VPN's tunnel are `-t undefined`, added while a tunnel has an address.
 - **CPU time units:** on Apple Silicon, `ri_user_time` and `ri_system_time` are in **Mach absolute time ticks**, not nanoseconds. Convert with `mach_timebase_info`; on M-series it is 125/3 (`Util/MachTime.swift`). Getting this wrong makes CPU % roughly 40× too low.
 - **Per-process memory:** use `ri_phys_footprint`. That's what Activity Monitor's Memory column shows (A1).

@@ -98,8 +98,36 @@ struct GPUAndNetworkTests {
         answer.take(Array(",bytes_in,bytes_out,\r\ncom.apple.WebKi.33548,100,2".utf8))
         answer.take(Array("0,\r\nA, B.app.12,5,0,\r\nno pid,5,5,\r\nx.7,-1,5,\r\n".utf8))
         answer.take(Array("x.8,99999999999999999999,5,\r\nx.9,5".utf8))
-        #expect(answer.finish() == [33548: 120, 12: 5])
-        #expect(answer.isEmpty && answer.finish() == [:])
+        #expect(!answer.endsLine)
+        var part = answer.finish()
+        #expect(part.bytes == [33548: 120, 12: 5] && !part.isRest)
+        #expect(answer.isEmpty && !answer.endsLine)
+        answer.take(Array("x.8,1,2,\r\n".utf8))
+        #expect(answer.endsLine)
+        part = answer.finish()
+        #expect(part.bytes == [8: 3] && part.isRest, "no titles: more of the answer before")
+        answer.take(Array("x.8,1,2,\r\n,bytes_in,bytes_out,\r\nx.9,5,5,\r\n,bytes_in,bytes_out,\r\nx.9,6,6,\r\n".utf8))
+        part = answer.finish()
+        #expect(part.bytes == [9: 12] && !part.isRest, "two answers read together: the newer one, not their sum")
+    }
+
+    @Test("an answer in two parts counts nothing from before, whichever answer it is")
+    func splitAnswer() {
+        let second: UInt64 = 1_000_000_000
+        var rates = NetworkUse.Rates()
+        rates.take([1: 5_000], at: 10 * second)
+        rates.takeRest([2: 250_000_000])
+        #expect(!rates.areKnown, "the first answer has the bytes from before it")
+        rates.take([1: 5_100], at: 11 * second)
+        #expect(rates.areKnown)
+        #expect(rates.read() == [1: 100])
+        rates.takeRest([2: 250_000_300])
+        #expect(rates.read() == [1: 100], "the rest counts for the next reading")
+        rates.take([2: 250_000_400], at: 12 * second)
+        #expect(rates.read() == [2: 400])
+        rates.takeRest([1: 5_150])
+        rates.take([1: 5_150, 2: 250_000_400], at: 13 * second)
+        #expect(rates.read() == [1: 50])
     }
 
     @Test("network rates are over the time between nettop's answers, whenever they are read")
@@ -202,7 +230,93 @@ struct GPUAndNetworkTests {
         #expect(kill(child, 0) != 0)
     }
 
+    /// A script in place of `nettop`, and its folder, which the test removes.
+    static func script(_ text: String) throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "taskman-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appending(path: "nettop")
+        try Data("#!/bin/sh\n\(text)\n".utf8).write(to: file)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
+        return file
+    }
+
+    @Test("a nettop that pauses in the middle of its answers causes no false rates", .timeLimit(.minutes(1)))
+    func pausingNettop() async throws {
+        let program = try Self.script(
+            """
+            n=0
+            while [ $n -lt 8 ]; do
+              printf ',bytes_in,bytes_out,\\na.11,%d,0,\\n' $((250000000 + n * 100))
+              /bin/sleep 0.2
+              printf 'b.12,%d,0,\\n' $((250000000 + n * 100))
+              /bin/sleep 0.2
+              n=$((n + 1))
+            done
+            """)
+        defer { try? FileManager.default.removeItem(at: program.deletingLastPathComponent()) }
+        let use = NetworkUse(program: program.path)
+        var seen = Set<pid_t>()
+        var highest = 0.0
+        while seen != [11, 12] {
+            if case .rates(let rates) = use.read() {
+                for (pid, rate) in rates where rate > 0 { seen.insert(pid) }
+                highest = max(highest, rates.values.max() ?? 0)
+            }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(highest < 100_000, "250 MB from before it started")
+    }
+
+    @Test("a nettop that never answers is given up after some attempts, and says so once", .timeLimit(.minutes(1)))
+    func brokenNettop() async throws {
+        let (known, tell) = AsyncStream.makeStream(of: Void.self)
+        let program = try Self.script("echo x >> \"${0%/*}/starts\"")
+        let folder = program.deletingLastPathComponent()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let use = NetworkUse(program: program.path) { tell.yield() }
+        #expect(use.read() == .notYet)
+        for await _ in known { break }
+        #expect(use.read() == .unavailable)
+        #expect(try String(contentsOf: folder.appending(path: "starts"), encoding: .utf8) == "x\nx\nx\n")
+    }
+
+    @Test(
+        "nettop ended before it has answered twice is started again", .tags(.liveSystem), .timeLimit(.minutes(1)))
+    func endedNettop() async throws {
+        let (known, tell) = AsyncStream.makeStream(of: Void.self)
+        let use = NetworkUse { tell.yield() }
+        while use.child == nil { try await Task.sleep(for: .milliseconds(5)) }
+        let first = try #require(use.child)
+        #expect(kill(first, SIGKILL) == 0)
+        for await _ in known { break }
+        guard case .rates = use.read() else {
+            Issue.record("no rates")
+            return
+        }
+        #expect(use.child != first)
+    }
+
     // MARK: Snapshots
+
+    @Test("Network figures that come later are added to a snapshot, and nothing else in it changes")
+    func withNetwork() {
+        func snapshot(_ time: UInt64, _ networks: [(pid: pid_t, start: UInt64, network: OptionalLoad)]) -> Snapshot {
+            let processes = networks.map { pid, start, network in
+                var p = SnapshotTests.process(pid, start: start)
+                p.gpu = .value(Double(time))
+                p.network = network
+                return p
+            }
+            return Snapshot(timeNanos: time, processes: processes, coalitionUsage: [:], previous: nil)
+        }
+        let held = snapshot(1, [(10, 1, .notRead), (11, 1, .notRead), (12, 1, .notRead)])
+        #expect(held.completedNanos == 1)
+        let filled = held.withNetwork(of: snapshot(5, [(10, 1, .value(7)), (11, 2, .value(8)), (13, 1, .value(9))]))
+        #expect(filled.processes.map(\.network) == [.value(7), .notRead, .notRead], "11 is another process now")
+        #expect(filled.processes.allSatisfy { $0.gpu == .value(1) })
+        #expect(filled.timeNanos == 1 && filled.completedNanos == 5)
+        #expect(held.withNetwork(of: snapshot(5, [(10, 1, .notRead)])).completedNanos == 1)
+    }
 
     static func snapshots(_ changes: [(pid: pid_t, gpu: UInt64?, start: UInt64)]) -> Snapshot {
         func samples(_ isSecond: Bool) -> [ProcessSample] {

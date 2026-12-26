@@ -22,10 +22,12 @@ public struct CoalitionTotals: Sendable, Equatable {
 public struct Snapshot: Sendable {
     /// When the pass started, in nanoseconds of `mach_continuous_time`, the clock signposts use.
     public let timeNanos: UInt64
+    /// The same, or when its Network figures were read if they came later (`withNetwork`). Tells two snapshots apart.
+    public private(set) var completedNanos: UInt64
     /// Time since the previous snapshot; nil for the first one.
     public let intervalNanos: UInt64?
     /// Every process. `rates` is filled in for the current user's processes seen in the previous snapshot.
-    public let processes: [ProcessSample]
+    public private(set) var processes: [ProcessSample]
     /// Totals by coalition ID. Empty when `CoalitionReader`'s layout check failed.
     public let coalitions: [UInt64: CoalitionTotals]
     /// CPU cores, memory, disks and network.
@@ -41,6 +43,7 @@ public struct Snapshot: Sendable {
         system: SystemSample = SystemSample(), previous: Snapshot?
     ) {
         self.timeNanos = timeNanos
+        self.completedNanos = timeNanos
         let interval = previous.flatMap { timeNanos > $0.timeNanos ? timeNanos - $0.timeNanos : nil }
         self.intervalNanos = interval
         self.system = system
@@ -81,6 +84,22 @@ public struct Snapshot: Sendable {
             coalitions[id] = CoalitionTotals(usage: now, rates: rates, processCount: counts[id] ?? 0)
         }
         self.coalitions = coalitions
+    }
+
+    /// This snapshot with the Network figures of a later one, where it has none itself: while Paused, everything else
+    /// keeps still when they arrive.
+    public func withNetwork(of later: Snapshot) -> Snapshot {
+        var known: [pid_t: ProcessSample] = [:]
+        for p in later.processes where p.network != .notRead { known[p.pid] = p }
+        guard !known.isEmpty else { return self }
+        var filled = self
+        for i in processes.indices where processes[i].network == .notRead {
+            // A different start time means a reused pid.
+            guard let p = known[processes[i].pid], p.usage?.startTime == processes[i].usage?.startTime else { continue }
+            filled.processes[i].network = p.network
+        }
+        filled.completedNanos = later.timeNanos
+        return filled
     }
 
     /// The coalition totals that may stand in for one process owned by another user (SPEC §4.1):

@@ -112,7 +112,8 @@ final class ProcessTableCoordinator: TaskOutlineCoordinator<pid_t, ProcessColumn
 
     func update(snapshot new: Snapshot?, mode: ProcessListMode, query: String, keepFrom: UInt64?) {
         let snapshot = keeps(self.snapshot, from: keepFrom) ? self.snapshot : new
-        guard snapshot?.timeNanos != self.snapshot?.timeNanos || mode != self.mode || query != self.query else {
+        guard snapshot?.completedNanos != self.snapshot?.completedNanos || mode != self.mode || query != self.query
+        else {
             return
         }
         self.snapshot = snapshot

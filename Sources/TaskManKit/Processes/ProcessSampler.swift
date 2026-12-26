@@ -49,6 +49,8 @@ public final class ProcessSampler {
     /// Made when a column first shows them.
     private var gpuTime: GPUTime?
     private var networkUse: NetworkUse?
+    /// Called once after `nettop` starts, on another thread, when the next pass will have what it says.
+    var whenNetworkKnown: (@Sendable () -> Void)?
 
     public init() {}
 
@@ -73,7 +75,7 @@ public final class ProcessSampler {
         if !details.contains(.network) {
             networkUse = nil
         } else if networkUse == nil {
-            networkUse = NetworkUse()
+            networkUse = NetworkUse(whenKnown: whenNetworkKnown)
         }
         listPids()
         pass &+= 1
