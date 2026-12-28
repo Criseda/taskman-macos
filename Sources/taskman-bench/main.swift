@@ -9,6 +9,7 @@
 //       Each timed pass is a signpost interval ("samplerPass", subsystem io.github.criseda.taskman, category
 //       bench) for Instruments; p50 and p95 are of those intervals. With --json the P5 result is printed on
 //       stdout as one bench.json result object (scripts/bench.sh collects it) and the text report goes to stderr.
+//       The report also gives the instructions a pass took: unlike its time, they do not depend on how busy the Mac is.
 //       --needs sets what each pass reads (`SamplingNeeds`): all (the default, and P5's definition), processes
 //       (the Processes tab: processes with thread counts, no coalition totals), processes-no-threads (the same
 //       with the Threads column hidden), system (the Performance tab), a Details column's name in `ProcessColumn`
@@ -36,8 +37,9 @@
 //       the terminal; without it, exits 2 and posts nothing.
 //
 //   taskman-bench cputime <pid>
-//       Prints "<cpu-ns> <clock-ns>": the CPU time the process and its children (`nettop`) have used (user + system) and
-//       the time on `BenchClock`. Two readings give P1 and P3: CPU used over time elapsed, exactly, where top's
+//       Prints "<cpu-ns> <clock-ns> <instructions>": the CPU time the process and its children (`nettop`) have used (user +
+//       system), the time on `BenchClock`, and the instructions they ran, without those of children that have ended.
+//       Two readings give P1 and P3: CPU used over time elapsed, exactly, where top's
 //       1 s samples round and drift against the app's 1 s tick. Exits 1 if the process is gone.
 //
 //   taskman-bench film <app-name> [folder]
@@ -55,6 +57,20 @@ func milliseconds(_ d: Duration) -> Double {
     Double(d.components.seconds) * 1e3 + Double(d.components.attoseconds) / 1e15
 }
 func ms(_ d: Duration) -> String { String(format: "%.2f ms", milliseconds(d)) }
+
+/// What a process has used so far: CPU time in Mach ticks (docs/system-apis.md "CPU time units"), that of its children that
+/// have ended, and the instructions it ran, which the kernel does not keep for ended children.
+func resourceUse(of pid: pid_t) -> (ticks: UInt64, endedChildren: UInt64, instructions: UInt64)? {
+    var usage = rusage_info_v4()
+    let status = withUnsafeMutablePointer(to: &usage) {
+        $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V4, $0) }
+    }
+    guard status == 0 else { return nil }
+    return (
+        usage.ri_user_time + usage.ri_system_time, usage.ri_child_user_time + usage.ri_child_system_time,
+        usage.ri_instructions
+    )
+}
 
 final class Box<T>: @unchecked Sendable { var value: T? }
 
@@ -174,26 +190,19 @@ if args.first == "cputime" {
         FileHandle.standardError.write(Data("usage: taskman-bench cputime <pid>\n".utf8))
         exit(1)
     }
-    /// Of the process and of its children that have ended (`ri_child_…`), in Mach ticks (docs/system-apis.md "CPU time units").
-    func ticks(_ pid: pid_t) -> UInt64? {
-        var usage = rusage_info_v2()
-        let status = withUnsafeMutablePointer(to: &usage) {
-            $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V2, $0) }
-        }
-        guard status == 0 else { return nil }
-        return usage.ri_user_time + usage.ri_system_time + usage.ri_child_user_time + usage.ri_child_system_time
-    }
-    guard let own = ticks(pid) else { exit(1) }
+    guard let own = resourceUse(of: pid) else { exit(1) }
     // `nettop`, which TaskMan runs for the Network columns, is part of what TaskMan costs.
     var children = [pid_t](repeating: 0, count: 64)
     let count = Int(proc_listchildpids(pid, &children, Int32(children.count * MemoryLayout<pid_t>.size)))
-    let all = own + children.prefix(max(0, count)).compactMap(ticks).reduce(0, +)
+    let processes = [own] + children.prefix(max(0, count)).compactMap(resourceUse)
+    let all = processes.reduce(0) { $0 + $1.ticks + $1.endedChildren }
+    let instructions = processes.reduce(0) { $0 + $1.instructions }
     var timebase = mach_timebase_info_data_t()
     mach_timebase_info(&timebase)
     let cpu =
         all / UInt64(timebase.denom) * UInt64(timebase.numer)
         + all % UInt64(timebase.denom) * UInt64(timebase.numer) / UInt64(timebase.denom)
-    print("\(cpu) \(BenchClock.now())")
+    print("\(cpu) \(BenchClock.now()) \(instructions)")
     exit(0)
 }
 
@@ -242,6 +251,8 @@ let priority: TaskPriority? =
 struct Measurement: Sendable {
     var cold: Duration
     var timings: [Duration]
+    /// The mean of the timed passes, in millions; nil where the kernel counts none, as in a virtual machine.
+    var instructions: Double?
     var last: Snapshot
     var coalitionTotalsAvailable: Bool
 }
@@ -261,6 +272,7 @@ func measure() async -> Measurement {
     for _ in 0..<20 { last = await sampler.snapshot() }  // warm-up, not timed
     var timings: [Duration] = []
     timings.reserveCapacity(passes)
+    let before = resourceUse(of: getpid())?.instructions ?? 0
     for _ in 0..<passes {
         if pauseMs > 0 { usleep(useconds_t(pauseMs * 1000)) }
         // The interval encloses the timed region, so the signpost's own cost stays out of the timing.
@@ -270,8 +282,10 @@ func measure() async -> Measurement {
         timings.append(clock.now - start)
         signposter.endInterval("samplerPass", interval)
     }
+    let instructions = (resourceUse(of: getpid())?.instructions ?? 0) - before
     return Measurement(
-        cold: cold, timings: timings.sorted(), last: last,
+        cold: cold, timings: timings.sorted(),
+        instructions: instructions > 0 ? Double(instructions) / Double(passes) / 1e6 : nil, last: last,
         coalitionTotalsAvailable: await sampler.coalitionTotalsAvailable)
 }
 
@@ -299,13 +313,16 @@ report("coalition totals: \(available ? "available" : "UNAVAILABLE"), \(last.coa
 report("priority: \(qos), pause: \(pauseMs) ms, needs: \(needsName)")
 report("first pass: \(ms(cold))")
 report("passes: \(passes)  p50 \(ms(timings[timings.count / 2]))  p95 \(ms(p95))  max \(ms(timings.last!))")
+let work = result.instructions.map { String(format: "%.2f", $0) }
+report("work: \(work.map { "\($0) million instructions a pass" } ?? "not counted on this machine")")
 if pauseMs == 0 && needs == .everything {
     let budget = 5.0
     let ok = milliseconds(p95) < budget
     report(ok ? "P5 PASS" : "P5 FAIL (budget \(budget) ms p95)")
     if json {
         let value = (milliseconds(p95) * 100).rounded() / 100
-        print("{\"id\":\"P5\",\"value\":\(value),\"unit\":\"ms\",\"budget\":\(budget),\"pass\":\(ok)}")
+        let extra = work.map { ",\"work\":{\"value\":\($0),\"unit\":\"million instructions a pass\"}" } ?? ""
+        print("{\"id\":\"P5\",\"value\":\(value),\"unit\":\"ms\",\"budget\":\(budget),\"pass\":\(ok)\(extra)}")
     }
     exit(ok ? 0 : 1)
 } else {

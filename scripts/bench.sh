@@ -144,13 +144,17 @@ top_cpu() {
         awk -v pid="$1" '$1 == pid && ++n > 2 { sum += $2; k++ } END { if (!k) exit 1; printf "%.2f", sum / k }'
 }
 # cpu_percent PID SECONDS: the CPU time PID used over the next SECONDS, as a percentage of the time elapsed
-# (100 % = one core): exact, where top's 1 s samples round and drift against the app's 1 s tick.
+# (100 % = one core): exact, where top's 1 s samples round and drift against the app's 1 s tick. After it, the work: the
+# millions of instructions it ran a second, left out if they were not counted.
 cpu_percent() {
-    local a b
+    local a b  # "<cpu-ns> <clock-ns> <instructions>"
     a=$("$BENCH" cputime "$1") || return 1
     sleep "$2"
     b=$("$BENCH" cputime "$1") || return 1
-    awk -v a="$a" -v b="$b" 'BEGIN { split(a, x, " "); split(b, y, " "); printf "%.2f", (y[1] - x[1]) / (y[2] - x[2]) * 100 }'
+    awk -v a="$a" -v b="$b" 'BEGIN { split(a, x, " "); split(b, y, " "); t = y[2] - x[2]
+        printf "%.2f", (y[1] - x[1]) / t * 100
+        if (y[3] > x[3]) printf " %.1f", (y[3] - x[3]) / t * 1000
+        printf "\n" }'
 }
 
 # footprint_mib PID: the kernel's phys_footprint, what Activity Monitor's Memory column shows (A1).
@@ -358,7 +362,7 @@ if wants P3 P4 P1 P2 P7; then
         quit
         sleep 1
     fi
-    rm -f "$OUT/p3.txt" "$OUT/p4.txt"
+    rm -f "$OUT/p3.txt" "$OUT/p3-work.txt" "$OUT/p4.txt"
     launches=1
     if wants P3 P4; then launches=$LAUNCHES; fi
     # A failed reading stops only its own budget; the launches go on for the other, with the same waits. Only the
@@ -374,8 +378,10 @@ if wants P3 P4 P1 P2 P7; then
         sleep 10
         if wants P3 && $p3_ok; then
             if v=$(cpu_percent "$app_pid" "$P3_SECONDS"); then
+                read -r v work <<<"$v"
                 echo "$v" >>"$OUT/p3.txt"
-                log "  launch $n: P3 $v %"
+                [[ -z $work ]] || echo "$work" >>"$OUT/p3-work.txt"
+                log "  launch $n: P3 $v %, ${work:-uncounted} million instructions a second"
             else
                 p3_ok=false p3_why="its CPU time could not be read in launch $n"
             fi
@@ -412,7 +418,13 @@ if wants P3 P4 P1 P2 P7; then
     if wants P3; then
         if $p3_ok; then
             s=$(spread 2 <"$OUT/p3.txt")
-            record P3 "$($JQ .median <<<"$s")" "$($JQ -c --argjson j "$(judged)" '{min, max, runs} + $j' <<<"$s")"
+            work='{}'
+            if [[ -s $OUT/p3-work.txt ]]; then
+                work=$(spread 1 <"$OUT/p3-work.txt" |
+                    $JQ -c '{work: {value: .median, unit: "million instructions a second", min, max, runs}}')
+            fi
+            record P3 "$($JQ .median <<<"$s")" \
+                "$($JQ -c --argjson j "$(judged)" --argjson w "$work" '{min, max, runs} + $w + $j' <<<"$s")"
         else
             missed P3 "$p3_why"
         fi
@@ -425,7 +437,7 @@ if wants P3 P4 P1 P2 P7; then
             missed P4 "$p4_why"
         fi
     fi
-    rm -f "$OUT/p3.txt" "$OUT/p4.txt"
+    rm -f "$OUT/p3.txt" "$OUT/p3-work.txt" "$OUT/p4.txt"
 
     if wants P1 P2 P7 && ! alive "$app_pid"; then
         app_pid=""
@@ -572,6 +584,13 @@ $JQ -r --argjson before "$before" "$COMPARE"'
             (if crowded then "\(.value / .budget * 100 | round) % used" else empty end)] | join(", ") | if . == "" then "—" else . end)
       ] | @tsv),
       (.pending[]? | [.id, "—", "—", "—", "—", "—", "pending", "—"] | @tsv)' bench.json | column -t -s $'\t' >&2
+
+# For information: whether TaskMan does more work, which CPU % alone cannot say (docs/benchmarks.md).
+$JQ -r --argjson before "$before" '
+    .results[] | select(.work) | $before[.id].work.value as $ref
+    | "work: \(.id) \(.work.value) \(.work.unit), main "
+      + (if $ref then "\($ref) (change \((.work.value - $ref) / $ref * 100 | round + 0) %)" else "not counted yet" end)
+    ' bench.json >&2
 
 $JQ -r '
     .results[] | select(.value != null and .value > 0.75 * .budget)
