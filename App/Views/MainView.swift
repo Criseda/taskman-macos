@@ -18,7 +18,10 @@ struct SidebarView: View {
     private func list(_ pages: [Page]) -> some View {
         List(selection: Binding<Page?>(get: { window.page }, set: { if let page = $0 { window.page = page } })) {
             ForEach(pages) { page in
-                SidebarRow(title: page.title, symbol: page.symbol, iconOnly: window.sidebarShowsIcons).tag(page)
+                SidebarRow(
+                    title: page.title, symbol: page.symbol, iconOnly: window.sidebarShowsIcons,
+                    isSelected: window.page == page
+                ).tag(page)
             }
         }
         .listStyle(.sidebar)
@@ -31,10 +34,13 @@ private struct SidebarRow: View {
     let title: String
     let symbol: String
     let iconOnly: Bool
+    let isSelected: Bool
 
     var body: some View {
         Label {
-            Text(title).lineLimit(1).fixedSize().opacity(iconOnly ? 0 : 1)
+            // The list makes the selected row bold itself, but only after a click: a page chosen with a key or a menu
+            // stayed regular, and the page before it bold.
+            Text(title).fontWeight(isSelected ? .semibold : .regular).lineLimit(1).fixedSize().opacity(iconOnly ? 0 : 1)
         } icon: {
             Image(systemName: symbol)
         }
