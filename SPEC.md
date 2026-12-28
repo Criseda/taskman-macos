@@ -159,7 +159,7 @@ P5 is measured on back-to-back passes (warm caches); the cost of the app's real 
 |---|---|---|---|
 | P1 | Background (window closed, hotkey on): CPU | < 0.1 % average over 60 s | `top -l` on the TaskMan PID |
 | P2 | Background: memory footprint | < 40 MB | `footprint` |
-| P3 | Window open, 1 s sampling: CPU | < 2.5 %, median of 3 launches, each averaged over 60 s (6 launches near the budget) | CPU time used (`proc_pid_rusage`) |
+| P3 | Window open, 1 s sampling: CPU | < 3 %, median of 3 launches, each averaged over 60 s (6 launches near the budget) | CPU time used (`proc_pid_rusage`) |
 | P4 | Window open: memory footprint | < 80 MB, median of P3's launches, read after each one's 60 s | `footprint` |
 | P5 | One sampler pass (all processes + system) | < 5 ms p95 | `taskman-bench` (signposts) |
 | P6 | Launch to first data rendered | < 400 ms | signpost `launch` → `firstData` |
@@ -173,6 +173,8 @@ P9 was a 24-hour soak with less than 2 MB of growth until 2026-12-28, when the m
 P2 was 35 MB until 2026-12-25, when the maintainer raised it to 40 MB: `main` was at 35.0 MB with the inspector and the added columns, and the two-line column headers brought it to 36.4 MB. Going lower would mean rebuilding the window each time it opens, which P7 leaves little time for.
 
 P3 was 1.5 % until ticket 5, when the maintainer raised it to 2.5 %: on the reference machine, Activity Monitor updating every 1 s used 4.5 % CPU, and 8.4 % counting `sysmond`, the daemon that gathers its data (two 5-minute runs with the same `top` method, quiet machine).
+
+It is 3 % since 2026-12-28 (the maintainer's decision): the same app used 2.57 % on a quiet Mac and 1.93 % with a core busy, doing the same work, so a good build could miss 2.5 % by chance. The highest of six launches that evening was 2.76 % (`docs/benchmarks.md`, "CPU % depends on how busy the Mac is").
 
 P8 was "no frame > 16 ms" until 2026-12-28, when the maintainer changed it: a frame is worked on ahead of time, over several refreshes of the screen, so it can take longer than 16 ms and still be shown on time. In 30 s of scrolling, with frames of about 24 ms, none was late.
 

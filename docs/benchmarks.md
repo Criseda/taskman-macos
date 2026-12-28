@@ -45,7 +45,7 @@ Measured on 2026-12-28 (Mac15,6, macOS 27.3), with sampler passes once a second 
 
 The app with its window open, 12 s each: 2.57 % quiet, 1.93 % with a core busy, 2.52 % quiet again, at 49 million instructions a second each time.
 
-That evening P3 missed its budget with 2.69 %, after 2.42 % in the afternoon. The afternoon's version, measured again in turn with the new one, was no better: 2.62 % against 2.58 % (3 launches of 20 s each). So:
+That evening P3 missed its budget (2.5 % then) with 2.69 %, after 2.42 % in the afternoon. The afternoon's version, measured again in turn with the new one, was no better: 2.62 % against 2.58 % (3 launches of 20 s each). So:
 
 - Never compare a CPU % or a launch time with a stored one to find a regression. Run both versions in turn, in one session.
 - Do not keep a core busy to pass a budget: people mostly use TaskMan on a Mac that is not.
