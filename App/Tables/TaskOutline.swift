@@ -246,13 +246,13 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
             table.reloadData()
             return true
         }
-        // `beginUpdates` rebuilds the header's views even when nothing follows it, and AppKit keeps some memory of
-        // each: about 4 key-value dependencies a tick (`malloc_history`, 2026-12-22, macOS 27.3).
         guard !levels.isEmpty else { return false }
         NSAnimationContext.beginGrouping()
         NSAnimationContext.current.duration = 0
         defer { NSAnimationContext.endGrouping() }
-        table.beginUpdates()
+        // Not between `beginUpdates` and `endUpdates`: `beginUpdates` makes the header's views again, and AppKit never
+        // frees about 25 objects (1 KB) of each (`malloc_history`, 2026-12-28, macOS 27.3). `RowMoves` gives
+        // the steps one after the other, so each is right by itself.
         for level in levels {
             let parent = level.parent.flatMap { items[$0] }
             if level.parent != nil {
@@ -261,7 +261,6 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
             }
             apply(level.change, under: parent)
         }
-        table.endUpdates()
         return false
     }
 

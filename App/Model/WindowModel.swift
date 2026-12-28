@@ -9,7 +9,7 @@ import TaskManKit
 @Observable
 final class WindowModel {
     /// TaskMan opens on the Processes page (SPEC 4.0).
-    var page: Page = .processes {
+    var page: Page = BenchMode.page ?? .processes {
         didSet {
             // The other pages have no Summary View.
             if summaryView && page != .performance { toggleSummaryView() }
