@@ -31,6 +31,7 @@ Keep this file short: it is read in every session. Details go in the files above
 | Tests, lint, fix formatting | `make test`, `make lint`, `make format` |
 | Sampler benchmark (P5), seconds, no window | `scripts/bench.sh P5` |
 | All budgets, about 6 minutes, opens windows | `make bench`; `scripts/bench.sh P6 P3 P4` for some |
+| README's comparison with Activity Monitor and TMOG, about 20 minutes, opens windows | `scripts/compare.sh` |
 | Release zip, publishes nothing | `make release VERSION=x.y.z` |
 | Sign and publish the drafted release; the maintainer runs it | `make publish VERSION=x.y.z` |
 
