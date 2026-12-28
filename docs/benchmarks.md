@@ -32,6 +32,25 @@ Besides `scripts/bench.sh` (AGENTS.md "Commands"):
   It does not see what the user's actions leave behind, nor what grows with time. For an action, repeat it 10 to 20 times through accessibility, four times over, and compare `heap <pid>` after each round: on 2026-12-28 every action was flat but opening a page (about 90 objects, 9 KB, in AppKit and SwiftUI) and changing between list and tree (about 110, 7 KB). To find where objects come from, launch with `open -n --env MallocStackLogging=1 …`, take `malloc_history <pid> -allByCount` twice, and compare the counts of each stack.
 - Run benchmarks on the reference machine (SPEC §5) on mains power, with no other heavy apps open. CI checks correctness (tests, fixtures) and P10, which does not depend on the machine; the other budgets are too noisy on shared runners.
 
+## CPU % depends on how busy the Mac is
+
+**Read this before looking for the cause of a P3 or P6 that got worse.** CPU % is time on a core, not work done. On a quiet Mac, macOS runs light work on the efficiency cores and at low clock speeds to save power, so the same work takes longer and the percentage goes up. A busier Mac gives a better number.
+
+Measured on 2026-12-28 (Mac15,6, macOS 27.3), with sampler passes once a second and no window (`taskman-bench 60 1000`), 7 s each, in turn:
+
+| | CPU | Instructions a second | Ran on |
+|---|--:|--:|---|
+| Quiet | 1.12 %, 0.90 % | 15.5 million, 15.5 million | mostly efficiency cores, both kinds at 1.4–1.7 GHz |
+| One core kept busy by another process | 0.28 %, 0.28 % | 16.2 million, 15.4 million | performance cores only, at 3.8 GHz |
+
+The app with its window open, 12 s each: 2.57 % quiet, 1.93 % with a core busy, 2.52 % quiet again, at 49 million instructions a second each time.
+
+That evening P3 missed its budget with 2.69 %, after 2.42 % in the afternoon. The afternoon's version, measured again in turn with the new one, was no better: 2.62 % against 2.58 % (3 launches of 20 s each). So:
+
+- Never compare a CPU % or a launch time with a stored one to find a regression. Run both versions in turn, in one session.
+- Do not keep a core busy to pass a budget: people mostly use TaskMan on a Mac that is not.
+- Instructions (`ri_instructions` of `proc_pid_rusage`, `RUSAGE_INFO_V6`) say whether the app does more work, whatever the Mac is doing. They do not say what that work costs the user, and how much they differ between launches of the app is not measured yet.
+
 ## Comparison with other apps
 
 `scripts/compare.sh` measures P1–P4 and P6 for TaskMan, Activity Monitor and TMOG for the README's table (SPEC §7), and writes `build/compare/results.json`. Run it before a release that updates the table; it takes about 20 minutes and opens windows throughout. `--short` tries the script in about 4 minutes, with numbers too rough to publish.
