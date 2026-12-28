@@ -50,7 +50,8 @@ Measured on the reference machine (SPEC.md §5). `docs/spikes.md` has the first 
   A core type whose number of speeds differs from its table's shows no speed. The speed is the one macOS asks for: a chip slowing down against heat may run below it (macmon issue 78). Checked on an M3 Pro only; the M4 to M6 layouts come from macmon's source.
   The system level cache (what other makers call L3) is not reported by macOS and published sizes disagree, so it is not shown.
 - **Memory breakdown and pressure:** `host_statistics64(HOST_VM_INFO64)` and `sysctl kern.memorystatus_vm_pressure_level` (1 normal, 2 warning, 4 critical). Pages are `host_page_size` (16 KiB).
-  As Activity Monitor splits it: App = internal − purgeable pages, Wired = wired, Compressed = compressor pages, Cached = external + purgeable; Used = App + Wired + Compressed; total = `hw.memsize` (A5).
+  As Activity Monitor splits it: App = internal − purgeable pages, Wired = wired, Compressed = compressor pages, Cached = external + purgeable; total = `hw.memsize` (A5).
+  Used = total − free − external, where free is `free_count` − `speculative_count`, as `vm_stat` prints it. It is more than App + Wired + Compressed: purgeable memory counts, and so does what macOS sets aside at startup (`hw.memsize` − `hw.memsize_usable`, 0.60 GB of 18). Found by comparing with Activity Monitor, 2026-12-28, macOS 27.3.
 - **Disk totals:** IOKit `IOBlockStorageDriver` → `Statistics` (bytes read/written); compute deltas per driver, counting only drivers present in both ticks.
   Leave out disk images (their block storage device's `Physical Interconnect` is `Virtual Interface`): their I/O also reaches the disk holding the image file.
   `Total Time (Read)` and `(Write)` add up overlapping operations (7 s in one second at 8 reads at once): good for the time one operation takes, useless as "active time".
