@@ -36,7 +36,6 @@
 - Numbers and the names above them end on one line, further from the edge of their column.
 - The header's right-click menu on Processes names the columns without their totals.
 - End Task in the toolbar is no longer grey right after Go to Details.
-- VoiceOver can turn the switches on the Startup apps page on and off.
 - TaskMan's own memory no longer grows while its window stays open: rows changing places, opening a page, and changing
   between list and tree each cost it some every time.
 - **Memory used** now matches Activity Monitor's. It was about 0.7 GB too low on an 18 GB Mac, as it left out the memory macOS
