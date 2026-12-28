@@ -56,6 +56,7 @@ struct SystemTests {
         func bytes(_ key: String) throws -> UInt64 { try #require(pages[key], "vm_stat has no \"\(key)\"") * pageSize }
 
         let expected: [(String, UInt64, UInt64)] = [
+            ("used", memory.usedBytes, try memory.totalBytes - bytes("Pages free") - bytes("File-backed pages")),
             ("app", memory.appBytes, try bytes("Anonymous pages") - bytes("Pages purgeable")),
             ("wired", memory.wiredBytes, try bytes("Pages wired down")),
             ("compressed", memory.compressedBytes, try bytes("Pages occupied by compressor")),
@@ -65,7 +66,7 @@ struct SystemTests {
         for (name, ours, theirs) in expected {
             #expect(abs(Double(ours) - Double(theirs)) <= tolerance, "\(name): TaskMan \(ours), vm_stat \(theirs)")
         }
-        #expect(memory.usedBytes + memory.cachedBytes <= memory.totalBytes)
+        #expect(memory.usedBytes >= memory.appBytes + memory.wiredBytes + memory.compressedBytes)
 
         let level = Int(try run("/usr/sbin/sysctl", ["-n", "kern.memorystatus_vm_pressure_level"]).trimmed)
         #expect(memory.pressure == level.flatMap(MemoryPressure.init(level:)))

@@ -165,8 +165,10 @@ P5 is measured on back-to-back passes (warm caches); the cost of the app's real 
 | P6 | Launch to first data rendered | < 400 ms | signpost `launch` → `firstData` |
 | P7 | Hotkey to window visible | < 100 ms | signpost `hotkey` → `windowVisible` |
 | P8 | Scrolling 1,000 rows during live updates | no frame > 16 ms | Instruments, Hitches template (manual) |
-| P9 | Memory growth over 24 h with the window open | < 2 MB | `footprint` at start and end (manual soak) |
+| P9 | Memory each update leaves behind with the window open | < 3 objects per update, on the worst of the three pages that update | `heap`, over 900 updates made about 30 times as fast as usual |
 | P10 | Release zip size | < 10 MB | CI artifact size |
+
+P9 was a 24-hour soak with less than 2 MB of growth until 2026-12-28, when the maintainer dropped it: nobody should have to keep a Mac open for a day. TaskMan's leaks come with its updates, so making them faster shows the same in minutes. The leak found that day left about 25 objects (1 KB) behind with each update.
 
 P2 was 35 MB until 2026-12-25, when the maintainer raised it to 40 MB: `main` was at 35.0 MB with the inspector and the added columns, and the two-line column headers brought it to 36.4 MB. Going lower would mean rebuilding the window each time it opens, which P7 leaves little time for.
 
@@ -193,7 +195,7 @@ The README carries a table of P1–P4 and P6 for TaskMan, Activity Monitor and T
 
 - Every criterion in section 4 passes its test or scripted check.
 - `make test` and `make bench` pass on the reference machine. No budget in section 5 may be pending (`bench.json` lists a budget as pending while the app lacks what it measures); v1 cannot ship with one.
-- The 24-hour soak (P9) and Instruments scroll check (P8) are recorded in `docs/checks.md`.
+- The Instruments scroll check (P8) is recorded in `docs/checks.md`.
 - Release `v1.0.0` is on GitHub with a zip, an appcast entry and a working `taskman` cask in the tap.
 - README covers install (brew and zip), the Open Anyway step with a screenshot, the hotkey and the comparison table.
 

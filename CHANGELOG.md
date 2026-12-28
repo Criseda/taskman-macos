@@ -32,9 +32,14 @@
 - A click held for a moment no longer loses its selection to the next update: the list keeps still while the button is down.
 - The totals on Processes are above the column names, as in Windows, so every column can be made much narrower.
 - The sort arrow is to the left of the names above numbers, on Processes and Details, so sorting no longer moves the name.
+- The sidebar shows the current page's name in bold, and no other, also when you change page with a key or a menu.
 - Numbers and the names above them end on one line, further from the edge of their column.
 - The header's right-click menu on Processes names the columns without their totals.
 - End Task in the toolbar is no longer grey right after Go to Details.
+- TaskMan's own memory no longer grows while its window stays open: rows changing places, opening a page, and changing
+  between list and tree each cost it some every time.
+- **Memory used** now matches Activity Monitor's. It was about 0.7 GB too low on an 18 GB Mac, as it left out the memory macOS
+  sets aside at startup.
 
 ## 0.1.0
 

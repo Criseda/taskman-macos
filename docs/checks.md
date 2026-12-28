@@ -262,6 +262,3 @@ Method: build the release app (`make build`) and open it, with the Details page 
 2026-12-28, M3 Pro, 120 Hz, macOS 27.3, about 800 rows, `7803fff`, scrolled for 30 s by scroll events sent from outside the app, at four speeds and never as far as an end of the list: no hitch and no hang. Of 3,355 frames, 3,350 stayed on screen for one refresh (8.3 ms) and 5 for two (16.7 ms).
 In an earlier recording Instruments listed the lifetime of only 15 frames, each about 23.7 ms: more than the 16 ms above, though no frame was late. So the first half passes and the second does not as written. With a trackpad: not run yet.
 
-### P9 — 24-hour soak
-
-_Not run yet._

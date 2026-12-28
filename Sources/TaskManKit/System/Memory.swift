@@ -19,6 +19,9 @@ public enum MemoryPressure: Sendable, Equatable {
 public struct MemorySample: Sendable, Equatable {
     /// `hw.memsize` (A5).
     public var totalBytes: UInt64
+    /// Activity Monitor's "Memory Used": all memory that is neither free nor holds files. More than App, Wired and
+    /// Compressed together, as it counts purgeable memory and what macOS sets aside at startup (0.6 GB of 18).
+    public var usedBytes: UInt64
     /// Anonymous memory of processes, less what they marked purgeable.
     public var appBytes: UInt64
     /// Memory the kernel cannot page out.
@@ -32,8 +35,6 @@ public struct MemorySample: Sendable, Equatable {
     /// Memory written out to swap files. Nil if it cannot be read.
     public var swapUsedBytes: UInt64?
 
-    /// Activity Monitor's "Memory Used".
-    public var usedBytes: UInt64 { appBytes + wiredBytes + compressedBytes }
     /// `usedBytes` as a share of all memory, 0–100.
     public var usedPercent: Double { totalBytes > 0 ? Double(usedBytes) / Double(totalBytes) * 100 : 0 }
 }
@@ -61,8 +62,13 @@ enum Memory {
         }
         guard r == KERN_SUCCESS else { return nil }
         let pages = { (n: natural_t) in UInt64(n) * pageSize }
+        // `free_count` includes the speculative pages, which hold files read ahead and are in the external count too.
+        let notUsed =
+            pages(vm.free_count) - min(pages(vm.speculative_count), pages(vm.free_count))
+            + pages(vm.external_page_count)
         return MemorySample(
             totalBytes: totalBytes,
+            usedBytes: totalBytes - min(notUsed, totalBytes),
             appBytes: pages(vm.internal_page_count) - min(pages(vm.purgeable_count), pages(vm.internal_page_count)),
             wiredBytes: pages(vm.wire_count),
             compressedBytes: pages(vm.compressor_page_count),

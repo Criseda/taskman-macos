@@ -12,6 +12,7 @@ import os
 /// - `firstFrame`: the window's first frame is committed and the window is on screen.
 /// - `firstData`: the first frame that shows a snapshot is committed and on screen: the end of P6 (SPEC: "first
 ///   data rendered").
+/// - `updates`: every 100 snapshots the window got, with their number `n`, when `interval` is set (P9).
 /// - `windowVisible`: each time the main window becomes visible, the end of P7.
 @MainActor
 enum BenchMode {
@@ -21,6 +22,24 @@ enum BenchMode {
     /// and P6 as baselines and does not wait for `firstData`. Ticket 5 sets it to true with its first call to
     /// `dataRendered()`.
     static let rendersData = true
+
+    /// `TASKMAN_BENCH_INTERVAL_MS`: the time between updates, in place of the user's update speed. P9 makes many updates
+    /// in a short time, to find memory that each of them leaves behind.
+    static let interval = setting("TASKMAN_BENCH_INTERVAL_MS").flatMap(Int.init).map { Duration.milliseconds($0) }
+    /// `TASKMAN_BENCH_PAGE`: the page the window opens with, a raw value of `Page`.
+    static let page = setting("TASKMAN_BENCH_PAGE").flatMap(Page.init)
+    private static var updates = 0
+
+    private static func setting(_ name: String) -> String? {
+        isOn ? ProcessInfo.processInfo.environment[name] : nil
+    }
+
+    /// Call when the window gets a new snapshot.
+    static func updated() {
+        guard interval != nil else { return }
+        updates += 1
+        if updates % 100 == 0 { write("updates", at: BenchClock.now(), extra: ",\"n\":\(updates)") }
+    }
 
     private static let signposter = OSSignposter(subsystem: "io.github.criseda.taskman", category: "bench")
     private static var closeSignal: DispatchSourceSignal?

@@ -30,6 +30,7 @@ final class ProcessIcons {
 
     /// Calls `changed` when icons arrive or the registered apps change, while `owner` exists.
     func observe(_ owner: AnyObject, changed: @escaping @MainActor () -> Void) {
+        observers = observers.filter { $0.value.owner != nil }  // each page that opens makes a new table
         observers[ObjectIdentifier(owner)] = Observer(owner: owner, changed: changed)
     }
 

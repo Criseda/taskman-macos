@@ -60,7 +60,7 @@ final class LiveModel {
         needs = page.needs(details: details[page] ?? [])
         // The first settings go in with the sampler: a task sending them would wait for the main thread, busy
         // building the window, and the first pass with it (about 150 ms of budget P6, 2026-12-20).
-        sampler = Sampler(interval: speed.interval ?? .seconds(1), needs: needs)
+        sampler = Sampler(interval: BenchMode.interval ?? speed.interval ?? .seconds(1), needs: needs)
         readApps()
         // Every registered app, menu-bar and background ones included: the launch and quit notifications cover
         // only apps with a Dock icon, and the icons (`ProcessIcons`) need the others too.
@@ -220,6 +220,7 @@ final class LiveModel {
                                 self.history.append(snapshot, updateInterval: self.speed.interval ?? .seconds(1))
                             }
                         }
+                        BenchMode.updated()
                         self.lacksNetwork = self.awaitsNetwork(snapshot)
                         if self.lacksNetwork { return true }
                         self.awaitingData = false

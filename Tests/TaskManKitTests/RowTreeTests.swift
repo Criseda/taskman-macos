@@ -84,6 +84,48 @@ struct RowTreeTests {
         #expect(reloads < 1_600)
     }
 
+    @Test("between any two steps, the data source has the rows the outline has")
+    func progress() {
+        for _ in 0..<300 {
+            let from = Self.random(), to = Self.random()
+            guard case .levels(let levels) = to.update(from: from, limit: Int.random(in: 0...12)) else { continue }
+            var progress = RowTreeProgress(from: from, to: to, levels: levels)
+            var table = Outline(from)
+            func check() {
+                for id in [nil] + table.rows(under: nil) {
+                    #expect(progress.children(of: id) == table.children[id] ?? [])
+                }
+            }
+            check()
+            for level in levels {
+                let parent = level.parent
+                guard case .moves(let moves) = level.change else {
+                    progress.finish(parent)
+                    table.apply(level, showing: to)
+                    check()
+                    continue
+                }
+                progress.remove(moves.removed, under: parent)
+                for index in moves.removed.reversed() { table.children[parent]?.remove(at: index) }
+                check()
+                for step in moves.moves {
+                    progress.apply(step, under: parent)
+                    switch step {
+                    case .move(let from, let to):
+                        let id = table.children[parent]!.remove(at: from)
+                        table.children[parent]!.insert(id, at: to)
+                    case .insert(let at):
+                        let id = to.children(of: parent)[at]
+                        table.children[parent]!.insert(id, at: at)
+                        table.load(id, from: to)
+                    }
+                    check()
+                }
+            }
+            #expect(table.rows(under: nil) == to.rows)
+        }
+    }
+
     /// Rows whose parents are fixed (a row's name starts with its parent's), some missing, in any order.
     private static func random() -> RowTree<String> {
         var rows: [(id: String, depth: Int)] = []

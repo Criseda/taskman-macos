@@ -209,7 +209,8 @@ struct GroupListTests {
     @Test("header totals: CPU busy %, memory used %, disk MB/s")
     func headerTotals() {
         let memory = MemorySample(
-            totalBytes: 1_000, appBytes: 300, wiredBytes: 100, compressedBytes: 50, cachedBytes: 200, pressure: nil)
+            totalBytes: 1_000, usedBytes: 450, appBytes: 300, wiredBytes: 100, compressedBytes: 50, cachedBytes: 200,
+            pressure: nil)
         let system = SystemSample(cores: [], coreKinds: nil, memory: memory, disks: [:], interfaces: [:])
         let rates = SystemRates(
             corePercents: [], totalCPUPercent: 23.4, diskReadBytesPerSecond: 1_500_000, diskWriteBytesPerSecond: 0,

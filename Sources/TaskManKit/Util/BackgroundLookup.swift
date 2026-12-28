@@ -70,6 +70,7 @@ public final class BackgroundLookup<Key: Hashable & Sendable, Value: Sendable & 
     /// Calls `changed` when answers have arrived, once for all that arrive together, while `owner` exists.
     @MainActor
     public func observe(_ owner: AnyObject, changed: @escaping @MainActor () -> Void) {
+        observers = observers.filter { $0.value.owner != nil }  // each page that opens makes a new table
         observers[ObjectIdentifier(owner)] = Observer(owner: owner, changed: changed)
     }
 

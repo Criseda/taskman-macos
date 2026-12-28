@@ -76,6 +76,63 @@ public struct RowTree<ID: Hashable & Sendable>: Sendable {
     }
 }
 
+/// The rows of a table on its way from one tree to the next. The table asks for rows between two steps, so its data
+/// source answers from here: with the final tree it would be asked for rows that are gone, and crash.
+public struct RowTreeProgress<ID: Hashable & Sendable> {
+    private let old: RowTree<ID>
+    private let new: RowTree<ID>
+    /// The levels that change, each as the table has it now.
+    private var levels: [ID?: [ID]] = [:]
+
+    public init(from old: RowTree<ID>, to new: RowTree<ID>, levels: [RowTreeUpdate<ID>.Level]) {
+        self.old = old
+        self.new = new
+        for level in levels {
+            // What changes under a level that is loaded again has no level of its own.
+            if level.change == .reload {
+                keep(level.parent)
+            } else {
+                self.levels[level.parent] = old.children(of: level.parent)
+            }
+        }
+    }
+
+    private mutating func keep(_ parent: ID?) {
+        let children = old.children(of: parent)
+        levels[parent] = children
+        for id in children { keep(id) }
+    }
+
+    public func children(of id: ID?) -> [ID] {
+        if let level = levels[id] { return level }
+        // A row that is leaving has its children until it is gone. One without any before is new, or has none now either.
+        let before = old.children(of: id)
+        return before.isEmpty ? new.children(of: id) : before
+    }
+
+    /// Call each of these just before the table's own update.
+    public mutating func remove(_ indexes: IndexSet, under parent: ID?) {
+        for index in indexes.reversed() { levels[parent]?.remove(at: index) }
+    }
+
+    public mutating func apply(_ step: RowMoves<ID>.Step, under parent: ID?) {
+        switch step {
+        case .move(let from, let to):
+            if let id = levels[parent]?.remove(at: from) { levels[parent]?.insert(id, at: to) }
+        case .insert(let at):
+            // The steps go from the first row to the last, so the rows up to this one are in their final places.
+            levels[parent]?.insert(new.children(of: parent)[at], at: at)
+        }
+    }
+
+    /// Everything under `parent` is loaded again.
+    public mutating func finish(_ parent: ID?) {
+        let children = new.children(of: parent)
+        levels[parent] = children
+        for id in children where !old.children(of: id).isEmpty || levels[id] != nil { finish(id) }
+    }
+}
+
 public enum RowTreeUpdate<ID: Hashable & Sendable>: Equatable {
     public struct Level: Equatable {
         /// The row whose children change; nil for the first level.
