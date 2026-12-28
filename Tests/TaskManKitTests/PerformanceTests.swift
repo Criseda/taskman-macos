@@ -114,17 +114,17 @@ struct PerformanceTests {
     func figures() {
         let gb: UInt64 = 1_073_741_824
         let memory = MemorySample(
-            totalBytes: 16 * gb, appBytes: 4 * gb, wiredBytes: 2 * gb, compressedBytes: 2 * gb, cachedBytes: 3 * gb,
-            pressure: .normal, swapUsedBytes: 0)
+            totalBytes: 16 * gb, usedBytes: 9 * gb, appBytes: 4 * gb, wiredBytes: 2 * gb, compressedBytes: 2 * gb,
+            cachedBytes: 3 * gb, pressure: .normal, swapUsedBytes: 0)
         let system = SystemSample(memory: memory, counts: SystemCounts(processes: 5, threads: 70), bootTime: 100)
         let s = Snapshot(timeNanos: 1, processes: [], coalitionUsage: [:], system: system, previous: nil)
-        #expect(PerformanceFigures.summary(.memory, s) == ["8 GB of 16 GB", "50%"])
+        #expect(PerformanceFigures.summary(.memory, s) == ["9 GB of 16 GB", "56%"])
         #expect(PerformanceFigures.summary(.cpu, s) == ["—"])
         let cpu = PerformanceFigures.figures(.cpu, s, now: 160)
         #expect(cpu.map(\.value) == ["—", "5", "70", "0:00:01:00"])
         #expect(
             PerformanceFigures.figures(.memory, s, now: 0).map(\.value)
-                == ["8.00 GB", "4.00 GB", "2.00 GB", "2.00 GB", "3.00 GB", "0 KB"])
+                == ["9.00 GB", "4.00 GB", "2.00 GB", "2.00 GB", "3.00 GB", "0 KB"])
         let nothing = Snapshot(timeNanos: 1, processes: [], coalitionUsage: [:], previous: nil)
         for resource in [PerformanceResource.cpu, .memory, .disk(1), .network("en0")] {
             #expect(PerformanceFigures.figures(resource, nothing, now: 0).allSatisfy { $0.value == "—" })
@@ -240,7 +240,8 @@ struct PerformanceTests {
     func gpu() throws {
         let gb: UInt64 = 1_073_741_824
         let memory = MemorySample(
-            totalBytes: 16 * gb, appBytes: 4 * gb, wiredBytes: 2 * gb, compressedBytes: 0, cachedBytes: 0,
+            totalBytes: 16 * gb, usedBytes: 6 * gb, appBytes: 4 * gb, wiredBytes: 2 * gb, compressedBytes: 0,
+            cachedBytes: 0,
             pressure: .normal, swapUsedBytes: 0)
         func sample(_ times: [UInt64]?) -> SystemSample {
             SystemSample(
