@@ -177,6 +177,22 @@ struct SamplerTests {
         #expect(await snapshots.next()?.intervalNanos == Self.warmUp)
     }
 
+    @Test("nettop's first rates are shown at once at Low, and with the next tick otherwise", .timeLimit(.minutes(1)))
+    func networkIsKnown() async throws {
+        for (interval, showsAtOnce) in [(Duration.seconds(4), true), (.seconds(1), false)] {
+            let clock = ManualClock()
+            let sampler = Sampler(interval: interval, clock: clock)
+            var snapshots = await sampler.snapshots().makeAsyncIterator()
+            try await clock.wakeNext()
+            _ = await snapshots.next()
+            _ = try await clock.untilSleeping()
+            clock.advance(by: .milliseconds(900))
+            await sampler.networkIsKnown()
+            if !showsAtOnce { try await clock.wakeNext() }
+            #expect(await snapshots.next()?.intervalNanos == (showsAtOnce ? 900_000_000 : 1_000_000_000))
+        }
+    }
+
     @Test("the real clock: the one signposts use, and a sleep never ends early")
     func machClock() async throws {
         let clock = MachClock()

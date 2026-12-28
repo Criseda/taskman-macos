@@ -60,7 +60,7 @@ public enum ProcessColumn: String, CaseIterable, Sendable {
 
     /// Columns macOS gives only for the current user's processes: "—" for other users' (SPEC 4.2, decision D1).
     public var needsOwnProcess: Bool {
-        [.cpu, .memory, .threads, .diskRead, .diskWrite, .network, .cpuTime, .commandLine].contains(self)
+        [.cpu, .memory, .threads, .diskRead, .diskWrite, .cpuTime, .commandLine].contains(self)
     }
 }
 

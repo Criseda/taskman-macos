@@ -91,44 +91,66 @@ struct GPUAndNetworkTests {
 
     // MARK: Network
 
-    @Test("a connection's first counts name no process: they wait for its description")
-    func lateProcess() throws {
-        func facts(pid: Int, received: Int? = nil, sent: Int? = nil) -> CFDictionary {
-            var facts: [String: Any] = ["processID": pid, "interface": 1]
-            facts["rxBytes"] = received
-            facts["txBytes"] = sent
-            return facts as CFDictionary
-        }
-        let new = ConnectionBytes.Connection()
-        #expect(new.take(facts(pid: 0, received: 100, sent: 20), hasStarted: true) == nil)
-        #expect(new.take(facts(pid: 0, received: 300, sent: 20), hasStarted: true) == nil)
-        let first = try #require(new.take(facts(pid: 7), hasStarted: true))
-        #expect(first == (7, 320))
-        let next = try #require(new.take(facts(pid: 7, received: 300, sent: 30), hasStarted: true))
-        #expect(next == (7, 10))
-        let old = ConnectionBytes.Connection()
-        let start = try #require(old.take(facts(pid: 7, received: 5_000, sent: 5_000), hasStarted: false))
-        #expect(start == (7, 0), "from before counting began")
-        let end = try #require(old.take(facts(pid: 7, received: 5_001, sent: 5_000), hasStarted: true))
-        #expect(end == (7, 1))
+    @Test("one answer of nettop's: names with commas and full stops, and lines that are none")
+    func answer() {
+        var answer = NetworkUse.Answer()
+        #expect(answer.isEmpty)
+        answer.take(Array(",bytes_in,bytes_out,\r\ncom.apple.WebKi.33548,100,2".utf8))
+        answer.take(Array("0,\r\nA, B.app.12,5,0,\r\nno pid,5,5,\r\nx.7,-1,5,\r\n".utf8))
+        answer.take(Array("x.8,99999999999999999999,5,\r\nx.9,5".utf8))
+        #expect(!answer.endsLine)
+        var part = answer.finish()
+        #expect(part.bytes == [33548: 120, 12: 5] && !part.isRest)
+        #expect(answer.isEmpty && !answer.endsLine)
+        answer.take(Array("x.8,1,2,\r\n".utf8))
+        #expect(answer.endsLine)
+        part = answer.finish()
+        #expect(part.bytes == [8: 3] && part.isRest, "no titles: more of the answer before")
+        answer.take(Array("x.8,1,2,\r\n,bytes_in,bytes_out,\r\nx.9,5,5,\r\n,bytes_in,bytes_out,\r\nx.9,6,6,\r\n".utf8))
+        part = answer.finish()
+        #expect(part.bytes == [9: 12] && !part.isRest, "two answers read together: the newer one, not their sum")
     }
 
-    @Test("a connection's bytes wait until its network is known, and count only over one")
-    func lateNetwork() throws {
-        func facts(_ bytes: Int, _ more: [String: Int] = [:]) -> CFDictionary {
-            ["processID": 7, "interface": 0, "rxBytes": bytes, "txBytes": 0].merging(more) { $1 } as CFDictionary
-        }
-        let late = ConnectionBytes.Connection()
-        #expect(late.take(facts(9), hasStarted: true) == nil, "within this Mac, if it closes now")
-        #expect(try #require(late.take(facts(20, ["interface": 5]), hasStarted: true)) == (7, 20), "a VPN's, say")
-        #expect(try #require(late.take(facts(21), hasStarted: true)) == (7, 1), "closed, it has none any more")
-        let short = ConnectionBytes.Connection()
-        #expect(try #require(short.take(facts(9, ["rxWiFiBytes": 9]), hasStarted: true)) == (7, 9))
-        let local = ConnectionBytes.Connection()
-        #expect(local.take(facts(9, ["interface": 1, "ifLoopback": 1]), hasStarted: true) == nil)
-        #expect(local.take(facts(12), hasStarted: true) == nil)
-        let all = ConnectionBytes.Connection(countsLocal: true)
-        #expect(try #require(all.take(facts(9), hasStarted: true)) == (7, 9))
+    @Test("an answer in two parts counts nothing from before, whichever answer it is")
+    func splitAnswer() {
+        let second: UInt64 = 1_000_000_000
+        var rates = NetworkUse.Rates()
+        rates.take([1: 5_000], at: 10 * second)
+        rates.takeRest([2: 250_000_000])
+        #expect(!rates.areKnown, "the first answer has the bytes from before it")
+        rates.take([1: 5_100], at: 11 * second)
+        #expect(rates.areKnown)
+        #expect(rates.read() == [1: 100])
+        rates.takeRest([2: 250_000_300])
+        #expect(rates.read() == [1: 100], "the rest counts for the next reading")
+        rates.take([2: 250_000_400], at: 12 * second)
+        #expect(rates.read() == [2: 400])
+        rates.takeRest([1: 5_150])
+        rates.take([1: 5_150, 2: 250_000_400], at: 13 * second)
+        #expect(rates.read() == [1: 50])
+    }
+
+    @Test("network rates are over the time between nettop's answers, whenever they are read")
+    func networkRates() {
+        let second: UInt64 = 1_000_000_000
+        var rates = NetworkUse.Rates()
+        #expect(rates.read() == nil)
+        rates.take([1: 5_000, 2: 700], at: 10 * second)
+        #expect(rates.read() == nil, "from before the first answer")
+        rates.take([1: 6_000, 2: 700, 3: 40], at: 11 * second)
+        #expect(rates.read() == [1: 1_000, 3: 40])
+        #expect(rates.read() == [1: 1_000, 3: 40], "no newer answer: neither zero nor blank")
+        rates.take([1: 6_000, 2: 1_700], at: 12 * second)
+        rates.take([1: 10_000, 2: 1_700], at: 14 * second)
+        let two = rates.read()
+        #expect(two?[2] == 1_000.0 / 3 && two?[1] == 4_000.0 / 3, "two answers at once")
+        rates.restart()
+        rates.take([1: 900], at: 15 * second)
+        #expect(rates.read() == two, "another nettop counts from its own start")
+        rates.take([1: 950], at: 16 * second)
+        #expect(rates.read() == [1: 50])
+        rates.take([1: 10], at: 17 * second)
+        #expect(rates.read() == [:], "another process, given the same pid")
     }
 
     /// Sends `count` bytes to this process over a new connection on this Mac, and closes it.
@@ -167,100 +189,159 @@ struct GPUAndNetworkTests {
         return (listener, address)
     }
 
-    @Test(
-        "every byte is counted, also of connections that open and close between two passes; those within this Mac are left out",
-        .tags(.liveSystem), .enabled(if: PrivateAPI.NetworkStatistics.isAllowed))
-    func liveNetwork() async throws {
-        let all = try #require(ConnectionBytes(countsLocal: true))
-        let remote = try #require(ConnectionBytes())
-        let me: Set = [getpid()]
-        func read(_ bytes: ConnectionBytes) -> UInt64 {
-            bytes.ask()
-            return bytes.read(alive: me)[getpid()] ?? 0
+    /// The bytes per second of this process, once `isEnough` or after about 6 s.
+    static func rate(_ use: NetworkUse, until isEnough: (Double) -> Bool) async throws -> Double {
+        var last = 0.0
+        for _ in 0..<60 {
+            if case .rates(let rates) = use.read() {
+                last = rates[getpid()] ?? 0
+                if isEnough(last) { return last }
+            }
+            try await Task.sleep(for: .milliseconds(100))
         }
-        let (listener, address) = try Self.listen()
-        defer { close(listener) }
-        try Self.transfer(1_000, to: address, listener: listener)
-        // The first answer says where counting starts.
-        let before = (read(all), read(remote))
-        for _ in 0..<20 { try Self.transfer(10_000, to: address, listener: listener) }
-        // The last counts of a closed connection come by themselves.
-        var counted: UInt64 = 0
-        for _ in 0..<50 where counted < 400_000 {
-            try await Task.sleep(for: .milliseconds(20))
-            counted = read(all) - before.0
-        }
-        #expect(counted == 400_000, "20 times 10,000 bytes, sent and received")
-        #expect(read(remote) == before.1)
-        #expect(all.read(alive: []).isEmpty, "a process that has exited is forgotten")
+        return last
     }
 
     @Test(
-        "the first bytes of a connection that was open and silent when counting began are counted", .tags(.liveSystem),
-        .enabled(if: PrivateAPI.NetworkStatistics.isAllowed))
-    func silentAtFirst() async throws {
-        var address = try Self.listen()
-        defer { close(address.socket) }
-        let client = socket(AF_INET, SOCK_STREAM, 0)
-        defer { close(client) }
-        let connected = withUnsafePointer(to: &address.address) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                connect(client, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+        "nettop counts connections of any length, leaves out those within this Mac, and ends when nobody reads it",
+        .tags(.liveSystem), .timeLimit(.minutes(1)))
+    func liveNetwork() async throws {
+        let all = NetworkUse(countsLocal: true)
+        var remote: NetworkUse? = NetworkUse()
+        #expect(all.read() == .notYet)
+        let (listener, address) = try Self.listen()
+        defer { close(listener) }
+        for _ in 0..<60 where all.read() == .notYet || remote?.read() == .notYet {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        #expect(try await Self.rate(all) { $0 == 0 } == 0)
+        for _ in 0..<20 { try Self.transfer(10_000, to: address, listener: listener) }
+        // Sent and received, over about a second: they can fall into two answers.
+        #expect(try await Self.rate(all) { $0 > 0 } > 1_000)
+        guard case .rates(let rates) = remote?.read() else {
+            Issue.record("no rates")
+            return
+        }
+        #expect(rates[getpid()] ?? 0 == 0)
+        let child = try #require(remote?.child)
+        #expect(kill(child, 0) == 0)
+        remote = nil
+        for _ in 0..<50 where kill(child, 0) == 0 { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(kill(child, 0) != 0)
+    }
+
+    /// A script in place of `nettop`, and its folder, which the test removes.
+    static func script(_ text: String) throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "taskman-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appending(path: "nettop")
+        try Data("#!/bin/sh\n\(text)\n".utf8).write(to: file)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
+        return file
+    }
+
+    @Test("a nettop that pauses in the middle of its answers causes no false rates", .timeLimit(.minutes(1)))
+    func pausingNettop() async throws {
+        let program = try Self.script(
+            """
+            n=0
+            while [ $n -lt 8 ]; do
+              printf ',bytes_in,bytes_out,\\na.11,%d,0,\\n' $((250000000 + n * 100))
+              /bin/sleep 0.2
+              printf 'b.12,%d,0,\\n' $((250000000 + n * 100))
+              /bin/sleep 0.2
+              n=$((n + 1))
+            done
+            """)
+        defer { try? FileManager.default.removeItem(at: program.deletingLastPathComponent()) }
+        let use = NetworkUse(program: program.path)
+        var seen = Set<pid_t>()
+        var highest = 0.0
+        while seen != [11, 12] {
+            if case .rates(let rates) = use.read() {
+                for (pid, rate) in rates where rate > 0 { seen.insert(pid) }
+                highest = max(highest, rates.values.max() ?? 0)
             }
+            try await Task.sleep(for: .milliseconds(50))
         }
-        try #require(connected == 0)
-        let bytes = try #require(ConnectionBytes(countsLocal: true))
-        func read() -> UInt64 {
-            bytes.ask()
-            return bytes.read(alive: [getpid()])[getpid()] ?? 0
+        #expect(highest < 100_000, "250 MB from before it started")
+    }
+
+    @Test("a nettop that never answers is given up after some attempts, and says so once", .timeLimit(.minutes(1)))
+    func brokenNettop() async throws {
+        let (known, tell) = AsyncStream.makeStream(of: Void.self)
+        let program = try Self.script("echo x >> \"${0%/*}/starts\"")
+        let folder = program.deletingLastPathComponent()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let use = NetworkUse(program: program.path) { tell.yield() }
+        #expect(use.read() == .notYet)
+        for await _ in known { break }
+        #expect(use.read() == .unavailable)
+        #expect(try String(contentsOf: folder.appending(path: "starts"), encoding: .utf8) == "x\nx\nx\n")
+    }
+
+    @Test(
+        "nettop ended before it has answered twice is started again", .tags(.liveSystem), .timeLimit(.minutes(1)))
+    func endedNettop() async throws {
+        let (known, tell) = AsyncStream.makeStream(of: Void.self)
+        let use = NetworkUse { tell.yield() }
+        while use.child == nil { try await Task.sleep(for: .milliseconds(5)) }
+        let first = try #require(use.child)
+        #expect(kill(first, SIGKILL) == 0)
+        for await _ in known { break }
+        guard case .rates = use.read() else {
+            Issue.record("no rates")
+            return
         }
-        let count = 3_000_000
-        let before = read()
-        fcntl(client, F_SETFL, O_NONBLOCK)
-        let server = accept(address.socket, nil, nil)
-        defer { close(server) }
-        fcntl(server, F_SETFL, O_NONBLOCK)
-        var (sent, received) = (0, 0)
-        var buffer = [UInt8](repeating: 1, count: 65_536)
-        while received < count {
-            if sent < count { sent += max(0, send(client, buffer, min(buffer.count, count - sent), 0)) }
-            received += max(0, recv(server, &buffer, buffer.count, 0))
-        }
-        var counted: UInt64 = 0
-        for _ in 0..<50 where counted < 2 * UInt64(count) {
-            try await Task.sleep(for: .milliseconds(20))
-            counted = read() - before
-        }
-        #expect(counted == 2 * UInt64(count), "sent and received")
+        #expect(use.child != first)
     }
 
     // MARK: Snapshots
 
-    static func snapshots(_ changes: [(pid: pid_t, gpu: UInt64?, network: UInt64?, start: UInt64)]) -> Snapshot {
+    @Test("Network figures that come later are added to a snapshot, and nothing else in it changes")
+    func withNetwork() {
+        func snapshot(_ time: UInt64, _ networks: [(pid: pid_t, start: UInt64, network: OptionalLoad)]) -> Snapshot {
+            let processes = networks.map { pid, start, network in
+                var p = SnapshotTests.process(pid, start: start)
+                p.gpu = .value(Double(time))
+                p.network = network
+                return p
+            }
+            return Snapshot(timeNanos: time, processes: processes, coalitionUsage: [:], previous: nil)
+        }
+        let held = snapshot(1, [(10, 1, .notRead), (11, 1, .notRead), (12, 1, .notRead)])
+        #expect(held.completedNanos == 1)
+        let filled = held.withNetwork(of: snapshot(5, [(10, 1, .value(7)), (11, 2, .value(8)), (13, 1, .value(9))]))
+        #expect(filled.processes.map(\.network) == [.value(7), .notRead, .notRead], "11 is another process now")
+        #expect(filled.processes.allSatisfy { $0.gpu == .value(1) })
+        #expect(filled.timeNanos == 1 && filled.completedNanos == 5)
+        #expect(held.withNetwork(of: snapshot(5, [(10, 1, .notRead)])).completedNanos == 1)
+    }
+
+    static func snapshots(_ changes: [(pid: pid_t, gpu: UInt64?, start: UInt64)]) -> Snapshot {
         func samples(_ isSecond: Bool) -> [ProcessSample] {
             changes.map { change in
                 var p = SnapshotTests.process(change.pid, start: isSecond ? change.start : 1)
                 p.gpuNanos = change.gpu.map { isSecond ? 1_000 + $0 : 1_000 }
-                p.networkBytes = change.network.map { isSecond ? 500 + $0 : 500 }
                 return p
             }
         }
         let first = Snapshot(timeNanos: 1_000_000_000, processes: samples(false), coalitionUsage: [:], previous: nil)
-        #expect(first.processes.allSatisfy { $0.gpu == .notRead && $0.network == .notRead } && first.gpuPercent == nil)
+        #expect(first.processes.allSatisfy { $0.gpu == .notRead } && first.gpuPercent == nil)
         return Snapshot(timeNanos: 3_000_000_000, processes: samples(true), coalitionUsage: [:], previous: first)
     }
 
-    @Test("GPU % and network rates come from the difference over the measured interval")
+    @Test("GPU % comes from the difference over the measured interval")
     func rates() {
         let s = Self.snapshots([
-            (10, 500_000_000, 3_000_000, 1), (11, 9_000_000_000, 0, 1), (12, nil, nil, 1), (13, 1_000, 1_000, 2),
+            (10, 500_000_000, 1), (11, 9_000_000_000, 1), (12, nil, 1), (13, 1_000, 2),
         ])
-        #expect(s.processes[0].gpu == .value(25) && s.processes[0].network == .value(1_500_000))
+        #expect(s.processes[0].gpu == .value(25))
         #expect(s.processes[1].gpu == .value(100), "work that began before the interval")
-        #expect(s.processes[2].gpu == .notRead && s.processes[2].network == .notRead)
-        #expect(s.processes[3].gpu == .notRead && s.processes[3].network == .notRead, "a reused pid")
+        #expect(s.processes[2].gpu == .notRead)
+        #expect(s.processes[3].gpu == .notRead, "a reused pid")
         #expect(s.gpuPercent == 100)
-        #expect(Self.snapshots([(10, nil, 5, 1)]).gpuPercent == nil)
+        #expect(Self.snapshots([(10, nil, 1)]).gpuPercent == nil)
     }
 
     @Test("a group adds up what is known of its members")
@@ -307,12 +388,16 @@ struct GPUAndNetworkTests {
         func cell(_ column: ProcessColumn) -> String {
             ProcessFormat.text(column, of: root, userName: { _ in "" }, cores: 1)
         }
-        #expect(cell(.gpu) == "" && cell(.network) == "—")
+        #expect(cell(.gpu) == "" && cell(.network) == "" && cell(.cpu) == "—")
+        root.network = .value(125_000)
+        #expect(cell(.network) == "1.0 Mbps", "every user's is known")
+        root.network = .unavailable
+        #expect(cell(.network) == "—")
         root.gpu = .value(54.26)
         #expect(cell(.gpu) == "54.3", "WindowServer's is known too")
         root.gpu = .unavailable
         #expect(cell(.gpu) == "—")
-        #expect(ProcessListing.number(.network)!(root) == 0)
+        #expect(ProcessListing.number(.network)!(root) == -1)
         #expect(ProcessListing.number(.gpu)!(root) == -1)
     }
 }

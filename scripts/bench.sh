@@ -33,7 +33,7 @@
 #   P6   5 launches through Launch Services, after one untimed launch: from signpost `launch` to `firstData`
 #        (to `firstFrame` while the app renders no data); median, with the max alongside. Both ends are recorded.
 #   P3   3 launches, after one untimed launch unless P6 ran: window open, 10 s after the first data, the CPU
-#        time the app used over 60 s divided by the time elapsed (`taskman-bench cputime`). The median of the
+#        time the app and its `nettop` used over 60 s divided by the time elapsed (`taskman-bench cputime`). The median of the
 #        launches, with min, max and each launch's value; when it lands within NEAR points of the budget, 3 more
 #        launches and the median of all 6.
 #   P4   the same launches, at the end of each one's 60 s (or as long a wait without P3): the median of 5
@@ -214,6 +214,8 @@ launch() {
 alive() { kill -0 "$1" 2>/dev/null; }
 quit() {
     [[ -n $app_pid ]] || return 0
+    # A signal ends the app before it can stop its `nettop`, which would run on into the next launch.
+    pkill -KILL -P "$app_pid" -x nettop || true
     kill "$app_pid" 2>/dev/null || true
     for _ in {1..100}; do alive "$app_pid" || break; sleep 0.1; done
     if alive "$app_pid"; then kill -9 "$app_pid"; fi

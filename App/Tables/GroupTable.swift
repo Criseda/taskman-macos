@@ -102,7 +102,8 @@ final class GroupTableCoordinator: TaskOutlineCoordinator<GroupRowID, GroupColum
         let keeps = keeps(self.snapshot, from: keepFrom)
         let snapshot = keeps ? self.snapshot : newSnapshot
         let apps = keeps ? self.apps : newApps
-        guard snapshot?.timeNanos != self.snapshot?.timeNanos || apps != self.apps || query != self.query else {
+        guard snapshot?.completedNanos != self.snapshot?.completedNanos || apps != self.apps || query != self.query
+        else {
             return
         }
         self.snapshot = snapshot

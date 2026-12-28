@@ -33,8 +33,11 @@ final class LiveModel {
     /// When the first snapshot with everything the page shows was taken; `.max` until it arrives. While the user holds
     /// Ctrl a list keeps the snapshot it has only from here on: before, it may lack a column's data.
     @ObservationIgnored private(set) var completeSince: UInt64 = .max
-    /// Refresh Now while Paused: the graphs take that sample too.
+    /// Refresh Now while Paused: the graphs take that sample too, and it is read for every page.
     @ObservationIgnored private var refreshing = false
+    /// The published snapshot has everything but the Network figures, which take `nettop` a second or two. While Paused
+    /// they are added to it, and nothing else in it changes.
+    @ObservationIgnored private var lacksNetwork = false
     /// What the visible page shows, so the sampler reads nothing else.
     @ObservationIgnored private var needs: SamplingNeeds
     /// What the shown columns of each list need; the lists report it when they open.
@@ -104,7 +107,7 @@ final class LiveModel {
         // Speeds and rates need two readings.
         let gainsDevices = needs.devices && !self.needs.devices
         self.needs = needs
-        configureSampler { await $0.setNeeds(needs) }
+        sendNeeds()
         guard gainsProcesses || gainsDetails || gainsDevices else { return }
         if speed == .paused {
             let holds = gainsProcesses || gainsDetails ? snapshot?.processes.isEmpty == false : snapshot != nil
@@ -112,7 +115,7 @@ final class LiveModel {
         }
         stop()
         awaitingData = true
-        completeSince = .max
+        lacksNetwork = false
         if gainsProcesses {
             published = nil
             latest.value.withLock { $0 = nil }
@@ -132,7 +135,8 @@ final class LiveModel {
     }
 
     /// View → Refresh Now (SPEC 4.0): one sample at once. While Paused, sampling runs until it has that one, and it is read
-    /// for every page: Paused shows the same moment on all of them (`show`).
+    /// for every page: Paused shows the same moment on all of them (`show`). Its Network figures follow a second or two
+    /// later.
     func refresh() {
         guard visible else { return }
         guard speed == .paused else {
@@ -143,8 +147,8 @@ final class LiveModel {
         stop()
         refreshing = true
         awaitingData = true
-        let needs = SamplingNeeds.allPages(details: details.values.reduce(into: []) { $0.formUnion($1) })
-        configureSampler { await $0.setNeeds(needs) }
+        lacksNetwork = false
+        sendNeeds()
         update()
     }
 
@@ -161,6 +165,22 @@ final class LiveModel {
         if visible && !paused { start() } else { stop() }
     }
 
+    /// What the sampler has to read: what the visible page shows or, for Refresh Now while Paused, what any page does.
+    private var samplerNeeds: SamplingNeeds {
+        guard refreshing else { return needs }
+        return .allPages(details: details.values.reduce(into: []) { $0.formUnion($1) })
+    }
+
+    private func sendNeeds() {
+        let needs = samplerNeeds
+        configureSampler { await $0.setNeeds(needs) }
+    }
+
+    /// Whether a shown column still waits for `nettop`'s second answer.
+    private func awaitsNetwork(_ snapshot: Snapshot) -> Bool {
+        samplerNeeds.details.contains(.network) && snapshot.processes.allSatisfy { $0.network == .notRead }
+    }
+
     private func configureSampler(_ change: @escaping @Sendable (Sampler) async -> Void) {
         let sampler = sampler
         let previous = samplerUpdate
@@ -172,6 +192,8 @@ final class LiveModel {
 
     private func start() {
         guard task == nil else { return }
+        // `nettop` starts again too: until it has answered, a held list would keep an empty Network column.
+        completeSince = .max
         generation += 1
         let generation = generation
         let sampler = sampler
@@ -189,17 +211,24 @@ final class LiveModel {
                     let more = await MainActor.run { () -> Bool in
                         // Cancelled while waiting for the main thread: the page now needs another snapshot.
                         guard let self, !Task.isCancelled else { return false }
-                        self.published = snapshot
-                        // Paused holds the graphs still: a list opened meanwhile takes one sample of its own.
-                        if self.speed != .paused || self.refreshing || self.history.points.isEmpty {
-                            self.history.append(snapshot, updateInterval: self.speed.interval ?? .seconds(1))
+                        if self.speed == .paused, self.lacksNetwork, let held = self.published {
+                            self.published = held.withNetwork(of: snapshot)
+                        } else {
+                            self.published = snapshot
+                            // Paused holds the graphs still: a list opened meanwhile takes one sample of its own.
+                            if self.speed != .paused || self.refreshing || self.history.points.isEmpty {
+                                self.history.append(snapshot, updateInterval: self.speed.interval ?? .seconds(1))
+                            }
                         }
+                        self.lacksNetwork = self.awaitsNetwork(snapshot)
+                        if self.lacksNetwork { return true }
                         self.awaitingData = false
-                        if self.completeSince == .max { self.completeSince = snapshot.timeNanos }
+                        if self.completeSince == .max {
+                            self.completeSince = self.published?.completedNanos ?? snapshot.timeNanos
+                        }
                         if self.refreshing {
                             self.refreshing = false
-                            let needs = self.needs
-                            self.configureSampler { await $0.setNeeds(needs) }
+                            self.sendNeeds()
                         }
                         return self.speed != .paused
                     }

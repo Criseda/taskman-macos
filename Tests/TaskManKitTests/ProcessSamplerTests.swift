@@ -107,7 +107,7 @@ struct ProcessSamplerTests {
         let plain = sampler.sample(details: [])
         #expect(plain.allSatisfy { $0.state == nil && $0.commandLine == nil })
         #expect(plain.allSatisfy { $0.isTranslated == nil && $0.preventsSleep == nil })
-        #expect(plain.allSatisfy { $0.gpuNanos == nil && $0.networkBytes == nil })
+        #expect(plain.allSatisfy { $0.gpuNanos == nil })
         #expect(plain.allSatisfy { $0.gpu == .notRead && $0.network == .notRead })
         let all = sampler.sample(details: [.state, .commandLine, .translation, .sleepPrevention])
         let me = try #require(all.first { $0.pid == getpid() })
@@ -121,12 +121,8 @@ struct ProcessSamplerTests {
         #expect(launchd.state == .running)
         #expect(launchd.isTranslated == false)
         #expect(launchd.preventsSleep == false)
-        // macOS tells of the user's own connections only.
-        let network = sampler.sample(details: .network)
-        #expect(network.first { $0.pid == 1 }?.network == .unavailable)
-        if PrivateAPI.NetworkStatistics.isAllowed {
-            #expect(network.first { $0.pid == getpid() }?.networkBytes != nil)
-        }
+        // `nettop` has no rates yet.
+        #expect(sampler.sample(details: .network).allSatisfy { $0.network == .notRead })
     }
 
     @Test("a stopped process is suspended until it continues, and shows its arguments", .timeLimit(.minutes(1)))

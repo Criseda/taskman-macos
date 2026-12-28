@@ -169,7 +169,7 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
     ///   page opened meanwhile still waits for.
     final func keeps(_ shown: Snapshot?, from: UInt64?) -> Bool {
         guard let from, let shown, !tree.rows.isEmpty else { return false }
-        return shown.timeNanos >= from
+        return shown.completedNanos >= from
     }
 
     /// Makes the rows again and applies the difference. Cells change in place, without Core Animation's implicit fades.
