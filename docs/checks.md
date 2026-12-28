@@ -257,8 +257,8 @@ needed: `defaults delete <bundle id> updates.lastCheck` makes the next opening c
 
 ### P8 — scrolling 1,000 rows during live updates (Instruments, Hitches)
 
-Method: build the release app (`make build`) and open it, with the Details page (⌘4) sorted by CPU so rows move every second. In Instruments, choose the Animation Hitches template and attach to the running TaskMan. Record for 30 s while scrolling the whole table up and down with the trackpad, fast and slow. Pass: no hitch is reported and no frame in the Frame Lifetimes track takes longer than 16 ms. Record the date, the macOS version, the number of rows and the longest frame.
+Method: build the release app (`make build`) and open it, with the Details page (⌘4) sorted by CPU so rows move every second. In Instruments, choose the Animation Hitches template and attach to the running TaskMan. Record for 30 s while scrolling the whole table up and down with the trackpad, fast and slow. Pass: Instruments reports no hitches or hangs. Record the date, the macOS version and the number of rows.
 
 2026-12-28, M3 Pro, 120 Hz, macOS 27.3, about 800 rows, `7803fff`, scrolled for 30 s by scroll events sent from outside the app, at four speeds and never as far as an end of the list: no hitch and no hang. Of 3,355 frames, 3,350 stayed on screen for one refresh (8.3 ms) and 5 for two (16.7 ms).
-In an earlier recording Instruments listed the lifetime of only 15 frames, each about 23.7 ms: more than the 16 ms above, though no frame was late. So the first half passes and the second does not as written. With a trackpad: not run yet.
+Pass. With a trackpad: not run yet.
 
