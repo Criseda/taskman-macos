@@ -47,6 +47,8 @@ and move TaskMan to Applications.
 > macOS blocks the first launch, because TaskMan is not notarised by
 > Apple. Open it once, then go to **System Settings → Privacy & Security**
 > and choose **Open Anyway**.
+>
+> <img src="docs/images/open-anyway.png" width="488" alt="Privacy & Security in System Settings: “TaskMan.app” was blocked to protect your Mac, with the button Open Anyway">
 
 TaskMan looks for a new version once a day, when you open it. If you
 downloaded the zip, one click installs it. If you used Homebrew, run

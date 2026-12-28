@@ -163,13 +163,8 @@ file.
 
 ## What is left
 
-0.1.0, the first preview, is released (2026-12-22). For v1, in this order (the maintainer's decision, 2026-12-24):
-
-| # | Ticket | Area | Done when |
-|---|---|---|---|
-| 14 | README + comparison table | docs | SPEC sections 7 and 8 |
-
-Tickets 1–13 and 15–19 are done: `gh pr list --state merged` has the details.
+0.1.0, the first preview, is released (2026-12-22). Every ticket for v1 (1–19) is done: `gh pr list --state merged` has the details.
+What is left for v1 is in SPEC section 8: the 24-hour soak (P9), the scroll check (P8, which does not pass as written, see `docs/checks.md`), the manual checks and the release.
 
 - For the Performance page, the maintainer also approved (2026-12-22, no version set): memory type and composition bar, load by core type, the top apps for a resource, reading a past value by pointing at the graph, and a notice when the Mac slows down against heat.
 - TaskMan stays ad-hoc signed: no Developer ID for now (the maintainer's decision, 2026-12-21).
