@@ -50,7 +50,7 @@ That evening P3 missed its budget (2.5 % then) with 2.69 %, after 2.42 % in the 
 
 - Never compare a CPU % or a launch time with a stored one to find a regression. Run both versions in turn, in one session.
 - Do not keep a core busy to pass a budget: people mostly use TaskMan on a Mac that is not.
-- Instructions (`ri_instructions` of `proc_pid_rusage`, `RUSAGE_INFO_V6`) say whether the app does more work, whatever the Mac is doing. They do not say what that work costs the user, and how much they differ between launches of the app is not measured yet.
+- Instructions (`ri_instructions` of `proc_pid_rusage`, `RUSAGE_INFO_V6`) say whether the app does more work, whatever the Mac is doing. `make bench` reports them as the work of P5 and P3. P5's is steady enough to show a small change, P3's only a large one. They do not say what that work costs the user.
 
 ## Comparison with other apps
 
