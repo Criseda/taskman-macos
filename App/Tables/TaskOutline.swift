@@ -34,6 +34,8 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
     weak var endTasks: EndTasks?
     /// The rows shown, without those under a closed row.
     private(set) var tree = RowTree<ID>()
+    /// While the outline is brought to `tree` step by step: the rows it has by now.
+    private var progress: RowTreeProgress<ID>?
     private var expandable = Set<ID>()
     /// What the header shows, by column.
     private var titles: [String: HeaderTitle.Shown] = [:]
@@ -252,7 +254,9 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
         defer { NSAnimationContext.endGrouping() }
         // Not between `beginUpdates` and `endUpdates`: `beginUpdates` makes the header's views again, and AppKit never
         // frees about 25 objects (1 KB) of each (`malloc_history`, 2026-12-28, macOS 27.3). `RowMoves` gives
-        // the steps one after the other, so each is right by itself.
+        // the steps one after the other, and `progress` has the rows the outline may ask for in between.
+        progress = RowTreeProgress(from: old, to: tree, levels: levels)
+        defer { progress = nil }
         for level in levels {
             let parent = level.parent.flatMap { items[$0] }
             if level.parent != nil {
@@ -266,14 +270,21 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
 
     private func apply(_ change: RowTreeUpdate<ID>.Change, under parent: RowItem<ID>?) {
         guard let table else { return }
+        let id = parent?.id
         switch change {
         case .insertAll(let count):
+            progress?.finish(id)
             table.insertItems(at: IndexSet(0..<count), inParent: parent, withAnimation: [])
         case .reload:
+            progress?.finish(id)
             table.reloadItem(parent, reloadChildren: true)
         case .moves(let steps):
-            if !steps.removed.isEmpty { table.removeItems(at: steps.removed, inParent: parent, withAnimation: []) }
+            if !steps.removed.isEmpty {
+                progress?.remove(steps.removed, under: id)
+                table.removeItems(at: steps.removed, inParent: parent, withAnimation: [])
+            }
             for step in steps.moves {
+                progress?.apply(step, under: id)
                 switch step {
                 case .move(let from, let to): table.moveItem(at: from, inParent: parent, to: to, inParent: parent)
                 case .insert(let at): table.insertItems(at: [at], inParent: parent, withAnimation: [])
@@ -444,11 +455,16 @@ class TaskOutlineCoordinator<ID: Hashable & Sendable, Column: TaskColumn>: NSObj
     // MARK: Data source and delegate
 
     func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
-        tree.children(of: (item as? RowItem<ID>)?.id).count
+        children(of: item).count
     }
 
     func outlineView(_ outlineView: NSOutlineView, child index: Int, ofItem item: Any?) -> Any {
-        self.item(tree.children(of: (item as? RowItem<ID>)?.id)[index])
+        self.item(children(of: item)[index])
+    }
+
+    private func children(of item: Any?) -> [ID] {
+        let id = (item as? RowItem<ID>)?.id
+        return progress?.children(of: id) ?? tree.children(of: id)
     }
 
     func outlineView(_ outlineView: NSOutlineView, isItemExpandable item: Any) -> Bool {
@@ -534,6 +550,28 @@ final class TaskOutlineView: NSOutlineView {
     var released: (() -> Void)?
     /// A Force click selected its row, with the button still down.
     var forceSelected: (() -> Void)?
+
+    /// Every triangle made, for all tables. AppKit makes each from an archive and then has the notification centre hold it
+    /// for good (`-[NSView _commonAwake]`; `leaks --trace`, 2026-12-28, macOS 27.3), but makes new ones after a reload and
+    /// for each new table: about 100 to 150 objects for every row that opens. So those no row has are used again.
+    private static var triangles: [NSButton] = []
+
+    override func makeView(withIdentifier identifier: NSUserInterfaceItemIdentifier, owner: Any?) -> NSView? {
+        guard identifier == NSOutlineView.disclosureButtonIdentifier else {
+            return super.makeView(withIdentifier: identifier, owner: owner)
+        }
+        if let unused = Self.triangles.first(where: { $0.superview == nil }) {
+            unused.prepareForReuse()
+            unused.target = self  // it may have opened the rows of another table
+            return unused
+        }
+        while let triangle = super.makeView(withIdentifier: identifier, owner: owner) as? NSButton {
+            if !Self.triangles.contains(triangle) { Self.triangles.append(triangle) }
+            // AppKit's own queue may still have one that was handed out above.
+            if triangle.superview == nil { return triangle }
+        }
+        return nil
+    }
 
     /// Follows a click on a row itself until the button is up or the pointer moves, then hands it to AppKit as it was.
     ///

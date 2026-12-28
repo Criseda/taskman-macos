@@ -134,7 +134,11 @@ file.
     measure each over several launches. They are for measuring only, never for shipping.
 - **AppKit lessons that cost time:**
   - `beginUpdates` on a table makes its header's views again, and AppKit never frees about 25 objects of each: with rows moving
-    every second, about 80 MB a day. The lists move and insert rows without it (`applyTree`). P9 finds such leaks;
+    every second, about 80 MB a day. The lists move and insert rows without it (`applyTree`). The outline then asks for rows
+    between two steps, so its data source answers from `RowTreeProgress`: answering from the final rows crashed when a search
+    removed many (2026-12-28). A check that reads every row after each update hides that crash;
+  - AppKit never frees a disclosure triangle, and makes new ones after a reload and for each new table: `TaskOutlineView`
+    hands them out again;
   - in a window that uses Auto Layout (the split view's), every view a table adds with
     `translatesAutoresizingMaskIntoConstraints` gets an engine of its own (`TableCell`);
   - `NSOutlineView` posts a did-collapse notification for every open row under the one being closed, while it is still
