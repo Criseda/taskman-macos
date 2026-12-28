@@ -254,6 +254,3 @@ Method: build the release app (`make build`) and open it, with the Details page 
 
 _Not run yet._
 
-### P9 — 24-hour soak
-
-_Not run yet._

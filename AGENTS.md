@@ -30,7 +30,7 @@ Keep this file short: it is read in every session. Details go in the files above
 | Build the app; build and open it | `make build`, `make run` (`CONFIGURATION=Debug` for a debug build) |
 | Tests, lint, fix formatting | `make test`, `make lint`, `make format` |
 | Sampler benchmark (P5), seconds, no window | `scripts/bench.sh P5` |
-| All budgets, about 6 minutes, opens windows | `make bench`; `scripts/bench.sh P6 P3 P4` for some |
+| All budgets, about 8 minutes, opens windows | `make bench`; `scripts/bench.sh P6 P3 P4` for some |
 | Release zip, publishes nothing | `make release VERSION=x.y.z` |
 | Sign and publish the drafted release; the maintainer runs it | `make publish VERSION=x.y.z` |
 
@@ -40,7 +40,7 @@ Keep this file short: it is read in every session. Details go in the files above
 2. Before opening a PR run `make lint test`. **Benchmarks run once per release, not per PR** (the maintainer's decision, 2026-12-22: they took more time than the work):
    - an ordinary PR needs none on the maintainer's Mac; CI runs the tests and checks P10;
    - a PR that changes how TaskMan reads system data (the sampler and what it calls in `TaskManKit`) also runs `scripts/bench.sh P5`, which takes seconds and opens no window; say the result in the PR;
-   - before each release, run all budgets (`make bench`, about 6 minutes) once, on the commit to release, at a time when the maintainer does not need the Mac. Those are the numbers the README table uses.
+   - before each release, run all budgets (`make bench`, about 8 minutes) once, on the commit to release, at a time when the maintainer does not need the Mac. Those are the numbers the README table uses.
 
    Run more only when the maintainer asks, or to find which change caused a miss.
 3. A budget that is missed blocks the PR or the release, even if the feature works. Getting worse within a budget blocks nothing: say so in the PR or the release's report.
@@ -133,6 +133,12 @@ file.
   - by experiment: build variants with one part removed, in a scratch worktree (`git worktree add --detach`), and
     measure each over several launches. They are for measuring only, never for shipping.
 - **AppKit lessons that cost time:**
+  - `beginUpdates` on a table makes its header's views again, and AppKit never frees about 25 objects of each: with rows moving
+    every second, about 80 MB a day. The lists move and insert rows without it (`applyTree`). The outline then asks for rows
+    between two steps, so its data source answers from `RowTreeProgress`: answering from the final rows crashed when a search
+    removed many (2026-12-28). A check that reads every row after each update hides that crash;
+  - AppKit never frees a disclosure triangle, and makes new ones after a reload and for each new table: `TaskOutlineView`
+    hands them out again;
   - in a window that uses Auto Layout (the split view's), every view a table adds with
     `translatesAutoresizingMaskIntoConstraints` gets an engine of its own (`TableCell`);
   - `NSOutlineView` posts a did-collapse notification for every open row under the one being closed, while it is still

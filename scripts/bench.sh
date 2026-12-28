@@ -4,7 +4,7 @@
 # scripts/bench.sh [ID...]   (`make bench` runs it with no IDs)
 #
 # Measures the budgets of SPEC.md §5 and writes bench.json (format in docs/benchmarks.md). With no IDs it runs every
-# automated budget, P1–P7 and P10, in about 6 minutes, before each release (rule 2, AGENTS.md); P8 and P9 are
+# automated budget, P1–P7, P9 and P10, in about 8 minutes, before each release (rule 2, AGENTS.md); P8 is
 # manual (docs/checks.md). P3 and P4 come from 3 launches of 60 s (6 when P3 lands near its budget): launches
 # differ far more than a longer window would fix (docs/benchmarks.md). Exits non-zero if a budget is missed,
 # or if a budget is pending that may not be (ALLOWED_PENDING below).
@@ -43,6 +43,8 @@
 #        after P1 or as long a wait.
 #   P7   5 times: `taskman-bench post-hotkey` → signpost `windowVisible`, with the window closed before each;
 #        median, with the max alongside.
+#   P9   a launch for each page that updates, which updates every P9_INTERVAL_MS instead of every second (bench mode): the
+#        objects the app holds (`heap`) every P9_STEP updates; the trend in objects per update, of the worst page.
 # The single-quoted $names are jq variables, and `measure` calls top_cpu and cpu_percent:
 # shellcheck disable=SC2016,SC2329
 set -euo pipefail
@@ -56,7 +58,7 @@ APP=build/DerivedData/Build/Products/Release/TaskMan.app
 BENCH=.build/release/taskman-bench
 RESULTS=$OUT/results.jsonl
 PENDING=$OUT/pending.jsonl
-ALL=(P5 P10 P6 P3 P4 P1 P2 P7)
+ALL=(P5 P10 P6 P3 P4 P1 P2 P7 P9)
 # The measurement method, recorded as `mode`: history compares only results of the same method. 5-minute `top`
 # averages ("full") and their 60 s version ("quick") were replaced on 2026-12-19 (the maintainer's approval).
 mode=launches
@@ -65,6 +67,11 @@ MORE=3         # added when P3 lands within NEAR points of its budget
 NEAR=0.2       # percentage points, about one launch's spread: 1.72–2.23 % for one build, 4 launches
 P3_SECONDS=60
 P1_SECONDS=60
+P9_PAGES=(processes details performance)
+P9_INTERVAL_MS=30
+P9_FIRST=300   # updates before the first reading: the graphs' history and AppKit's caches are full by then
+P9_STEP=100    # updates between readings
+P9_READINGS=10
 P3_NOISE=0.4   # percentage points: the table notes a P3 worse than main only beyond this
 
 # Budgets that may be pending, while the app lacks what they measure: none since ticket 10 (background mode and the
@@ -86,8 +93,8 @@ wanted=" ${ids[*]:-${ALL[*]}} "
 for id in $wanted; do [[ " ${ALL[*]} " == *" $id "* ]] || fail "unknown budget $id (known: ${ALL[*]})"; done
 wants() { for id; do [[ $wanted == *" $id "* ]] && return 0; done; return 1; }
 
-budget() { case $1 in P1) echo 0.1 ;; P2) echo 40 ;; P3) echo 2.5 ;; P4) echo 80 ;; P5) echo 5 ;; P6) echo 400 ;; P7) echo 100 ;; P10) echo 10 ;; esac; }
-unit() { case $1 in P1 | P3) echo % ;; P2 | P4 | P10) echo MiB ;; *) echo ms ;; esac; }
+budget() { case $1 in P1) echo 0.1 ;; P2) echo 40 ;; P3) echo 2.5 ;; P4) echo 80 ;; P5) echo 5 ;; P6) echo 400 ;; P7) echo 100 ;; P9) echo 3 ;; P10) echo 10 ;; esac; }
+unit() { case $1 in P1 | P3) echo % ;; P2 | P4 | P10) echo MiB ;; P9) echo objects ;; *) echo ms ;; esac; }
 
 # record ID VALUE [EXTRA]: a measured result. VALUE is a number; EXTRA is a JSON object merged into the result
 # (`{"baseline": true}` makes it a baseline).
@@ -192,11 +199,14 @@ signpost() {
 
 app_pid=""
 renders_data=""
-# launch LOG: opens the app in bench mode through Launch Services, as a user would, and waits for its first
-# frame, and for its first data if it renders data. Sets app_pid and renders_data.
+# launch LOG [NAME=VALUE...]: opens the app in bench mode through Launch Services, as a user would, and waits for its
+# first frame, and for its first data if it renders data. Sets app_pid and renders_data. With NAME=VALUE, more of bench
+# mode's settings, it does not wait for data: the Performance page writes no `firstData`.
 launch() {
+    local setting settings=()
+    for setting in "${@:2}"; do settings+=(--env "$setting"); done
     rm -f "$1"
-    open -n --env TASKMAN_BENCH=1 --stdout "$1" "$APP"
+    open -n --env TASKMAN_BENCH=1 ${settings[@]+"${settings[@]}"} --stdout "$1" "$APP"
     local shown=0 exe
     signpost "$1" firstFrame 0 30 >/dev/null || shown=$?
     app_pid=$($JQ -r 'select(.signpost == "launch") | .pid' "$1" 2>/dev/null || true)
@@ -207,10 +217,29 @@ launch() {
     exe=$(ps -p "$app_pid" -o comm=) || fail "the app exited right after its first frame (log: $1)"
     [[ $exe == "$(cd "$APP/Contents/MacOS" && pwd -P)/TaskMan" ]] || fail "pid $app_pid is $exe, not this build's TaskMan"
     renders_data=$($JQ -r 'select(.signpost == "launch") | .rendersData' "$1")
-    if [[ $renders_data == true ]]; then
+    if [[ $renders_data == true && $# -eq 1 ]]; then
         signpost "$1" firstData 0 30 >/dev/null || fail "the app rendered no data within 30 s (log: $1)"
     fi
 }
+# objects PID: how many objects the app holds in memory.
+objects() { heap "$1" 2>/dev/null | awk '/^All zones:.*bytes\)/ { print $3; found = 1 } END { if (!found) exit 1 }'; }
+# updated LOG N: waits until the app has made N updates; fails if it has not within 60 s.
+updated() {
+    local deadline=$((SECONDS + 60))
+    until grep -q "\"n\":$2}" "$1"; do
+        ((SECONDS < deadline)) || return 1
+        sleep 0.1
+    done
+}
+# trend < LINES of "x y": the median slope between any two of them, which one odd reading does not move.
+trend() {
+    awk '{ x[NR] = $1; y[NR] = $2
+           for (i = 1; i < NR; i++) if ($1 > x[i]) print ($2 - y[i]) / ($1 - x[i]) }' | sort -g |
+        awk '{ v[NR] = $1 } END { if (!NR) exit 1; printf "%.2f", NR % 2 ? v[(NR + 1) / 2] : (v[NR / 2] + v[NR / 2 + 1]) / 2 }'
+}
+# churn PID: starts and ends a process about 3 times a second while PID runs, so Details always has rows to insert and
+# remove, whatever its order. Processes has the same list code, but its rows may keep still.
+churn() { while kill -0 "$1" 2>/dev/null; do sleep 0.3; done; }
 alive() { kill -0 "$1" 2>/dev/null; }
 quit() {
     [[ -n $app_pid ]] || return 0
@@ -269,7 +298,7 @@ if wants P5; then
     echo "$line" >>"$RESULTS"
 fi
 
-if wants P10 P6 P3 P4 P1 P2 P7; then
+if wants P10 P6 P3 P4 P1 P2 P7 P9; then
     log "bench: building the Release app"
     make build CONFIGURATION=Release >"$OUT/xcodebuild.log" 2>&1 ||
         { tail -20 "$OUT/xcodebuild.log" >&2; fail "the app did not build"; }
@@ -281,11 +310,11 @@ if wants P10; then
     record P10 "$(stat -f %z "$OUT/TaskMan.zip" | awk '{ printf "%.2f", $1 / 1048576 }')"
 fi
 
-if wants P6 P3 P4 P1 P2 P7 && pgrep -xq TaskMan; then
+if wants P6 P3 P4 P1 P2 P7 P9 && pgrep -xq TaskMan; then
     fail "TaskMan is running; quit it first, so the measured instance is the only one"
 fi
 # On a locked screen no window becomes visible, so every launch would wait 30 s for a first frame and fail.
-if wants P6 P3 P4 P1 P2 P7 && grep -q '"CGSSessionScreenIsLocked"=Yes' <<<"$(ioreg -n Root -d1)"; then
+if wants P6 P3 P4 P1 P2 P7 P9 && grep -q '"CGSSessionScreenIsLocked"=Yes' <<<"$(ioreg -n Root -d1)"; then
     fail "the screen is locked; the app's window budgets need it unlocked (scripts/bench.sh P5 P10 runs without)"
 fi
 
@@ -453,6 +482,39 @@ if wants P3 P4 P1 P2 P7; then
             fi
         fi
     fi
+    quit
+fi
+
+if wants P9; then
+    LOG=$OUT/app.jsonl
+    log "bench: P9, ${#P9_PAGES[@]} pages, $((P9_FIRST + P9_STEP * (P9_READINGS - 1))) fast updates each"
+    pages='{}' p9_why=""
+    for page in "${P9_PAGES[@]}"; do
+        rm -f "$OUT/p9.txt"
+        launch "$LOG" TASKMAN_BENCH_INTERVAL_MS=$P9_INTERVAL_MS TASKMAN_BENCH_PAGE="$page"
+        churn "$app_pid" &
+        for ((i = 0; i < P9_READINGS; i++)); do
+            n=$((P9_FIRST + i * P9_STEP))
+            if ! updated "$LOG" "$n"; then p9_why="$page made no $n updates (is its window visible?)"; break 2; fi
+            if ! v=$(objects "$app_pid"); then
+                p9_why="heap gave no value on $page"
+                alive "$app_pid" || p9_why="the app was closed or exited on $page"
+                break 2
+            fi
+            echo "$n $v" >>"$OUT/p9.txt"
+        done
+        v=$(trend <"$OUT/p9.txt")
+        log "  $page: $v objects an update ($(awk 'NR == 1 { a = $2 } END { print a, "to", $2 }' "$OUT/p9.txt"))"
+        pages=$($JQ -c --arg p "$page" --argjson v "$v" '. + {($p): $v}' <<<"$pages")
+        quit
+        sleep 1
+    done
+    if [[ -z $p9_why ]]; then
+        record P9 "$($JQ '[.[]] | max' <<<"$pages")" "$($JQ -c '{pages: .}' <<<"$pages")"
+    else
+        missed P9 "$p9_why"
+    fi
+    rm -f "$OUT/p9.txt"
     quit
 fi
 
