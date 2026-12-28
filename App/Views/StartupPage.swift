@@ -175,6 +175,8 @@ private struct StartupToggle: View {
             .toggleStyle(.switch)
             .controlSize(.small)
             .disabled(!list.changing.isEmpty)
+            // The row's context menu takes the switch's own press away from VoiceOver (macOS 27.3).
+            .accessibilityAction { list.set(!isOn, items(!isOn), id: id, name: name) }
         }
         .fixedSize()
     }
