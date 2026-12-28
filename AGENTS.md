@@ -39,7 +39,7 @@ Keep this file short: it is read in every session. Details go in the files above
 1. **One ticket per PR.** Keep changes inside the ticket's area. Don't refactor unrelated code.
 2. Before opening a PR run `make lint test`. **Benchmarks run once per release, not per PR** (the maintainer's decision, 2026-12-22: they took more time than the work):
    - an ordinary PR needs none on the maintainer's Mac; CI runs the tests and checks P10;
-   - a PR that changes how TaskMan reads system data (the sampler and what it calls in `TaskManKit`) also runs `scripts/bench.sh P5`, which takes seconds and opens no window; say the result in the PR;
+   - a PR that changes how TaskMan reads system data (the sampler and what it calls in `TaskManKit`) also runs `scripts/bench.sh P5`, which takes seconds and opens no window; say the result in the PR, with the work count (instructions a pass) of the branch and of `main`;
    - before each release, run all budgets (`make bench`, about 8 minutes) once, on the commit to release, at a time when the maintainer does not need the Mac. Those are the numbers the README table uses.
 
    Run more only when the maintainer asks, or to find which change caused a miss.
