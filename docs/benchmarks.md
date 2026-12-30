@@ -33,6 +33,48 @@ Besides `scripts/bench.sh` (AGENTS.md "Commands"):
   It does not see what the user's actions leave behind, nor what grows with time. For an action, repeat it 10 to 20 times through accessibility, four times over, and compare `heap <pid>` after each round: on 2026-12-28 every action was flat but opening a page (about 90 objects, 9 KB, in AppKit and SwiftUI) and changing between list and tree (about 110, 7 KB). To find where objects come from, launch with `open -n --env MallocStackLogging=1 …`, take `malloc_history <pid> -allByCount` twice, and compare the counts of each stack.
 - Run benchmarks on the reference machine (SPEC §5) on mains power, with no other heavy apps open. CI checks correctness (tests, fixtures) and P10, which does not depend on the machine; the other budgets are too noisy on shared runners.
 
+## CPU % depends on how busy the Mac is
+
+**Read this before looking for the cause of a P3 or P6 that got worse.** CPU % is time on a core, not work done. On a quiet Mac, macOS runs light work on the efficiency cores and at low clock speeds to save power, so the same work takes longer and the percentage goes up. A busier Mac gives a better number.
+
+Measured on 2026-12-28 (Mac15,6, macOS 27.3), with sampler passes once a second and no window (`taskman-bench 60 1000`), 7 s each, in turn:
+
+| | CPU | Instructions a second | Ran on |
+|---|--:|--:|---|
+| Quiet | 1.12 %, 0.90 % | 15.5 million, 15.5 million | mostly efficiency cores, both kinds at 1.4–1.7 GHz |
+| One core kept busy by another process | 0.28 %, 0.28 % | 16.2 million, 15.4 million | performance cores only, at 3.8 GHz |
+
+The app with its window open, 12 s each: 2.57 % quiet, 1.93 % with a core busy, 2.52 % quiet again, at 49 million instructions a second each time.
+
+That evening P3 missed its budget (2.5 % then) with 2.69 %, after 2.42 % in the afternoon. The afternoon's version, measured again in turn with the new one, was no better: 2.62 % against 2.58 % (3 launches of 20 s each). So:
+
+- Never compare a CPU % or a launch time with a stored one to find a regression. Run both versions in turn, in one session.
+- Do not keep a core busy to pass a budget: people mostly use TaskMan on a Mac that is not.
+- Instructions (`ri_instructions` of `proc_pid_rusage`, `RUSAGE_INFO_V6`) say whether the app does more work, whatever the Mac is doing. `make bench` reports them as the work of P5 and P3. P5's is steady enough to show a small change, P3's only a large one. They do not say what that work costs the user.
+
+## Comparison with other apps
+
+`scripts/compare.sh` measures P1–P4 and P6 for TaskMan, Activity Monitor and TMOG for the README's table (SPEC §7), and writes `build/compare/results.json`. Run it before a release that updates the table; it takes about 20 minutes and opens windows throughout. `--short` tries the script in about 4 minutes, with numbers too rough to publish.
+
+Every app is measured from outside, so its TaskMan numbers differ a little from `make bench`'s, which judges the budgets:
+
+- **Settings:** each app shows its list of processes and updates every second, set through launch arguments, which change no saved setting. TaskMan is built under a bundle ID of its own, so it has a new user's columns. As installed, Activity Monitor updates every 5 seconds, and TMOG shows its Summary page and updates twice a second: the script measures both like that too, with one launch each.
+- **CPU (P1, P3):** CPU time used over 60 s, as for P3, with the `nettop` TaskMan runs. Activity Monitor's data comes from `sysmond`, a daemon of macOS that works only when asked; its CPU time comes from `ps`, to 0.01 s, and is listed apart. P3 is the median of 3 launches, in turns; P1 is one window of 60 s, 10 s after the window closed. All three apps go on running then.
+- **Memory (P2, P4):** the footprint, right after each CPU window; TaskMan's includes its `nettop`. `sysmond`'s is left out: only root may read it.
+- **Launch (P6):** the median of 5 launches, after one that is not counted, from the creation of the process to the first picture of its window with the list in it (`taskman-bench film`). A picture is taken about every 25 ms, so a figure can be up to that much too high. TMOG's and Activity Monitor's first rows still lack CPU figures; TaskMan's have them.
+
+On 2026-12-28 (Mac15,6, macOS 27.3, commit 7803fff, Activity Monitor 10.14, TMOG 1.1.0, about 800 processes):
+
+| | TaskMan | Activity Monitor | `sysmond` for it | TMOG | Activity Monitor as installed | `sysmond` for it | TMOG as installed |
+|---|---|---|---|---|---|---|---|
+| P1 | 0.01 % | 2.88 % | 3.98 % | 13.60 % | 1.46 % | 0.95 % | 19.91 % |
+| P2 | 33.7 MiB | 86.3 MiB | — | 100.6 MiB | 85.7 MiB | — | 272.9 MiB |
+| P3 | 2.60 % (2.34–2.77) | 5.04 % (5.02–5.19) | 3.99 % | 8.89 % (8.55–8.96) | 2.03 % | 0.98 % | 34.81 % |
+| P4 | 35.9 MiB | 191.0 MiB | — | 91.0 MiB | 84.0 MiB | — | 256.5 MiB |
+| P6 | 404 ms | 596 ms | — | 975 ms | — | — | — |
+
+`make bench` read P3 2.48 % (2.42 % two hours later) and P6 331 ms on the same day.
+
 ## The result: `bench.json`
 
 `bench.json` format (keep it stable, CI and humans read it). `machine` is filled in automatically from `sysctl hw.model`:

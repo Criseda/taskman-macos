@@ -18,6 +18,7 @@
 <p align="center">
   <a href="#install">Install</a> ·
   <a href="#your-habits-still-work">Your habits still work</a> ·
+  <a href="#how-light-is-it">How light is it?</a> ·
   <a href="#not-yet">Not yet</a> ·
   <a href="#build">Build</a> ·
   <a href="CHANGELOG.md">Changelog</a>
@@ -46,8 +47,12 @@ and move TaskMan to Applications.
 > macOS blocks the first launch, because TaskMan is not notarised by
 > Apple. Open it once, then go to **System Settings → Privacy & Security**
 > and choose **Open Anyway**.
+>
+> <img src="docs/images/open-anyway.png" width="488" alt="Privacy & Security in System Settings: “TaskMan.app” was blocked to protect your Mac, with the button Open Anyway">
 
-To update, run `brew upgrade --cask taskman` or download the new zip.
+TaskMan looks for a new version once a day, when you open it. If you
+downloaded the zip, one click installs it. If you used Homebrew, run
+`brew upgrade --cask taskman`.
 
 ## Your habits still work
 
@@ -61,11 +66,15 @@ getting on with the job without learning a new tool first.
 | press <kbd>Delete</kbd> to end a task | <kbd>⌫</kbd>, and it asks first |
 | right-click → Go to details | Same |
 | right-click → Open file location | Show in Finder |
+| hold <kbd>Ctrl</kbd> to keep the list still | Same |
+| turn off what starts with the computer | The Startup apps page |
+| use Run new task | <kbd>⌘</kbd> <kbd>N</kbd>, or the button in the toolbar |
+| restart Explorer | Restart, on Finder and the Dock |
 | change the CPU graph to logical processors | Same |
 | expect CPU to add up to 100 % | It does, however many cores you have |
 
 Mac habits work too: <kbd>⌘</kbd> <kbd>F</kbd> searches,
-<kbd>⌘</kbd> <kbd>1</kbd> to <kbd>⌘</kbd> <kbd>3</kbd> switch pages, and
+<kbd>⌘</kbd> <kbd>1</kbd> to <kbd>⌘</kbd> <kbd>4</kbd> switch pages, and
 <kbd>⌘</kbd> <kbd>⌫</kbd> is Force End.
 
 ## One app, one row
@@ -80,8 +89,11 @@ Mac habits work too: <kbd>⌘</kbd> <kbd>F</kbd> searches,
 ## And some extras
 
 - 🌳 **A family tree.** See which process started which.
+- 🔍 **Everything about one process.** Its full command line, its program
+  and what started it, in a panel beside the list
+  (<kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>I</kbd>).
 - 🏎️ **Your chip, core by core.** Performance and Efficiency cores, each
-  with its own clock speed.
+  with its own clock speed, and the GPU.
 - 🛟 **A safety net.** About to end Terminal with your dev server running
   in it? TaskMan asks first.
 - 😴 **Real rest.** Close the window and TaskMan stops measuring.
@@ -102,34 +114,44 @@ Mac habits work too: <kbd>⌘</kbd> <kbd>F</kbd> searches,
     </td>
   </tr>
   <tr>
-    <td align="center"><b>Performance:</b> CPU, memory, disks and networks</td>
+    <td align="center"><b>Performance:</b> CPU, memory, disks, networks and the GPU</td>
     <td align="center"><b>Details:</b> every process, as a list or a tree</td>
   </tr>
 </table>
 
+## How light is it?
+
+A task manager should not be the task that needs managing. All three apps
+below list every process and update once a second:
+
+| | TaskMan | Activity Monitor | TMOG |
+|---|--:|--:|--:|
+| CPU, window open | **2.6 %** | 9.0 % | 8.9 % |
+| CPU, window closed | **0.0 %** | 6.9 % | 13.6 % |
+| Memory, window open | **36 MB** | 191 MB | 91 MB |
+| Memory, window closed | **34 MB** | 86 MB | 101 MB |
+| From opening it to seeing the list | **0.40 s** | 0.60 s | 0.97 s |
+
+<sub>Measured on 28 December 2026 on a MacBook Pro with M3 Pro and macOS 27.3,
+with about 800 processes running: TaskMan before v1 (`7803fff`), Activity
+Monitor 10.14 and [TMOG](https://tmog.org/) 1.1.0. 100 % is one CPU core.
+Activity Monitor's CPU includes `sysmond`, the part of macOS that collects its
+data (4.0 %). As installed, the other two update at another pace: Activity
+Monitor every 5 seconds (3.0 % and 84 MB with the window open), TMOG twice a
+second and with graphs (34.8 % and 257 MB).
+[How it is measured](docs/benchmarks.md#comparison-with-other-apps).</sub>
+
+Every release must also stay under
+[fixed limits](SPEC.md#5-performance-budgets) on that Mac.
+
 ## Not yet
 
-TaskMan is an early preview.
-
-| Missing today | Planned for |
+| Missing today | Why |
 |---|---|
-| GPU and Network columns | v1, if macOS allows it without admin rights |
-| Updates from inside the app | v1 |
-| Per-process numbers for root and system processes | v1.1: macOS only gives them to a privileged helper |
+| CPU, memory and disk for each root or system process | macOS only gives them to a privileged helper, planned for v1.1. GPU and Network cover every process |
+| Ending root's processes | Needs the same helper |
 
 The whole plan is in [SPEC.md](SPEC.md).
-
-## Budgets
-
-A task manager should not be the task that needs managing. Every release
-must stay under fixed limits on a reference Mac:
-
-| | CPU | Memory |
-|---|---|---|
-| Window open | under 2.5 % | under 80 MB |
-| In the background | under 0.1 % | under 40 MB |
-
-All ten budgets are in [SPEC.md §5](SPEC.md#5-performance-budgets).
 
 ## Build
 

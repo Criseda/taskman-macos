@@ -41,6 +41,12 @@
 //       system), the time on `BenchClock`, and the instructions they ran, without those of children that have ended.
 //       Two readings give P1 and P3: CPU used over time elapsed, exactly, where top's
 //       1 s samples round and drift against the app's 1 s tick. Exits 1 if the process is gone.
+//
+//   taskman-bench film <app-name> [folder]
+//       Times a launch from outside, for scripts/compare.sh: start it, then open the app. Prints
+//       {"pid":…,"window":<ms>,"data":<ms>,"before":<ms>}, each from the process's creation: when its window came on
+//       screen, the first picture with data in it, and the picture before that one. With a folder it saves the
+//       pictures, to check by eye. Needs Screen Recording permission for the terminal.
 import ApplicationServices
 import Foundation
 import TaskManKit
@@ -200,6 +206,13 @@ if args.first == "cputime" {
     exit(0)
 }
 
+if args.first == "film" {
+    guard args.count == 2 || args.count == 3 else {
+        FileHandle.standardError.write(Data("usage: taskman-bench film <app-name> [folder]\n".utf8))
+        exit(1)
+    }
+    WindowFilm.run(owner: args[1], folder: args.count == 3 ? args[2] : nil)
+}
 if args.first == "post-hotkey" {
     guard AXIsProcessTrusted() else {
         FileHandle.standardError.write(

@@ -31,6 +31,7 @@ Keep this file short: it is read in every session. Details go in the files above
 | Tests, lint, fix formatting | `make test`, `make lint`, `make format` |
 | Sampler benchmark (P5), seconds, no window | `scripts/bench.sh P5` |
 | All budgets, about 8 minutes, opens windows | `make bench`; `scripts/bench.sh P6 P3 P4` for some |
+| README's comparison with Activity Monitor and TMOG, about 20 minutes, opens windows | `scripts/compare.sh` |
 | Release zip, publishes nothing | `make release VERSION=x.y.z` |
 | Sign and publish the drafted release; the maintainer runs it | `make publish VERSION=x.y.z` |
 
@@ -168,13 +169,8 @@ file.
 
 ## What is left
 
-0.1.0, the first preview, is released (2026-12-22). For v1, in this order (the maintainer's decision, 2026-12-24):
-
-| # | Ticket | Area | Done when |
-|---|---|---|---|
-| 14 | README + comparison table | docs | SPEC sections 7 and 8 |
-
-Tickets 1–13 and 15–19 are done: `gh pr list --state merged` has the details.
+0.1.0, the first preview, is released (2026-12-22). Every ticket for v1 (1–19) is done: `gh pr list --state merged` has the details.
+What is left for v1 is in SPEC section 8: the manual checks (`docs/checks.md`) and the release.
 
 - For the Performance page, the maintainer also approved (2026-12-22, no version set): memory type and composition bar, load by core type, the top apps for a resource, reading a past value by pointing at the graph, and a notice when the Mac slows down against heat.
 - TaskMan stays ad-hoc signed: no Developer ID for now (the maintainer's decision, 2026-12-21).
